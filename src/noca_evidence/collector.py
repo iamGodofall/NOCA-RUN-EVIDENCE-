@@ -378,6 +378,92 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, list[str]]:
+    """Independently revalidate a host capture chain embedded in evidence events."""
+    header_payload: dict[str, Any] | None = None
+    observations: list[dict[str, Any]] = []
+    saw_observation = False
+    errors: list[str] = []
+
+    for index, record in enumerate(events):
+        if not isinstance(record, dict):
+            continue
+        event = record.get("event")
+        if not isinstance(event, dict):
+            continue
+        event_type = event.get("event_type")
+        payload = event.get("payload")
+        if event_type == "host_capture_journal_header":
+            if header_payload is not None:
+                errors.append("multiple host capture journal headers")
+                continue
+            if saw_observation:
+                errors.append("host capture journal header appears after observations")
+            if not isinstance(payload, dict):
+                errors.append("host capture journal header payload is invalid")
+                continue
+            header_payload = payload
+        elif event_type == "host_capture_observation":
+            saw_observation = True
+            if header_payload is None:
+                errors.append(f"host capture observation {index} appears without a header")
+            if not isinstance(payload, dict) or set(payload) != {"collector_record"}:
+                errors.append(f"host capture observation {index} has an invalid payload")
+                continue
+            collector_record = payload.get("collector_record")
+            if not isinstance(collector_record, dict):
+                errors.append(f"host capture observation {index} record is not an object")
+                continue
+            observations.append(collector_record)
+
+    if header_payload is None and not saw_observation:
+        return "not_present", []
+    if header_payload is None:
+        return "invalid", errors + ["host capture observations are missing their header"]
+
+    expected_header_fields = {
+        "journal_format", "collector_id", "record_count", "journal_final_hash",
+        "journal_integrity", "collector_authenticity", "payload_retention",
+    }
+    if set(header_payload) != expected_header_fields:
+        errors.append("host capture journal header has an invalid field set")
+    if header_payload.get("journal_format") != JOURNAL_FORMAT:
+        errors.append("unsupported host capture journal format")
+    collector_id = header_payload.get("collector_id")
+    try:
+        _safe_text(collector_id, "collector_id", 128)
+    except ValueError:
+        errors.append("host capture header has an invalid collector_id")
+    record_count = header_payload.get("record_count")
+    if isinstance(record_count, bool) or not isinstance(record_count, int) or record_count < 1:
+        errors.append("host capture header has an invalid record_count")
+    final_hash = header_payload.get("journal_final_hash")
+    if not isinstance(final_hash, str) or re.fullmatch(r"[0-9a-f]{64}", final_hash) is None:
+        errors.append("host capture header has an invalid final hash")
+    if (
+        header_payload.get("journal_integrity") != "verified"
+        or header_payload.get("collector_authenticity") != "not_established"
+        or header_payload.get("payload_retention") != "digest_only"
+    ):
+        errors.append("host capture header assurance fields are invalid")
+
+    try:
+        raw = b"".join(canonical_json(record) + b"\\n" for record in observations)
+        result = _verify_capture_bytes(raw)
+    except (TypeError, ValueError, RecursionError) as exc:
+        return "invalid", errors + [f"host capture records cannot be canonicalised: {exc}"]
+
+    if not result["valid"]:
+        errors.extend(result["errors"])
+    if result.get("collector_id") != collector_id:
+        errors.append("host capture collector_id does not match header")
+    if record_count != len(observations):
+        errors.append("host capture record_count does not match observations")
+    if result.get("final_hash") != final_hash:
+        errors.append("host capture final hash does not match observations")
+    return ("invalid", errors) if errors else ("verified", [])
+
+
 def normalize_capture_journal(path: str | os.PathLike[str], run_id: str | None = None) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
     """Convert a verified host journal into ordinary signed-package events."""
     raw = _read_capture_bytes(path)
