@@ -288,7 +288,7 @@ def test_json_nesting_limit_accepts_1000_and_rejects_1001_levels():
     accepted = "[" * 1000 + "0" + "]" * 1000
     rejected = "[" * 1001 + "0" + "]" * 1001
 
-    assert parse_json_text(accepted) == 0 or isinstance(parse_json_text(accepted), list)
+    assert isinstance(parse_json_text(accepted), list)
     with pytest.raises(ValueError, match="exceeds 1000 levels"):
         parse_json_text(rejected)
 
