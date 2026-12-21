@@ -172,6 +172,7 @@ def test_controller_prefix_routes_to_local_service_and_preserves_service_auth(tm
             "capture_type": "controller_exchange",
             "strip_prefix": True,
             "require_bearer_env": "NOCA_SERVICE_TOKEN",
+            "forward_authorization": True,
             "target_label": "test-vm",
         }],
     })
@@ -491,3 +492,58 @@ def test_capture_journal_accepts_and_verifies_explicit_incomplete_response(tmp_p
     record = json.loads(path.read_text().splitlines()[0])
     assert record["event"]["outcome"] == "response_incomplete"
     assert record["event"]["response_bytes"] == len(b"partial")
+
+
+def test_inbound_authorization_is_not_forwarded_by_default(tmp_path):
+    def responder(_request):
+        return 200, {"Content-Type": "application/json"}, b'{"ok":true}'
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "auth-isolation.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-auth-isolation-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request = Request(
+        base + "/v1/chat/completions",
+        data=b"{}",
+        headers={"Authorization": "Bearer caller-only-token"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=3) as response:
+            assert response.status == 200
+        assert "Authorization" not in upstream.observed[0]["headers"]
+        assert b"caller-only-token" not in journal_path.read_bytes()
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_expect_continue_is_rejected_and_recorded_as_not_attempted(tmp_path):
+    from http.client import HTTPConnection
+
+    def responder(_request):
+        return 200, {}, b"should not reach upstream"
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "expect-continue.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-expect-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    host_port = base.rsplit(":", 1)
+    conn = HTTPConnection(host_port[0].removeprefix("http://"), int(host_port[1]), timeout=3)
+    try:
+        conn.putrequest("POST", "/v1/chat/completions")
+        conn.putheader("Content-Length", "100")
+        conn.putheader("Expect", "100-continue")
+        conn.endheaders()
+        response = conn.getresponse()
+        assert response.status == 417
+        assert upstream.observed == []
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["outcome"] == "not_attempted"
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        conn.close()
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
