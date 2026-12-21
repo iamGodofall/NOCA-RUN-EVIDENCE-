@@ -432,6 +432,7 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
     seen_collectors: set[str] = set()
     group_header: dict[str, Any] | None = None
     group_observations: list[dict[str, Any]] = []
+    group_observation_count = 0
     saw_capture = False
     group_index = 0
     group_count = 0
@@ -440,7 +441,7 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
     total_capture_records = 0
 
     def finish_group() -> None:
-        nonlocal group_header, group_observations, group_index, group_bytes
+        nonlocal group_header, group_observations, group_observation_count, group_index, group_bytes
         if group_header is None:
             return
 
@@ -495,9 +496,9 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
             errors.extend(f"{label}: {error}" for error in result.get("errors", []))
         if result.get("collector_id") != collector_id:
             errors.append(f"{label} collector_id does not match its records")
-        if not group_observations:
+        if group_observation_count < 1:
             errors.append(f"{label} contains no observations")
-        if record_count != len(group_observations):
+        if record_count != group_observation_count:
             errors.append(f"{label} record_count does not match observations")
         if result.get("final_hash") != final_hash:
             errors.append(f"{label} final hash does not match observations")
@@ -505,6 +506,7 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
         group_index += 1
         group_header = None
         group_observations = []
+        group_observation_count = 0
         group_bytes = 0
 
     for event_index, record in enumerate(events):
@@ -553,29 +555,11 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
             if group_header is None:
                 errors.append(f"host capture observation {event_index} appears without a group header")
                 continue
-            if not isinstance(payload, dict) or set(payload) != {"collector_record"}:
-                errors.append(f"host capture observation {event_index} has an invalid payload")
-                continue
-            collector_record = payload.get("collector_record")
-            if not isinstance(collector_record, dict):
-                errors.append(f"host capture observation {event_index} record is not an object")
-                continue
-            try:
-                encoded_record = canonical_json(collector_record) + b"\n"
-            except (TypeError, ValueError, RecursionError) as exc:
-                errors.append(f"host capture observation {event_index} cannot be canonicalised: {exc}")
-                continue
-            group_bytes += len(encoded_record)
-            total_capture_bytes += len(encoded_record)
+            # Count declared observations even when payload validation fails.
+            # This matches Go's count semantics without charging malformed
+            # records to the canonical-byte budget.
+            group_observation_count += 1
             total_capture_records += 1
-            if group_bytes > MAX_CAPTURE_JOURNAL_BYTES:
-                errors.append(
-                    f"host capture group {group_index} exceeds the {MAX_CAPTURE_JOURNAL_BYTES}-byte limit"
-                )
-            if total_capture_bytes > MAX_CAPTURE_TOTAL_BYTES:
-                errors.append(
-                    f"embedded capture journals exceed the {MAX_CAPTURE_TOTAL_BYTES}-byte aggregate limit"
-                )
             if total_capture_records > MAX_CAPTURE_RECORDS:
                 errors.append(
                     f"embedded capture journals exceed the {MAX_CAPTURE_RECORDS}-record aggregate limit"
@@ -585,6 +569,28 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
                     f"evidence event count exceeds the {MAX_EVIDENCE_EVENTS}-event limit"
                 )
                 return "invalid", errors
+            if not isinstance(payload, dict) or set(payload) != {"collector_record"}:
+                errors.append(f"host capture observation {event_index} has an invalid payload")
+                continue
+            collector_record = payload.get("collector_record")
+            if not isinstance(collector_record, dict):
+                errors.append(f"host capture observation {event_index} record is not an object")
+                continue
+            try:
+                encoded_record = canonical_json(collector_record) + b"\\n"
+            except (TypeError, ValueError, RecursionError) as exc:
+                errors.append(f"host capture observation {event_index} cannot be canonicalised: {exc}")
+                continue
+            group_bytes += len(encoded_record)
+            total_capture_bytes += len(encoded_record)
+            if group_bytes > MAX_CAPTURE_JOURNAL_BYTES:
+                errors.append(
+                    f"host capture group {group_index} exceeds the {MAX_CAPTURE_JOURNAL_BYTES}-byte limit"
+                )
+            if total_capture_bytes > MAX_CAPTURE_TOTAL_BYTES:
+                errors.append(
+                    f"embedded capture journals exceed the {MAX_CAPTURE_TOTAL_BYTES}-byte aggregate limit"
+                )
             group_observations.append(collector_record)
         else:
             # Groups are contiguous blocks. This makes ownership of each
