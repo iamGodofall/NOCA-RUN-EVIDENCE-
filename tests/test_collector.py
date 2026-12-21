@@ -181,6 +181,7 @@ def test_capture_journal_exports_to_signed_evidence(tmp_path):
     result = verify_evidence(package, str(public_key))
     assert result["valid"] is True
     assert result["source_authenticity"] == "not_established"
+    assert result["capture_journal_status"] == "verified"
     assert source["capture_record_count"] == 1
     assert events[0]["event_type"] == "host_capture_journal_header"
     assert events[1]["payload"]["collector_record"]["event"]["provenance"] == "observed"
@@ -391,3 +392,70 @@ def test_verifier_rejects_semantically_invalid_outcome_even_with_recomputed_chai
     result = verify_capture_journal(path)
     assert result["valid"] is False
     assert any("transport_error" in error for error in result["errors"])
+
+
+def test_signed_package_rejects_rehashed_but_semantically_invalid_capture(tmp_path):
+    from noca_evidence.collector import normalize_capture_journal, _event_hash
+    from noca_evidence.core import create_evidence, verify_evidence
+    from noca_evidence.signing import generate_keypair
+
+    journal_path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="collector-semantic-package-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="terminal-controller",
+        method="POST",
+        path="/execute",
+        request_body=b"command",
+        response_body=b"completed",
+        outcome="response_received",
+        status_code=200,
+    )
+    run_id, events, _ = normalize_capture_journal(journal_path)
+    record = events[1]["payload"]["collector_record"]
+    event = record["event"]
+    event["outcome"] = "transport_error"
+    event["http_status"] = None
+    record["record_hash"] = _event_hash(
+        record["collector_id"], record["sequence"], record["previous_hash"], event
+    )
+    events[0]["payload"]["journal_final_hash"] = record["record_hash"]
+
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    generate_keypair(str(private_key), str(public_key))
+    package = create_evidence(events, run_id, str(private_key))
+    result = verify_evidence(package, str(public_key))
+    assert result["valid"] is False
+    assert result["capture_journal_status"] == "invalid"
+    assert any("transport_error" in error for error in result["errors"])
+
+
+def test_signed_package_rejects_host_capture_hash_mismatch(tmp_path):
+    from noca_evidence.collector import normalize_capture_journal
+    from noca_evidence.core import create_evidence, verify_evidence
+    from noca_evidence.signing import generate_keypair
+
+    journal_path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="collector-hash-package-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="browser-controller",
+        method="GET",
+        path="/",
+        request_body=None,
+        response_body=b"page",
+        outcome="response_received",
+        status_code=200,
+    )
+    run_id, events, _ = normalize_capture_journal(journal_path)
+    events[1]["payload"]["collector_record"]["event"]["response_bytes"] = 999
+
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    generate_keypair(str(private_key), str(public_key))
+    package = create_evidence(events, run_id, str(private_key))
+    result = verify_evidence(package, str(public_key))
+    assert result["valid"] is False
+    assert result["capture_journal_status"] == "invalid"
+    assert any("hash mismatch" in error for error in result["errors"])
