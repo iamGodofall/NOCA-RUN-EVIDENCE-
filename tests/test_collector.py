@@ -981,6 +981,27 @@ def test_embedded_capture_observation_after_malformed_header_is_orphaned(tmp_pat
     assert any("without a group header" in error for error in errors)
 
 
+def test_embedded_capture_journal_limit_reports_once_for_malformed_headers():
+    from noca_evidence.collector import verify_embedded_capture_events
+    from noca_evidence.limits import MAX_CAPTURE_JOURNALS
+
+    events = [
+        {
+            "event": {
+                "event_type": "host_capture_journal_header",
+                "payload": "malformed",
+            },
+        }
+        for _ in range(MAX_CAPTURE_JOURNALS + 1)
+    ]
+
+    status, errors = verify_embedded_capture_events(events)
+
+    assert status == "invalid"
+    limit_errors = [error for error in errors if "collector limit" in error]
+    assert len(limit_errors) == 1
+
+
 def test_embedded_capture_aggregate_limit_counts_malformed_observations():
     from noca_evidence.collector import verify_embedded_capture_events
     from noca_evidence.limits import MAX_CAPTURE_RECORDS
