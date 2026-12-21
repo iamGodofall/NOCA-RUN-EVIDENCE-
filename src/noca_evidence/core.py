@@ -202,6 +202,42 @@ def _check_json_nesting(text: str, max_depth: int = MAX_JSON_NESTING) -> None:
             depth -= 1
 
 
+
+def parse_json_text(value: str) -> Any:
+    """Parse untrusted JSON text with duplicate-key, constant and depth checks."""
+    if not isinstance(value, str):
+        raise ValueError("JSON text must be a string")
+    try:
+        encoded = value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError as exc:
+        raise ValueError(f"JSON text contains invalid Unicode: {exc}") from exc
+    if len(encoded) > MAX_JSON_INPUT_BYTES:
+        raise ValueError(
+            f"JSON input exceeds the {MAX_JSON_INPUT_BYTES}-byte limit"
+        )
+    _check_json_nesting(value)
+
+    def reject_constant(constant):
+        raise ValueError(f"invalid JSON numeric constant: {constant}")
+
+    def reject_duplicate_keys(pairs):
+        result = {}
+        for key, item in pairs:
+            if key in result:
+                raise ValueError(f"duplicate JSON object key: {key}")
+            result[key] = item
+        return result
+
+    try:
+        return json.loads(
+            value,
+            parse_constant=reject_constant,
+            object_pairs_hook=reject_duplicate_keys,
+        )
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError(f"invalid or excessively nested JSON text: {exc}") from exc
+
+
 def load_json(path: str) -> Any:
     """Load strict JSON with byte and structural-nesting limits.
 
@@ -210,17 +246,6 @@ def load_json(path: str) -> Any:
     processing hostile files should still apply operating-system resource
     limits.
     """
-    def reject_constant(value):
-        raise ValueError(f"invalid JSON numeric constant: {value}")
-
-    def reject_duplicate_keys(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError(f"duplicate JSON object key: {key}")
-            result[key] = value
-        return result
-
     with Path(path).open("rb") as source:
         raw = source.read(MAX_JSON_INPUT_BYTES + 1)
     if len(raw) > MAX_JSON_INPUT_BYTES:
@@ -229,12 +254,7 @@ def load_json(path: str) -> Any:
         )
     try:
         decoded = raw.decode("utf-8", errors="strict")
-        _check_json_nesting(decoded)
-        return json.loads(
-            decoded,
-            parse_constant=reject_constant,
-            object_pairs_hook=reject_duplicate_keys,
-        )
+        return parse_json_text(decoded)
     except (UnicodeDecodeError, RecursionError) as exc:
         raise ValueError(f"invalid or excessively nested JSON input: {exc}") from exc
 
