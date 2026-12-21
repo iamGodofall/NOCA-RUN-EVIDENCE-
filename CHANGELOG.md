@@ -2,6 +2,10 @@
 
 ## 0.6.1 (unreleased)
 
+- Normalize Python RFC 3339 calendar and timezone failures into consistent validation errors, preserve arbitrary fractional-second precision on Python 3.10+, and report collector-group limit violations consistently.
+- Preserve the exact 1,000-container JSON parsing contract across supported Python versions by temporarily raising and restoring the interpreter recursion limit during bounded JSON decoding.
+- Correct escaped literal backslash-u regression expectations so ordinary JSON string content is distinguished from Unicode surrogate escapes.
+
 - Add cross-runtime JSON parser vectors proving escaped literal text such as `\\ud800` is preserved while actual unpaired surrogate escapes are rejected.
 
 - Align the independent Go JSON parser with Python's exact 1,000-container nesting boundary. Both accept 1,000 nested containers and reject 1,001, with explicit cross-runtime boundary regression tests.
