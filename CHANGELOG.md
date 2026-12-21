@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Add signed artifact byte-digest observations and handoff rechecks, reporting unchanged, changed, missing, or unknown.
+- Require the handoff signing key to match the verified package key; refuse to extend invalid evidence.
+- Stream file hashing in bounded chunks and detect common file mutation/replacement races using file identity, size, and modification-time checks.
+- Add API and CLI regression tests for artifact capture, drift detection, missing files, ambiguous observations, and wrong signing keys.
+
+
 ## 0.2.9
 
 - Publish canonical JSON conformance vectors covering key ordering, nested values, Unicode/escaping, numeric representation, and empty containers.
