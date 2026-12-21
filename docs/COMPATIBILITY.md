@@ -1,0 +1,84 @@
+# Compatibility and validation matrix
+
+Last reviewed: 2026-12-21. This matrix separates source-level compatibility,
+synthetic tests and live deployment validation. Passing unit tests are not
+equivalent to a live NOCA installation test.
+
+## NVIDIA NOCA source snapshot
+
+| Item | Observed source version | Companion status |
+|---|---|---|
+| Latest public release | v0.0.1, 2026-12-16 | Release assets inspected; live runtime not exercised |
+| Main branch | ccf20b80fa8633a611d3690a40a612aca763dc09, 2026-12-19 | Source contracts inspected |
+| Native task-events CLI | Flat task_id + events JSON, seq/kind/type/data/workflow_context | Adapter accepts current flat and earlier wrapped shape; fixtures pass |
+| Native/Codex task database | tasks.sqlite3 schema version 1 | Read-only adapter tested with schema-compatible synthetic database |
+| Lite session database | lite.sqlite3 schema version 1 | Read-only session adapter tested with schema-compatible synthetic database |
+| Model Router | OpenAI translator appends incoming inference path to provider base_url and constructs translated headers | Gateway integration tested with mock provider; live NOCA routing not verified |
+| Target controller auth | HTTPS services, bearer token-file admission; SHA256 credential format supported by current controller middleware | Gateway and credential-file behavior tested with mocks; live target VM not verified |
+| Request correlation | Controller-generated service request IDs exist in some response headers; current agent clients do not guarantee a task-scoped shared ID across model and controller paths | Automatic cross-source causality is not claimed; reconciler returns unknown without explicit shared metadata |
+
+The source snapshot above is not a permanent compatibility promise. Recheck
+upstream before each supported NOCA release and update this matrix with the
+exact tested commit.
+
+## Companion test matrix
+
+| Component | Automated validation | Live validation |
+|---|---|---|
+| Python package | Python 3.10, 3.11, 3.12 and 3.13 compile and full pytest suite | Not applicable to installed NOCA runtime |
+| Evidence package v0.1 | Python creation and verification, malformed input and tamper tests | Independent machine rehearsal still required |
+| Go verifier | Go 1.23 compiler, go vet and test suite | Independent machine rehearsal still required |
+| Host journal v0.1 | Record semantics, sequence, tamper and nested-package verification | Collector-host trust and storage review outstanding |
+| Model capture gateway | Deterministic mock HTTP provider, auth isolation, limits, redirect, timeout and failure tests | Live NOCA Model Router not verified |
+| Controller capture gateway | Deterministic mock controller services, protected token files, TLS configuration validation and route tests | Live Computer, Browser and Terminal services not verified |
+| Native/Codex full package | Synthetic SQLite task rows plus model/controller journals, one signed package and reconciliation | Real task, approval and teardown workflow not verified |
+| Lite full package | Synthetic Lite session plus model/controller journals, one signed package and reconciliation | Real Lite session not verified |
+| Artifact provenance | File-byte hashing, symlink refusal, identity/size/mtime checks, handoff drift tests | Real NOCA observation and transfer lifecycle not bound |
+| Reconciliation | Synthetic positive, negative, incomplete and unknown cases | Real cross-source correlation not verified |
+| No-bypass enforcement | Configuration checks and documented test plan | OpenShell/firewall namespace bypass tests outstanding |
+
+## Gateway transport constraints
+
+The current HTTP gateway is not a transparent replacement for all transports.
+
+| Feature | Current behavior |
+|---|---|
+| Request body | Bounded buffering in process memory, SHA-256 digest and length |
+| Complete response | Bounded buffering, digest commit and fsync before delivery |
+| Oversized response | Reads only the permitted prefix plus a detection byte, records response_incomplete, refuses to release partial content |
+| Truncated response | Detects Content-Length mismatch or early EOF, records response_incomplete |
+| SSE | Framing preserved, but response is buffered until completion; time-to-first-token is not preserved |
+| Chunked inbound request | Rejected |
+| Expect: 100-continue | Rejected and recorded not_attempted |
+| WebSocket / HTTP Upgrade | Rejected or blocked, not captured |
+| Redirect | Upstream redirect response is recorded; Location is not forwarded to caller |
+| Automatic retries | None |
+| Upstream TLS | Certificate verification required for HTTPS |
+| Credentials | Separate inbound/upstream bearer material, protected credential-file support |
+| Active connections | Bounded worker connection count and configured in-flight request count |
+| Network enforcement | Not performed by the gateway |
+
+## Release gates
+
+Do not mark the integration ready until the following have been completed
+against exact pinned NOCA commits:
+
+1. Run a Native task through the actual Model Router capture gateway.
+2. Run Computer, Browser and Terminal operations through the target-VM gateway.
+3. Record one real human approval and check the corresponding task database row.
+4. Verify the gateway's upstream TLS and service-token configuration on the
+   deployed operating systems.
+5. Prove direct controller and model-provider routes are blocked from the
+   actual sandbox network namespaces.
+6. Exercise transport timeout, refusal, truncated body, size cap, auth failure,
+   token rotation, certificate failure and collector-write failure.
+7. Export before sandbox cleanup and verify on a separate host with both
+   Python and Go plus an independently supplied public-key fingerprint.
+8. Repeat for Codex and Lite.
+9. Run tamper tests against source database copy, collector record, journal
+   header, artifact digest, package event chain and signature.
+10. Retain exact source commit, deployment config, test output, package,
+    reconciliation report and verifier output as release artifacts.
+
+Until these gates pass, the accurate description is experimental companion
+infrastructure with source-level and mock-service compatibility tests.
