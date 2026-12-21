@@ -168,7 +168,7 @@ go run ./cmd/noca-evidence-verify \
   --expected-fingerprint YOUR_64_CHARACTER_LOWERCASE_SHA256_FINGERPRINT
 ```
 
-The checked-in golden fixture was created and signed by the Python implementation and is verified by Go tests. It covers Unicode, large integers, nested JSON, and Python float formatting boundaries. Additional cross-checking during development verified a Python-signed package containing 5,000 finite binary64 values. The Go verifier currently targets evidence format `noca-evidence/0.1`; it does not establish source authenticity, trusted capture, key identity, or timestamp provenance.
+The checked-in golden fixture was generated and signed in Python using the documented v0.1 rules, then verified by Go tests. It covers Unicode, large integers, nested JSON, and Python float formatting boundaries. Additional cross-checking during development verified a Python-signed package containing 5,000 finite binary64 values. The Go verifier currently targets evidence format `noca-evidence/0.1`; it does not establish source authenticity, trusted capture, key identity, or timestamp provenance.
 
 ## Security and limitations
 
