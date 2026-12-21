@@ -331,7 +331,7 @@ def test_load_json_rejects_unpaired_surrogates_and_float_overflow(tmp_path):
     from noca_evidence.core import load_json
 
     path = tmp_path / "invalid-unicode.json"
-    path.write_text(r'"\\ud800"', encoding="utf-8")
+    path.write_text(r'"\ud800"', encoding="utf-8")
     with pytest.raises(ValueError, match="invalid Unicode surrogate"):
         load_json(str(path))
 
