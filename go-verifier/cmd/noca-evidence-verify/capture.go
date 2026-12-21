@@ -18,26 +18,7 @@ const (
 )
 
 var lowerSHA256 = regexp.MustCompile("^[0-9a-f]{64}$")
-var rfc3339Timestamp = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])package main
-
-import (
-	"fmt"
-	"regexp"
-	"strings"
-	"time"
-)
-
-const (
-	hostCaptureFormat        = "noca-host-capture/0.1"
-	hostCaptureGenesisDomain = "NOCA-HOST-CAPTURE-GENESIS\x00v0.1\x00"
-	hostCaptureEventDomain   = "NOCA-HOST-CAPTURE-EVENT\x00v0.1\x00"
-	maxHostCaptureJournalBytes int64 = 16 << 20
-	maxHostCaptureTotalBytes int64 = 24 << 20
-	maxHostCaptureRecords int64 = 25_000
-	maxHostCaptureJournals int64 = 32
-)
-
-)
+var rfc3339Timestamp = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$`)
 
 func safeCaptureString(value any, field string, maximum int) (string, error) {
 	textValue, ok := str(value)
