@@ -8,9 +8,12 @@ import (
 )
 
 const (
-	hostCaptureFormat       = "noca-host-capture/0.1"
+	hostCaptureFormat        = "noca-host-capture/0.1"
 	hostCaptureGenesisDomain = "NOCA-HOST-CAPTURE-GENESIS\x00v0.1\x00"
 	hostCaptureEventDomain   = "NOCA-HOST-CAPTURE-EVENT\x00v0.1\x00"
+	maxHostCaptureJournalBytes int64 = 16 << 20
+	maxHostCaptureTotalBytes int64 = 24 << 20
+	maxHostCaptureRecords int64 = 25_000
 )
 
 var lowerSHA256 = regexp.MustCompile("^[0-9a-f]{64}$")
@@ -215,12 +218,18 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 		finalHash string
 		expectedCount int64
 		observationCount int64
+		journalBytes int64
 	}
 
 	errorsOut := []string{}
 	seenCollectors := map[string]bool{}
 	var current *captureGroup
 	sawCapture := false
+	var totalCaptureBytes int64
+	var totalCaptureRecords int64
+	groupLimitReported := false
+	totalBytesLimitReported := false
+	totalRecordsLimitReported := false
 
 	finishGroup := func() {
 		if current == nil {
@@ -288,6 +297,9 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 				errorsOut = append(errorsOut, fmt.Sprintf("host capture group %d has an invalid record_count", index))
 			} else {
 				group.expectedCount = count
+				if count > maxHostCaptureRecords {
+					errorsOut = append(errorsOut, fmt.Sprintf("host capture group %d exceeds the %d-record limit", index, maxHostCaptureRecords))
+				}
 			}
 			finalHash, finalOK := str(payload["journal_final_hash"])
 			if !finalOK || !lowerSHA256.MatchString(finalHash) {
@@ -311,13 +323,36 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 			if payload == nil || !exactKeys(payload, "collector_record") {
 				errorsOut = append(errorsOut, fmt.Sprintf("host capture observation %d has an invalid payload", index))
 				current.observationCount++
+				totalCaptureRecords++
 				continue
 			}
 			record, ok := obj(payload["collector_record"])
 			if !ok {
 				errorsOut = append(errorsOut, fmt.Sprintf("host capture observation %d record is not an object", index))
 				current.observationCount++
+				totalCaptureRecords++
 				continue
+			}
+			encodedRecord, encodeErr := canonical(record)
+			if encodeErr != nil {
+				errorsOut = append(errorsOut, fmt.Sprintf("host capture observation %d cannot be canonicalised", index))
+			} else {
+				recordBytes := int64(len(encodedRecord) + 1)
+				current.journalBytes += recordBytes
+				totalCaptureBytes += recordBytes
+				if current.journalBytes > maxHostCaptureJournalBytes && !groupLimitReported {
+					errorsOut = append(errorsOut, fmt.Sprintf("host capture group exceeds the %d-byte journal limit", maxHostCaptureJournalBytes))
+					groupLimitReported = true
+				}
+				if totalCaptureBytes > maxHostCaptureTotalBytes && !totalBytesLimitReported {
+					errorsOut = append(errorsOut, fmt.Sprintf("embedded capture journals exceed the %d-byte aggregate limit", maxHostCaptureTotalBytes))
+					totalBytesLimitReported = true
+				}
+			}
+			totalCaptureRecords++
+			if totalCaptureRecords > maxHostCaptureRecords && !totalRecordsLimitReported {
+				errorsOut = append(errorsOut, fmt.Sprintf("embedded capture journals exceed the %d-record aggregate limit", maxHostCaptureRecords))
+				totalRecordsLimitReported = true
 			}
 			calculated, err := validateHostCaptureRecord(
 				record, current.collectorID, current.observationCount, current.previousHash,
