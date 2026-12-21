@@ -159,8 +159,10 @@ class CaptureJournal:
                 raise ValueError("response_received requires response_body bytes; use b'' for an empty body")
         elif status_code is not None:
             raise ValueError("status_code must be null unless a response was received")
-        if outcome == "not_attempted" and response_body is not None:
-            raise ValueError("not_attempted cannot include response_body")
+        if outcome == "transport_error" and response_body is not None:
+            raise ValueError("transport_error cannot include a received response body")
+        if outcome == "not_attempted" and (request_body is not None or response_body is not None):
+            raise ValueError("not_attempted cannot include transmitted request or response bytes")
         request_sha256, request_bytes = _body_digest(request_body)
         response_sha256, response_bytes = _body_digest(response_body)
         if elapsed_ns is not None and (isinstance(elapsed_ns, bool) or not isinstance(elapsed_ns, int) or elapsed_ns < 0):
@@ -338,8 +340,12 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
             raise ValueError("response_received requires a response digest")
     elif status is not None:
         raise ValueError("status must be null without a received response")
-    if outcome == "not_attempted" and event["response_sha256"] is not None:
-        raise ValueError("not_attempted cannot contain a response digest")
+    if outcome == "transport_error" and event["response_sha256"] is not None:
+        raise ValueError("transport_error cannot contain a received response digest")
+    if outcome == "not_attempted" and (
+        event["request_sha256"] is not None or event["response_sha256"] is not None
+    ):
+        raise ValueError("not_attempted cannot contain transmitted request or response digests")
     for field, maximum in (("correlation_id", 256), ("target_label", 128)):
         value = event[field]
         if value is not None:
