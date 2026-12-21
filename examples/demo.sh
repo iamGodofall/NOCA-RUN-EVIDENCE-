@@ -29,7 +29,7 @@ noca-evidence create-noca \
 
 echo
 echo "3/5 Display the public-key fingerprint"
-FINGERPRINT="$(noca-evidence fingerprint --public-key "$PUBLIC_KEY" | python -c 'import json,sys; print(json.load(sys.stdin)["public_key_fingerprint"])')"
+FINGERPRINT="$(noca-evidence fingerprint --public-key "$PUBLIC_KEY" | python3 -c 'import json,sys; print(json.load(sys.stdin)["public_key_fingerprint"])')"
 echo "$FINGERPRINT"
 
 echo
@@ -40,7 +40,7 @@ noca-evidence verify --input "$EVIDENCE" --public-key "$PUBLIC_KEY" \
 echo
 echo "5/5 Change an event and confirm verification rejects it"
 cp "$EVIDENCE" "$TAMPERED"
-python - "$TAMPERED" <<'PY'
+python3 - "$TAMPERED" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -51,12 +51,16 @@ path.write_text(json.dumps(package), encoding="utf-8")
 PY
 
 if noca-evidence verify --input "$TAMPERED" --public-key "$PUBLIC_KEY" \
-  --expected-fingerprint "$FINGERPRINT"; then
+  --expected-fingerprint "$FINGERPRINT" >"$WORK_DIR/tampered-verification.txt" 2>&1; then
   echo "ERROR: tampered evidence unexpectedly verified" >&2
   exit 1
-else
-  echo "Expected result: tampered evidence was rejected."
 fi
+if ! grep -q "event_hash mismatch" "$WORK_DIR/tampered-verification.txt"; then
+  echo "ERROR: verification failed for an unexpected reason:" >&2
+  cat "$WORK_DIR/tampered-verification.txt" >&2
+  exit 1
+fi
+echo "Expected result: the changed event hash was detected."
 
 echo
 echo "Demonstration complete. Temporary keys and evidence were removed."
