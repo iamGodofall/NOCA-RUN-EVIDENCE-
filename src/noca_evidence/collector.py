@@ -76,9 +76,10 @@ class CaptureJournal:
         _safe_text(self.collector_id, "collector_id", 128)
         self._sequence = 0
         self._previous_hash = _genesis_hash(self.collector_id)
+        self._failed = False
         if self.path.exists() and self.path.stat().st_size:
             raise FileExistsError("capture journal already exists; refusing to append without verified recovery")
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(self.path, flags, 0o600)
         os.close(fd)
 
@@ -98,14 +99,17 @@ class CaptureJournal:
         elapsed_ns: int | None = None,
     ) -> dict[str, Any]:
         """Append a digest-only observation; raw request/response bytes are never persisted."""
-        if capture_type not in {"controller_exchange", "model_exchange"}:
+        if not isinstance(capture_type, str) or capture_type not in {"controller_exchange", "model_exchange"}:
             raise ValueError("capture_type must be controller_exchange or model_exchange")
         boundary = _safe_text(boundary, "boundary", 128)
-        method = _safe_text(method.upper(), "method", 16)
-        path = _safe_text(path.split("?", 1)[0].split("#", 1)[0], "path", 2048)
+        method = _safe_text(method, "method", 16).upper()
+        if not method.isascii() or not method.isalpha():
+            raise ValueError("method must contain ASCII letters only")
+        path = _safe_text(path, "path", 4096).split("?", 1)[0].split("#", 1)[0]
+        path = _safe_text(path, "path", 2048)
         if not path.startswith("/") or path.startswith("//"):
             raise ValueError("path must be an origin-relative path without query or fragment")
-        if outcome not in _ALLOWED_OUTCOMES:
+        if not isinstance(outcome, str) or outcome not in _ALLOWED_OUTCOMES:
             raise ValueError("unsupported capture outcome")
         if outcome == "response_received":
             if isinstance(status_code, bool) or not isinstance(status_code, int) or not 100 <= status_code <= 599:
@@ -143,6 +147,8 @@ class CaptureJournal:
             "elapsed_ns": elapsed_ns,
         }
         with self._lock:
+            if self._failed:
+                raise RuntimeError("journal writer is poisoned after a previous write failure")
             record = {
                 "collector_id": self.collector_id,
                 "sequence": self._sequence,
@@ -158,11 +164,14 @@ class CaptureJournal:
             fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0))
             try:
                 with os.fdopen(fd, "ab", closefd=True) as stream:
-                    stream.write(encoded)
+                    written = stream.write(encoded)
+                    if written != len(encoded):
+                        raise OSError("short write while appending capture record")
                     stream.flush()
                     os.fsync(stream.fileno())
             except Exception:
-                # The process must not continue with an uncertain sequence after a write failure.
+                # A partial append may have occurred; never continue this writer instance.
+                self._failed = True
                 raise
             self._sequence += 1
             self._previous_hash = record["record_hash"]
@@ -236,9 +245,14 @@ def _verify_capture_bytes(raw: bytes) -> dict[str, Any]:
     }
 
 
+def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
+    with Path(path).open("rb") as stream:
+        return stream.read(256 * 1024 * 1024 + 1)
+
+
 def verify_capture_journal(path: str | os.PathLike[str]) -> dict[str, Any]:
     """Verify framing, sequence and hash chain; does not authenticate the collector."""
-    return _verify_capture_bytes(Path(path).read_bytes())
+    return _verify_capture_bytes(_read_capture_bytes(path))
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -252,7 +266,7 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 def normalize_capture_journal(path: str | os.PathLike[str]) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
     """Convert a verified host journal into ordinary signed-package events."""
-    raw = Path(path).read_bytes()
+    raw = _read_capture_bytes(path)
     result = _verify_capture_bytes(raw)
     if not result["valid"]:
         raise ValueError("capture journal verification failed: " + "; ".join(result["errors"]))
