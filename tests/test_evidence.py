@@ -270,3 +270,20 @@ def test_verifier_rejects_malformed_expected_fingerprint(keys, events, bad_finge
     result = verify_evidence(package, public_path, expected_fingerprint=bad_fingerprint)
     assert result["valid"] is False
     assert any("expected public key fingerprint" in error for error in result["errors"])
+
+
+def test_load_json_rejects_input_over_configured_byte_limit(tmp_path, monkeypatch):
+    import noca_evidence.core as core
+    path = tmp_path / "oversized.json"
+    path.write_bytes(b'{"value":"' + b"x" * 32 + b'"}')
+    monkeypatch.setattr(core, "MAX_JSON_INPUT_BYTES", 16)
+    with pytest.raises(ValueError, match="exceeds the .*byte limit"):
+        core.load_json(str(path))
+
+
+def test_load_json_rejects_excessively_nested_json(tmp_path):
+    from noca_evidence.core import load_json
+    path = tmp_path / "deep.json"
+    path.write_text("[" * 3000 + "0" + "]" * 3000, encoding="utf-8")
+    with pytest.raises(ValueError, match="excessively nested JSON"):
+        load_json(str(path))
