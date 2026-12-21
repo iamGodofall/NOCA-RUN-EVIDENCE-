@@ -19,6 +19,7 @@
 - Add create-noca-lite-evidence to combine a Lite session snapshot with multiple independently captured host journals in one signed package.
 - Extend reconciliation to Native/Codex task lifecycle, approval state, step revisions, model request accounting, Lite session request counts, artifact handoff semantics and explicit correlation identifiers. Define machine exit codes for correlated, inconsistent, incomplete and unknown outcomes.
 - Add the bounded HTTP capture gateway with allowlisted routes, verified TLS, per-route bearer authentication, protected file credentials and mock-service integration tests.
+- Strip caller-supplied API-key, cookie, access/session-token, client-IP, cloud-token and forwarded/authenticated/remote identity headers by default. Treat Connection-nominated headers as hop-by-hop and restrict forwarded response headers to a strict allowlist.
 - Add deployment examples and a NOCA integration guide for Model Router, Computer, Browser and Terminal service routing. Live NOCA and OpenShell bypass rehearsals remain outstanding.
 - Bound gateway diagnostic retention, expose local capacity/rejected-connection counters, and correct bodyless and informational HTTP response handling.
 - Add Draft 2020-12 schemas for host capture records and reconciliation reports, with tests validating actual Python-generated outputs.
