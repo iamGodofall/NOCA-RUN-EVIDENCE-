@@ -8,6 +8,8 @@ from .canonical import canonical_json
 from .chain import FORMAT, build_chain, genesis_hash, event_hash
 from .signing import load_private, load_public, fingerprint, sign_manifest
 
+MAX_JSON_INPUT_BYTES = 64 * 1024 * 1024  # 64 MiB; bounded before JSON parsing.
+
 TOP_LEVEL_KEYS = {"format", "run_id", "hash_algorithm", "signature_algorithm",
                   "event_count", "genesis_hash", "final_hash", "events",
                   "manifest", "public_key_fingerprint", "signature"}
@@ -149,8 +151,15 @@ def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: s
 
 
 def load_json(path: str) -> Any:
+    """Load strict JSON while bounding input bytes before parsing.
+
+    The limit is intentionally fixed for this CLI release. It bounds the raw
+    input buffer, not total parser memory or CPU; callers should still apply
+    operating-system resource limits when processing hostile files.
+    """
     def reject_constant(value):
         raise ValueError(f"invalid JSON numeric constant: {value}")
+
     def reject_duplicate_keys(pairs):
         result = {}
         for key, value in pairs:
@@ -158,8 +167,22 @@ def load_json(path: str) -> Any:
                 raise ValueError(f"duplicate JSON object key: {key}")
             result[key] = value
         return result
-    return json.loads(Path(path).read_text(encoding="utf-8"),
-                      parse_constant=reject_constant, object_pairs_hook=reject_duplicate_keys)
+
+    with Path(path).open("rb") as source:
+        raw = source.read(MAX_JSON_INPUT_BYTES + 1)
+    if len(raw) > MAX_JSON_INPUT_BYTES:
+        raise ValueError(
+            f"JSON input exceeds the {MAX_JSON_INPUT_BYTES}-byte limit"
+        )
+    try:
+        decoded = raw.decode("utf-8", errors="strict")
+        return json.loads(
+            decoded,
+            parse_constant=reject_constant,
+            object_pairs_hook=reject_duplicate_keys,
+        )
+    except (UnicodeDecodeError, RecursionError) as exc:
+        raise ValueError(f"invalid or excessively nested JSON input: {exc}") from exc
 
 
 def write_json(path: str, value: Any) -> None:
