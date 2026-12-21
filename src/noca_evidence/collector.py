@@ -384,7 +384,10 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
         timestamp,
     ) is None:
         raise ValueError("observed_at must be an RFC 3339 timestamp with timezone")
-    # RFC 3339 permits year 0000. Python datetime starts at year 1, so\n    # validate year 0000 against year 2000, which shares its Gregorian leap rules.\n    parseable_timestamp = "2000" + timestamp[4:] if timestamp.startswith("0000-") else timestamp\n    parsed_timestamp = datetime.fromisoformat(parseable_timestamp.replace("Z", "+00:00"))
+    # RFC 3339 permits year 0000. Python datetime starts at year 1, so
+    # validate year 0000 against year 2000, which shares its Gregorian leap rules.
+    parseable_timestamp = "2000" + timestamp[4:] if timestamp.startswith("0000-") else timestamp
+    parsed_timestamp = datetime.fromisoformat(parseable_timestamp.replace("Z", "+00:00"))
     if parsed_timestamp.tzinfo is None:
         raise ValueError("observed_at must include a timezone")
     elapsed = event["elapsed_ns"]
