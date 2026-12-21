@@ -12,11 +12,15 @@
       "upstream_url": "https://api.openai.com",
       "capture_type": "model_exchange",
       "strip_prefix": false,
-      "allowed_methods": ["POST"],
+      "allowed_methods": [
+        "POST"
+      ],
       "require_bearer_env": "NOCA_EVIDENCE_PROXY_TOKEN",
       "upstream_bearer_env": "OPENAI_API_KEY",
       "forward_authorization": false,
       "target_label": "openai-provider"
     }
-  ]
+  ],
+  "max_active_connections": 8,
+  "max_total_buffer_bytes": 1073741824
 }
