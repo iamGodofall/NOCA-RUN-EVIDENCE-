@@ -242,7 +242,20 @@ of causality, exact pairing or action completion.
 
 The private key must be held outside the untrusted agent process and sandbox.
 The current local PEM workflow is intended for development and controlled
-experiments. Production use requires independent key custody, narrow signing
+experiments. Private-key reads reject symbolic links where supported, require
+a regular file, enforce owner-only POSIX permissions, and impose a 64 KiB
+input cap. Keypair creation uses exclusive file creation, owner-only private
+key mode, file fsync and directory fsync where supported. This does not encrypt
+the PEM private key, provide Windows ACL enforcement, or protect the key
+against a privileged local process.
+
+Evidence output files are written through a temporary file in the destination
+directory, assigned owner-only permissions where supported, flushed and
+fsynced, then atomically replaced. The destination directory is fsynced on
+POSIX. This reduces partial-output exposure, but does not provide encrypted
+retention or access control after file delivery.
+
+Production use requires independent key custody, narrow signing
 authorization, rotation and revocation procedures, secure backup, audit of
 signing operations and preferably hardware-backed keys or an independently
 administered signing service.
