@@ -1,0 +1,136 @@
+"""Evidence package creation and strict verification."""
+import json
+import re
+from pathlib import Path
+from typing import Any
+from cryptography.exceptions import InvalidSignature
+from .canonical import canonical_json
+from .chain import FORMAT, build_chain, genesis_hash, event_hash
+from .signing import load_private, load_public, fingerprint, sign_manifest
+
+TOP_LEVEL_KEYS = {"format", "run_id", "hash_algorithm", "signature_algorithm",
+                  "event_count", "genesis_hash", "final_hash", "events",
+                  "manifest", "public_key_fingerprint", "signature"}
+
+
+def create_evidence(events: list[dict[str, Any]], run_id: str, private_key_path: str) -> dict:
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise ValueError("run_id must be a non-empty string")
+    private = load_private(private_key_path)
+    public = private.public_key()
+    linked = build_chain(run_id, events)
+    genesis = genesis_hash(run_id)
+    final = linked[-1]["event_hash"] if linked else genesis
+    manifest = {"format": FORMAT, "run_id": run_id, "hash_algorithm": "sha256",
+                "signature_algorithm": "ed25519", "event_count": len(linked),
+                "genesis_hash": genesis, "final_hash": final}
+    return {**manifest, "events": linked, "manifest": manifest,
+            "public_key_fingerprint": fingerprint(public),
+            "signature": sign_manifest(manifest, private)}
+
+
+def verify_evidence(package: dict, public_key_path: str) -> dict:
+    errors: list[str] = []
+    if not isinstance(package, dict):
+        return {"valid": False, "errors": ["evidence package must be a JSON object"]}
+    required = TOP_LEVEL_KEYS
+    missing = sorted(required - set(package))
+    if missing:
+        return {"valid": False, "errors": [f"missing top-level fields: {', '.join(missing)}"]}
+    extra = sorted(set(package) - required)
+    if extra:
+        return {"valid": False, "errors": [f"unexpected top-level fields: {', '.join(extra)}"]}
+    manifest = package.get("manifest")
+    if not isinstance(manifest, dict):
+        return {"valid": False, "errors": ["manifest must be an object"]}
+    expected = {"format", "run_id", "hash_algorithm", "signature_algorithm",
+                "event_count", "genesis_hash", "final_hash"}
+    if set(manifest) != expected:
+        errors.append("manifest fields do not match v0.1 specification")
+    for field in expected:
+        if package.get(field) != manifest.get(field):
+            errors.append(f"top-level {field} does not match signed manifest")
+    if manifest.get("format") != FORMAT:
+        errors.append("unsupported format version")
+    if manifest.get("hash_algorithm") != "sha256" or manifest.get("signature_algorithm") != "ed25519":
+        errors.append("unsupported cryptographic algorithm")
+    run_id = manifest.get("run_id")
+    if not isinstance(run_id, str) or not run_id:
+        errors.append("invalid run_id")
+        run_id = ""
+    events = package.get("events")
+    if not isinstance(events, list):
+        errors.append("events must be an array")
+        events = []
+    if manifest.get("event_count") != len(events):
+        errors.append("event_count does not match events array")
+    previous = genesis_hash(run_id)
+    if manifest.get("genesis_hash") != previous:
+        errors.append("genesis_hash mismatch")
+    seen = set()
+    for expected_sequence, record in enumerate(events):
+        if not isinstance(record, dict):
+            errors.append(f"event record {expected_sequence} must be an object")
+            continue
+        if set(record) != {"sequence", "previous_hash", "event", "event_hash"}:
+            errors.append(f"event record {expected_sequence} fields do not match v0.1 specification")
+        sequence = record.get("sequence")
+        if isinstance(sequence, bool) or not isinstance(sequence, int):
+            errors.append(f"invalid sequence type at event index {expected_sequence}")
+        if sequence in seen:
+            errors.append(f"duplicate sequence number: {sequence}")
+        seen.add(sequence)
+        if sequence != expected_sequence:
+            errors.append(f"event sequence mismatch at index {expected_sequence}")
+        if record.get("previous_hash") != previous:
+            errors.append(f"previous_hash mismatch at sequence {expected_sequence}")
+        event = record.get("event")
+        if not isinstance(event, dict):
+            errors.append(f"event payload at sequence {expected_sequence} must be an object")
+            continue
+        try:
+            calculated = event_hash(run_id, expected_sequence, previous, event)
+        except ValueError as exc:
+            errors.append(f"invalid event at sequence {expected_sequence}: {exc}")
+            continue
+        if record.get("event_hash") != calculated:
+            errors.append(f"event_hash mismatch at sequence {expected_sequence}")
+        previous = calculated
+    if manifest.get("final_hash") != previous:
+        errors.append("final_hash mismatch")
+    try:
+        public = load_public(public_key_path)
+        actual_fingerprint = fingerprint(public)
+        if package.get("public_key_fingerprint") != actual_fingerprint:
+            errors.append("public key fingerprint mismatch")
+        try:
+            signature = package.get("signature")
+            if not isinstance(signature, str) or re.fullmatch(r"[0-9a-f]{128}", signature) is None:
+                raise ValueError("signature must be 64-byte lowercase hexadecimal")
+            public.verify(bytes.fromhex(signature), canonical_json(manifest))
+        except (InvalidSignature, ValueError, TypeError):
+            errors.append("manifest signature invalid")
+    except (OSError, ValueError, TypeError) as exc:
+        errors.append(f"could not load verification key: {exc}")
+        actual_fingerprint = None
+    return {"valid": not errors, "errors": errors, "run_id": run_id,
+            "event_count": len(events), "final_hash": manifest.get("final_hash"),
+            "public_key_fingerprint": actual_fingerprint}
+
+
+def load_json(path: str) -> Any:
+    def reject_constant(value):
+        raise ValueError(f"invalid JSON numeric constant: {value}")
+    def reject_duplicate_keys(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate JSON object key: {key}")
+            result[key] = value
+        return result
+    return json.loads(Path(path).read_text(encoding="utf-8"),
+                      parse_constant=reject_constant, object_pairs_hook=reject_duplicate_keys)
+
+
+def write_json(path: str, value: Any) -> None:
+    Path(path).write_bytes(canonical_json(value) + b"\\n")
