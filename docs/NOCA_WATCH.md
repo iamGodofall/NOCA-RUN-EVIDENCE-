@@ -9,7 +9,7 @@
 - Latest public release observed: [v0.0.1](https://github.com/NVIDIA/NOCA/releases/tag/v0.0.1), published 2026-12-16.
 - Latest main-branch commit observed: [ccf20b80](https://github.com/NVIDIA/NOCA/commit/ccf20b80fa8633a611d3690a40a612aca763dc09), 2026-12-19.
 - Current operator task read command: `noca task events <target> --task-id <id> [--limit N]`.
-- Current documented task events response is a JSON envelope with `command`, `task_id`, `ok`, and `data.events`; event rows contain `seq`, `kind`, and `data`.
+- Current main-branch Native task-events implementation emits a flat JSON object with top-level `task_id` and `events`. Its event rows contain `seq`, `kind`, `type`, `data`, and `workflow_context`. The command writes this payload directly, without a `command/ok/data` wrapper. Older or alternate builds may expose the wrapped response, so the companion adapter accepts both shapes.
 - Native task state is normally stored under `/app/.noca_runs/tasks.sqlite3` inside the sandbox. Sandbox teardown removes the task store, making timely export important.
 - The current CLI reference says omitting `--limit` returns the whole task event log; `--limit N` returns only the most recent N events. Prefer no limit for a whole-log snapshot. This is still a point-in-time response without an authenticated checkpoint or continuation cursor, and there is no documented external JSONL sink/webhook.
 - Current NOCA has three execution modes: Native, Codex and Lite. Lite request/session history is stored separately in `lite.sqlite3`; the companion's v0.5.0 release includes an independent Go verifier; its v0.4.0 adapter supports the documented version-1 `lite.sqlite3` schema for one selected session. It records session metadata and persisted request rows, but response bodies are not stored upstream, request bodies are redacted and truncated to 4,000 characters, and screenshot/artifact references are not copied or hashed. Upstream notes that configured secret values are not scrubbed from free-form request fields. This is a compatibility-sensitive schema adapter, not a public export API.
@@ -35,7 +35,7 @@ https://github.com/NVIDIA/NOCA/issues/73
 
 Opened 2026-12-20. The proposal identifies the risk of external audit tools reading internal SQLite directly before sandbox teardown. It asks for a stable event stream/export hook covering task events, exact-call approvals and completion evidence. At the time checked: open, no assignee, no milestone, no comments.
 
-**Companion response:** import the documented JSON envelope and sign exactly the supplied records; do not claim source authenticity. Current NOCA docs state that omitting `--limit` returns the whole task event log; bounded `--limit` exports remain snapshots of the most recent N events. Treat direct SQLite access as a compatibility-sensitive fallback. The next integration milestone is a versioned external event contract with explicit cursor, snapshot boundary, approval/completion coverage, and retention semantics.
+**Companion response:** import the current flat Native JSON shape as well as the earlier wrapped envelope, and preserve the complete supplied event objects; do not claim source authenticity. Current NOCA docs state that omitting `--limit` returns the whole task event log; bounded `--limit` exports remain snapshots of the most recent N events. Treat direct SQLite access as a compatibility-sensitive fallback. The next integration milestone is a versioned external event contract with explicit cursor, snapshot boundary, approval/completion coverage, and retention semantics.
 
 ### Issue #80 — artifact digest at verification and handoff
 
@@ -61,6 +61,7 @@ The v0.0.1 release is signed and publishes CLI/controller assets with checksums 
 
 - v0.5.0 adds a separate Go implementation of the v0.1 evidence verifier, with a Python-signed golden fixture. It is a second implementation of the evidence format, not an upstream NOCA integration or endorsement.
 - The Lite adapter records session request and error counts from the same read snapshot, preserves the original screenshot path as metadata, and does not fetch screenshot bytes.
+- The Native/Codex SQLite adapter now exports the task snapshot, all step revisions, all request records including approval payloads/responses, and the ordered task events from one read-only transaction.
 - A digest-only host capture journal records controller/model exchange metadata with request/response SHA-256 digests, a collector-local sequence and a separate hash chain. `create-capture` packages verified records into signed v0.1 evidence. The new `StreamingBodyDigest` accumulator hashes chunks without retaining full bodies and can pass finished digest/length pairs to the journal. This is still a capture primitive only: no live proxy, mandatory routing, host approval recorder, or NOCA reconciliation exists; collector authenticity remains unestablished.
 - Added a regression test for a valid Lite session containing zero request rows. It checks that the empty-session export remains a valid, signed evidence package with zero request/error counts.
 
