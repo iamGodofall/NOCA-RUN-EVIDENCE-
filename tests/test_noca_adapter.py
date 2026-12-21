@@ -15,6 +15,7 @@ def test_imports_documented_noca_cli_envelope_and_preserves_source_seq():
     assert events[1]["payload"]["noca_seq"] == 2
     assert events[2]["payload"]["noca_seq"] == 8
     assert info["completeness_claimed"] is False
+    assert info["capture_method"] == "noca-task-events-cli-json"
 
 def test_accepts_pagination_and_global_sequence_gaps():
     raw = [page(events=[{"seq": 4, "kind": "created", "data": {}}]),
