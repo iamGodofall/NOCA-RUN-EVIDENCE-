@@ -28,6 +28,12 @@ def create_evidence(events: list[dict[str, Any]], run_id: str, private_key_path:
         raise ValueError(
             f"evidence event count exceeds the {MAX_EVIDENCE_EVENTS}-event limit"
         )
+    from .collector import verify_embedded_capture_events
+    capture_status, capture_errors = verify_embedded_capture_events(events)
+    if capture_status == "invalid":
+        raise ValueError(
+            "embedded host capture evidence failed validation: " + "; ".join(capture_errors)
+        )
     private = load_private(private_key_path)
     public = private.public_key()
     linked = build_chain(run_id, events)
