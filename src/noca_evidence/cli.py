@@ -135,10 +135,18 @@ def main() -> None:
             raw_pages = []
             for source_path in args.input:
                 remaining_bytes = MAX_SOURCE_EXPORT_BYTES - total_input_bytes
-                page, bytes_read = load_json_bounded(
-                    source_path,
-                    max_bytes=remaining_bytes,
-                )
+                try:
+                    page, bytes_read = load_json_bounded(
+                        source_path,
+                        max_bytes=remaining_bytes,
+                    )
+                except ValueError as exc:
+                    if "JSON input exceeds" in str(exc):
+                        raise ValueError(
+                            f"NOCA event files exceed the {MAX_SOURCE_EXPORT_BYTES}-byte "
+                            f"aggregate source limit (remaining budget: {remaining_bytes} bytes)"
+                        ) from None
+                    raise
                 total_input_bytes += bytes_read
                 raw_pages.append(page)
             raw = raw_pages[0] if len(raw_pages) == 1 else raw_pages
