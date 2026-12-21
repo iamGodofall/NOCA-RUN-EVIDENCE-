@@ -449,6 +449,10 @@ def test_protected_bearer_file_rotation_takes_effect_without_restart(tmp_path):
         stop_server(upstream, upstream_thread)
 
 
+@pytest.mark.skipif(
+    __import__("os").name == "nt",
+    reason="POSIX mode bits are not equivalent to Windows ACLs",
+)
 def test_bearer_file_with_group_or_other_permissions_is_rejected(tmp_path):
     import os
 
