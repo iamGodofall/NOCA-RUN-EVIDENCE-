@@ -23,7 +23,11 @@ def test_create_noca_and_verify_cli_round_trip(tmp_path):
     assert json.loads(created.stdout)["completeness_claimed"] is False
     verified = run_cli("verify", "--input", output, "--public-key", public)
     assert verified.returncode == 0, verified.stdout + verified.stderr
-    assert json.loads(verified.stdout)["valid"] is True
+    verified_result = json.loads(verified.stdout)
+    assert verified_result["valid"] is True
+    assert verified_result["source_metadata_status"] == "signed_and_chain_verified"
+    assert verified_result["source_metadata"]["task_id"] == "example-task"
+    assert verified_result["source_authenticity"] == "not_established"
 
 def test_verify_cli_returns_nonzero_for_tampered_evidence(tmp_path):
     private, public = tmp_path / "private.pem", tmp_path / "public.pem"
