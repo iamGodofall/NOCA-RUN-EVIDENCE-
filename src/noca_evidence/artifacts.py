@@ -16,20 +16,15 @@ from .signing import fingerprint, load_private
 
 _CHUNK_SIZE = 1024 * 1024
 _DIGEST_RE = re.compile(r"[0-9a-f]{64}")
+_ARTIFACT_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,255}")
 
 
 def _validate_artifact_id(artifact_id: str) -> str:
-    if (
-        not isinstance(artifact_id, str)
-        or not artifact_id.strip()
-        or len(artifact_id) > 256
-        or any(ord(char) < 32 or ord(char) == 127 for char in artifact_id)
-    ):
-        raise ValueError("artifact_id must be a non-empty safe string of at most 256 characters")
-    try:
-        artifact_id.encode("utf-8", errors="strict")
-    except UnicodeEncodeError as exc:
-        raise ValueError("artifact_id contains invalid Unicode") from exc
+    if not isinstance(artifact_id, str) or _ARTIFACT_ID_RE.fullmatch(artifact_id) is None:
+        raise ValueError(
+            "artifact_id must be a safe identifier of at most 256 characters "
+            "(ASCII letters, digits, dot, underscore, colon or hyphen)"
+        )
     return artifact_id
 
 
