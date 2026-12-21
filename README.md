@@ -45,31 +45,59 @@ Python 3.11 through 3.15 is supported. Python 3.10 reached end of life on 2026-1
 
 Download the `noca-run-evidence-main-distribution` artifact from a successful [Main CI run](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/main-ci.yml), then extract the ZIP archive.
 
-Verify every packaged file before installation:
+Verify every packaged file with this cross-platform Python check:
 
 ```bash
-sha256sum -c SHA256SUMS
+python - <<'PY'
+from hashlib import sha256
+from pathlib import Path
+
+for row in Path("SHA256SUMS").read_text(encoding="utf-8").splitlines():
+    expected, name = row.split(maxsplit=1)
+    name = name.lstrip("*")
+    actual = sha256(Path(name).read_bytes()).hexdigest()
+    if actual != expected:
+        raise SystemExit(f"SHA-256 mismatch: {name}")
+print("All distribution checksums verified.")
+PY
 ```
 
-Install the wheel and check the CLI:
+Create a virtual environment and install the wheel.
+
+Linux and macOS:
 
 ```bash
 python -m venv .venv
-. .venv/bin/activate
-python -m pip install ./noca_run_evidence-0.6.0-py3-none-any.whl
-noca-evidence --help
+.venv/bin/python -m pip install ./noca_run_evidence-0.6.0-py3-none-any.whl
+.venv/bin/noca-evidence --help
 ```
 
-The distribution includes a CycloneDX SBOM, SHA-256 manifest and standalone Python-independent Go verifier binaries. Main-branch builds publish signed SLSA provenance and SBOM attestations. See [Verify build provenance and SBOM attestations](#verify-build-provenance-and-sbom-attestations).
+Windows PowerShell:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .\noca_run_evidence-0.6.0-py3-none-any.whl
+.\.venv\Scripts\noca-evidence.exe --help
+```
+
+The distribution includes a CycloneDX SBOM, SHA-256 manifest and standalone Go verifier binaries. Main-branch builds publish signed SLSA provenance and SBOM attestations. See [Verify build provenance and SBOM attestations](#verify-build-provenance-and-sbom-attestations).
 
 ### Development install
 
 For source changes, tests and documentation work:
 
+Linux and macOS:
+
 ```bash
 python -m venv .venv
-. .venv/bin/activate
-python -m pip install -e '.[dev]'
+.venv/bin/python -m pip install -e '.[dev]'
+```
+
+Windows PowerShell:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
 ## Quick start
