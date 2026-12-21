@@ -1,1 +1,145 @@
-# NOCA-RUN-EVIDENCE-
+# NOCA Run Evidence
+
+**Independent, offline-verifiable evidence envelopes for NOCA computer-agent runs.**
+
+NOCA Run Evidence packages exported agent events into a tamper-evident record using a SHA-256 hash chain and an Ed25519 signature. It includes adapters for NOCA's documented event CLI output and SQLite task store.
+
+> **Project status:** experimental companion tooling, version 0.2.1. This is an independent community project—not an official NVIDIA product, integration, or endorsement. The adapters have been tested against synthetic fixtures matching the documented interfaces; live-installation compatibility has not yet been verified.
+
+## Why this exists
+
+Agent activity logs are useful for debugging, but a log file alone does not make its contents tamper-evident. This project creates a portable evidence package that allows another party to verify:
+
+- the integrity and ordering of the events included in the package;
+- whether the package manifest was signed by the private key corresponding to a supplied Ed25519 public key;
+- the declared collection scope and provenance metadata.
+
+It does **not** prove that an event truly occurred, that screenshots or observations were truthful, that the source database was never altered before collection, or that the signing key was trustworthy. Cryptographic verification is not a substitute for trusted capture, identity, or operational controls.
+
+## Features
+
+- SHA-256 hash chain over ordered event records.
+- Ed25519 signature over the evidence manifest.
+- Offline verification; no hosted service required.
+- Import from one or more paginated `noca-agent events` JSON responses.
+- Read-only SQLite import from a NOCA `tasks.sqlite3` database.
+- Preservation of NOCA's original event sequence numbers, kinds, and payloads.
+- Explicitly scoped completeness claims for SQLite snapshots; CLI page imports do not claim completeness.
+- Strict JSON validation and safer private-key file creation.
+- JSON Schema and documented threat model.
+
+## Installation
+
+Python 3.10+ is recommended.
+
+```bash
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[dev]'
+```
+
+## Quick start
+
+Generate a signing keypair:
+
+```bash
+noca-evidence keygen --private-key signing-key.pem --public-key verify-key.pem
+```
+
+Create and verify a generic evidence package:
+
+```bash
+noca-evidence create \
+  --input examples/sample-run.json \
+  --output run-evidence.json \
+  --private-key signing-key.pem
+
+noca-evidence verify \
+  --input run-evidence.json \
+  --public-key verify-key.pem
+
+noca-evidence inspect --input run-evidence.json
+```
+
+**Protect the private key.** Keep it outside the agent runtime and out of exported evidence. The tool creates a local key file; it is not an HSM, KMS, or production key-management system.
+
+## NOCA adapters
+
+### Import exported CLI event pages
+
+Export events using NOCA's `noca-agent events` command, save the JSON responses, then pass the response files to `create-noca`:
+
+```bash
+noca-evidence create-noca \
+  --input events-page-1.json events-page-2.json \
+  --output noca-run-evidence.json \
+  --private-key signing-key.pem
+```
+
+The adapter checks task identity and strictly increasing source sequence numbers. Gaps are allowed because NOCA event sequence numbers are global to the database and other tasks can occupy intervening values. The CLI response envelope does not establish that every page was exported, so this mode records `completeness_claimed=false`.
+
+### Import directly from the SQLite task store
+
+```bash
+noca-evidence create-noca-db \
+  --db /path/to/NOCA/state/tasks.sqlite3 \
+  --task-id TASK_ID \
+  --output noca-run-evidence.json \
+  --private-key signing-key.pem
+```
+
+The adapter opens SQLite read-only, enables query-only mode, and reads task metadata and matching events within one read transaction. Its completeness statement is limited to all matching task rows visible in that database snapshot. It does not prove the database was authentic or unmodified before collection.
+
+See [NOCA_INTEGRATION.md](NOCA_INTEGRATION.md) for details and limitations.
+
+## Verification model
+
+A verifier needs the evidence package and a trusted public key:
+
+```bash
+noca-evidence verify --input noca-run-evidence.json --public-key verify-key.pem
+```
+
+A successful result establishes cryptographic integrity relative to the supplied key and the package's defined canonicalisation rules. **The verifier does not independently establish who owns that key.** Public-key distribution, identity binding, revocation, trusted timestamps, and trusted capture remain separate system responsibilities.
+
+## Security and limitations
+
+Read [THREAT_MODEL.md](THREAT_MODEL.md) before relying on this for security-sensitive workflows.
+
+Current limitations include:
+
+- no live NOCA installation validation yet;
+- no trusted capture agent or hardware-backed signing;
+- no trusted timestamp or external transparency log;
+- no key rotation/revocation protocol;
+- no proof that the source agent's events are truthful;
+- no claim that this is an official NVIDIA-supported integration;
+- the current canonicalisation profile is project-defined and is not RFC 8785/JCS.
+
+Do not treat this experimental tool as a production compliance, forensic, or non-repudiation system without independent review and stronger trust infrastructure.
+
+## Development and tests
+
+```bash
+python -m pip install -e '.[dev]'
+pytest -q
+python -m compileall -q src tests
+```
+
+The current local release verification recorded **41 passing tests**. Adapter tests use synthetic fixtures matching the documented NOCA CLI and SQLite shapes; they are not live-system integration tests.
+
+## Project documents
+
+- [Specification](SPECIFICATION.md)
+- [Threat model](THREAT_MODEL.md)
+- [NOCA integration notes](NOCA_INTEGRATION.md)
+- [Upstream research proposal](UPSTREAM_PROPOSAL.md)
+- [JSON Schema](schemas/evidence-v0.1.schema.json)
+
+## Relationship to NVIDIA NOCA
+
+This repository is an independent companion project. It is not affiliated with, endorsed by, or maintained by NVIDIA. Consult the upstream [NOCA repository](https://github.com/NVIDIA/NOCA) and its current contribution policy before proposing any upstream changes.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
