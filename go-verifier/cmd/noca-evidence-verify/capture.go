@@ -209,22 +209,45 @@ func validateHostCaptureRecord(record map[string]any, expectedCollector string, 
 // embedded inside an ordinary noca-evidence/0.1 package. The outer Ed25519
 // signature does not substitute for this independent inner-chain validation.
 func verifyEmbeddedHostCapture(events []any) (string, []string) {
-	var header map[string]any
-	var headerPayload map[string]any
-	var collectorID string
-	var previousHash string
-	var recordCount int64
-	var observationCount int64
-	sawObservation := false
+	type captureGroup struct {
+		collectorID string
+		previousHash string
+		finalHash string
+		expectedCount int64
+		observationCount int64
+	}
+
 	errorsOut := []string{}
+	seenCollectors := map[string]bool{}
+	var current *captureGroup
+	sawCapture := false
+
+	finishGroup := func() {
+		if current == nil {
+			return
+		}
+		label := "host capture group " + current.collectorID
+		if current.expectedCount != current.observationCount {
+			errorsOut = append(errorsOut, label+" record_count does not match observations")
+		}
+		if current.observationCount < 1 {
+			errorsOut = append(errorsOut, label+" contains no observations")
+		}
+		if current.finalHash != current.previousHash {
+			errorsOut = append(errorsOut, label+" final hash does not match observations")
+		}
+		current = nil
+	}
 
 	for index, raw := range events {
 		outer, ok := obj(raw)
 		if !ok {
+			finishGroup()
 			continue
 		}
 		event, ok := obj(outer["event"])
 		if !ok {
+			finishGroup()
 			continue
 		}
 		eventType, _ := str(event["event_type"])
@@ -232,83 +255,91 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 
 		switch eventType {
 		case "host_capture_journal_header":
-			if header != nil {
-				errorsOut = append(errorsOut, "multiple host capture journal headers")
-				continue
-			}
-			if observationCount != 0 {
-				errorsOut = append(errorsOut, "host capture journal header appears after observations")
-			}
-			header = event
+			sawCapture = true
+			finishGroup()
+
+			group := &captureGroup{}
+			current = group
 			if payload == nil || !exactKeys(payload,
 				"journal_format", "collector_id", "record_count", "journal_final_hash",
 				"journal_integrity", "collector_authenticity", "payload_retention") {
-				errorsOut = append(errorsOut, "host capture journal header has an invalid field set")
+				errorsOut = append(errorsOut, fmt.Sprintf("host capture group %d header has an invalid field set", index))
 				continue
 			}
 			formatValue, _ := str(payload["journal_format"])
 			if formatValue != hostCaptureFormat {
-				errorsOut = append(errorsOut, "unsupported host capture journal format")
+				errorsOut = append(errorsOut, fmt.Sprintf("host capture group %d has an unsupported journal format", index))
 			}
-			collectorID, _ = str(payload["collector_id"])
+
+			collectorID, _ := str(payload["collector_id"])
+			group.collectorID = collectorID
 			if _, err := safeCaptureString(collectorID, "collector_id", 128); err != nil {
-				errorsOut = append(errorsOut, "host capture header has an invalid collector_id")
+				errorsOut = append(errorsOut, fmt.Sprintf("host capture group %d has an invalid collector_id", index))
 			}
-			var countOK bool
-			recordCount, countOK = integer(payload["record_count"])
-			if !countOK || recordCount < 1 {
-				errorsOut = append(errorsOut, "host capture header has an invalid record_count")
+			if collectorID != "" {
+				if seenCollectors[collectorID] {
+					errorsOut = append(errorsOut, "host capture package reuses collector_id across groups")
+				}
+				seenCollectors[collectorID] = true
+			}
+
+			count, countOK := integer(payload["record_count"])
+			if !countOK || count < 1 {
+				errorsOut = append(errorsOut, fmt.Sprintf("host capture group %d has an invalid record_count", index))
+			} else {
+				group.expectedCount = count
 			}
 			finalHash, finalOK := str(payload["journal_final_hash"])
 			if !finalOK || !lowerSHA256.MatchString(finalHash) {
-				errorsOut = append(errorsOut, "host capture header has an invalid final hash")
+				errorsOut = append(errorsOut, fmt.Sprintf("host capture group %d has an invalid final hash", index))
+			} else {
+				group.finalHash = finalHash
 			}
 			if payload["journal_integrity"] != "verified" ||
 				payload["collector_authenticity"] != "not_established" ||
 				payload["payload_retention"] != "digest_only" {
-				errorsOut = append(errorsOut, "host capture header assurance fields are invalid")
+				errorsOut = append(errorsOut, fmt.Sprintf("host capture group %d assurance fields are invalid", index))
 			}
-			previousHash = sha([]byte(hostCaptureGenesisDomain + collectorID))
+			group.previousHash = sha([]byte(hostCaptureGenesisDomain + collectorID))
+
 		case "host_capture_observation":
-			sawObservation = true
-			if header == nil {
-				errorsOut = append(errorsOut, "host capture observation appears without a header")
+			sawCapture = true
+			if current == nil {
+				errorsOut = append(errorsOut, fmt.Sprintf("host capture observation %d appears without a group header", index))
+				continue
 			}
 			if payload == nil || !exactKeys(payload, "collector_record") {
 				errorsOut = append(errorsOut, fmt.Sprintf("host capture observation %d has an invalid payload", index))
+				current.observationCount++
 				continue
 			}
 			record, ok := obj(payload["collector_record"])
 			if !ok {
 				errorsOut = append(errorsOut, fmt.Sprintf("host capture observation %d record is not an object", index))
+				current.observationCount++
 				continue
 			}
-			calculated, err := validateHostCaptureRecord(record, collectorID, observationCount, previousHash)
+			calculated, err := validateHostCaptureRecord(
+				record, current.collectorID, current.observationCount, current.previousHash,
+			)
 			if err != nil {
 				errorsOut = append(errorsOut, fmt.Sprintf("host capture observation %d: %v", index, err))
-				continue
+			} else {
+				current.previousHash = calculated
 			}
-			previousHash = calculated
-			observationCount++
+			current.observationCount++
+
+		default:
+			// Capture groups are contiguous blocks. Non-capture events close
+			// the current group so later observations cannot be ambiguously
+			// assigned to an earlier collector.
+			finishGroup()
 		}
 	}
 
-	hasHeader := header != nil
-	if !hasHeader && !sawObservation {
+	finishGroup()
+	if !sawCapture {
 		return "not_present", nil
-	}
-	if !hasHeader {
-		return "invalid", append(errorsOut, "host capture observations are missing their header")
-	}
-	headerPayload, _ = obj(header["payload"])
-	if headerPayload == nil {
-		return "invalid", append(errorsOut, "host capture header payload is invalid")
-	}
-	if recordCount != observationCount {
-		errorsOut = append(errorsOut, "host capture record_count does not match observations")
-	}
-	if headerPayload["journal_final_hash"] != previousHash {
-		errorsOut = append(errorsOut, "host capture final hash does not match observations")
 	}
 	if len(errorsOut) != 0 {
 		return "invalid", errorsOut
