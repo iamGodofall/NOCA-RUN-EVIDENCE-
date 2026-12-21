@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/blob/main/schemas/reconciliation-v0.1.schema.json",
+  "title": "NOCA Evidence Reconciliation Report v0.1",
+  "description": "Semantic comparison report emitted after package signature and hash-chain verification.",
+  "type": "object",
+  "required": [
+    "format",
+    "status",
+    "evidence_signature_verified",
+    "findings",
+    "coverage"
+  ],
+  "properties": {
+    "format": {
+      "const": "noca-reconciliation/0.1"
+    },
+    "status": {
+      "enum": [
+        "corroborated",
+        "inconsistent",
+        "incomplete",
+        "unknown"
+      ]
+    },
+    "evidence_signature_verified": {
+      "type": "boolean"
+    },
+    "run_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "task_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "lite_session": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "capture": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "linkage": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning",
+              "info"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "context": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false
+}

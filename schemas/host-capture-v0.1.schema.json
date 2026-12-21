@@ -1,0 +1,321 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/blob/main/schemas/host-capture-v0.1.schema.json",
+  "title": "NOCA Host Capture Journal Record v0.1",
+  "description": "Schema for one LF-delimited noca-host-capture/0.1 JSONL record. The record hash is computed over the project-defined canonical body, which includes the format string in addition to the top-level fields.",
+  "type": "object",
+  "required": [
+    "collector_id",
+    "sequence",
+    "previous_hash",
+    "event",
+    "record_hash"
+  ],
+  "properties": {
+    "collector_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "previous_hash": {
+      "$ref": "#/$defs/sha256"
+    },
+    "record_hash": {
+      "$ref": "#/$defs/sha256"
+    },
+    "event": {
+      "type": "object",
+      "required": [
+        "schema",
+        "capture_type",
+        "provenance",
+        "boundary",
+        "method",
+        "path",
+        "request_sha256",
+        "request_bytes",
+        "response_sha256",
+        "response_bytes",
+        "http_status",
+        "outcome",
+        "correlation_id",
+        "target_label",
+        "observed_at",
+        "elapsed_ns"
+      ],
+      "properties": {
+        "schema": {
+          "const": "noca-host-capture/0.1"
+        },
+        "capture_type": {
+          "enum": [
+            "controller_exchange",
+            "model_exchange"
+          ]
+        },
+        "provenance": {
+          "const": "observed"
+        },
+        "boundary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "method": {
+          "type": "string",
+          "pattern": "^[A-Z]+$",
+          "maxLength": 16
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^/(?!/)[^?#]*$"
+        },
+        "request_sha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256"
+            }
+          ]
+        },
+        "request_bytes": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ]
+        },
+        "response_sha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256"
+            }
+          ]
+        },
+        "response_bytes": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ]
+        },
+        "http_status": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599
+            }
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "response_received",
+            "response_incomplete",
+            "transport_error",
+            "not_attempted"
+          ]
+        },
+        "correlation_id": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          ]
+        },
+        "target_label": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          ]
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "elapsed_ns": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "properties": {
+                "request_sha256": {
+                  "type": "null"
+                },
+                "request_bytes": {
+                  "type": "null"
+                }
+              }
+            },
+            {
+              "properties": {
+                "request_sha256": {
+                  "$ref": "#/$defs/sha256"
+                },
+                "request_bytes": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "oneOf": [
+            {
+              "properties": {
+                "response_sha256": {
+                  "type": "null"
+                },
+                "response_bytes": {
+                  "type": "null"
+                }
+              }
+            },
+            {
+              "properties": {
+                "response_sha256": {
+                  "$ref": "#/$defs/sha256"
+                },
+                "response_bytes": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "response_received",
+                  "response_incomplete"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "http_status": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 599
+              },
+              "response_sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "response_bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "const": "transport_error"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "http_status": {
+                "type": "null"
+              },
+              "response_sha256": {
+                "type": "null"
+              },
+              "response_bytes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "const": "not_attempted"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "http_status": {
+                "type": "null"
+              },
+              "request_sha256": {
+                "type": "null"
+              },
+              "request_bytes": {
+                "type": "null"
+              },
+              "response_sha256": {
+                "type": "null"
+              },
+              "response_bytes": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "additionalProperties": false
+}
