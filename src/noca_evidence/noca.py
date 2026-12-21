@@ -1,7 +1,7 @@
-"""Adapter for the documented NOCA agent events CLI JSON envelope.
+"""Adapter for current and earlier NOCA agent events CLI JSON responses.
 
 The adapter signs exactly the event records supplied by the operator. It does
-not authenticate the origin of the JSON or prove that every page was exported.
+not authenticate the origin of the JSON or prove that every event was exported.
 """
 from typing import Any
 
