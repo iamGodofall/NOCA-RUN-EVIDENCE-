@@ -1,0 +1,39 @@
+package main
+
+import (
+ "encoding/json"
+ "os"
+ "path/filepath"
+ "strings"
+ "testing"
+)
+
+func TestPythonFloatCanonicalizationVectors(t *testing.T) {
+ cases := map[string]string{
+  "1.0":"1.0", "-0.0":"-0.0", "0.0001":"0.0001", "0.00001":"1e-05",
+  "1000000000000000.0":"1000000000000000.0", "1e+16":"1e+16",
+  "1.2345678901234567":"1.2345678901234567", "1e-07":"1e-07",
+  "1.2e+20":"1.2e+20", "1000000.0":"1000000.0",
+ }
+ for input,want := range cases {
+  got,err:=canonical(json.Number(input)); if err!=nil {t.Fatalf("%s: %v",input,err)}
+  if string(got)!=want {t.Errorf("%s: got %s want %s",input,got,want)}
+ }
+}
+func TestDuplicateKeysAndUnpairedSurrogatesRejected(t *testing.T) {
+ for _,raw:=range []string{"{\"x\":1,\"x\":2}","\"\\ud800\"","\"\\udc00\""} {
+  if _,err:=decodeStrict([]byte(raw));err==nil {t.Errorf("expected rejection: %s",raw)}
+ }
+ if _,err:=decodeStrict([]byte("\"\\ud83d\\ude00\""));err!=nil {t.Fatalf("valid pair rejected: %v",err)}
+}
+func TestPythonSignedGoldenPackageVerifies(t *testing.T) {
+ result:=verify(filepath.Join("testdata","python-signed-float-package.json"),filepath.Join("testdata","python-public.pem"),"")
+ if result["valid"]!=true {t.Fatalf("golden package failed: %#v",result)}
+}
+func TestTamperedGoldenPackageRejected(t *testing.T) {
+ raw,err:=os.ReadFile(filepath.Join("testdata","python-signed-float-package.json"));if err!=nil{t.Fatal(err)}
+ raw=[]byte(strings.Replace(string(raw),"cross-language-float-fixture","forged-run",1))
+ p:=filepath.Join(t.TempDir(),"tampered.json");if err=os.WriteFile(p,raw,0600);err!=nil{t.Fatal(err)}
+ result:=verify(p,filepath.Join("testdata","python-public.pem"),"")
+ if result["valid"]!=false {t.Fatalf("tampered package valid: %#v",result)}
+}
