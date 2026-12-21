@@ -145,7 +145,7 @@ bash examples/demo.sh
 
 It creates a temporary keypair, signs the synthetic NOCA event fixture, verifies the package with an independently pinned fingerprint, modifies an event, and confirms verification rejects the changed package. Temporary files and keys are removed when the script exits. This demonstrates integrity checking after export—not event truth or trusted collection.
 
-See [WHY_EVIDENCE.md](docs/WHY_EVIDENCE.md) for practical use cases and assurance boundaries, and [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the trust-boundary diagram.
+See [WHY_EVIDENCE.md](docs/WHY_EVIDENCE.md) for practical use cases and assurance boundaries, [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the trust-boundary diagram, and [REVIEW_CHECKLIST.md](docs/REVIEW_CHECKLIST.md) for a reviewer workflow.
 
 ## Project documents
 
