@@ -165,3 +165,17 @@ def test_missing_artifact_remains_distinct_from_unknown_snapshot_failure(tmp_pat
     artifact = tmp_path / "missing.bin"
     baseline = hashlib.sha256(b"original").hexdigest()
     assert compare_artifact(artifact, baseline)["status"] == "missing"
+
+
+@pytest.mark.parametrize("artifact_id", ["", " ", "bad\\nidentifier", "x" * 257, "\\ud800"])
+def test_handoff_check_rejects_invalid_artifact_ids_before_signing(tmp_path, keys, artifact_id):
+    private, public = keys
+    artifact = tmp_path / "deliverable.bin"
+    artifact.write_bytes(b"verified bytes")
+    package = create_evidence(
+        [make_artifact_observation(artifact, "valid-id")], "artifact-run", private
+    )
+    with pytest.raises(ValueError, match="artifact_id"):
+        append_artifact_handoff_check(
+            package, artifact, artifact_id, public, private
+        )
