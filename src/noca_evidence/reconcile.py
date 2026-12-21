@@ -24,19 +24,18 @@ _REQUEST_TRANSITIONS = {
 def _event_parts(item: Any) -> tuple[str | None, dict[str, Any] | None, int | None]:
     if not isinstance(item, dict):
         return None, None, None
+    sequence = item.get("sequence", item.get("seq"))
+    evidence_sequence = (
+        sequence if isinstance(sequence, int) and not isinstance(sequence, bool) else None
+    )
     event = item.get("event")
     if not isinstance(event, dict):
-        return None, None, item.get("seq") if isinstance(item.get("seq"), int) else None
+        return None, None, evidence_sequence
     event_type = event.get("event_type")
     payload = event.get("payload")
     if not isinstance(event_type, str):
         return None, None, item.get("seq") if isinstance(item.get("seq"), int) else None
-    sequence = item.get("seq")
-    return event_type, payload if isinstance(payload, dict) else None, (
-        sequence
-        if isinstance(sequence, int) and not isinstance(sequence, bool)
-        else None
-    )
+    return event_type, payload if isinstance(payload, dict) else None, evidence_sequence
 
 
 def _opaque_id(value: str) -> str:
