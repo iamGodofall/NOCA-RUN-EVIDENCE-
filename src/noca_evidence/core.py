@@ -5,6 +5,8 @@ import math
 import os
 import re
 import tempfile
+import sys
+import threading
 from pathlib import Path
 from typing import Any
 from cryptography.exceptions import InvalidSignature
@@ -15,6 +17,8 @@ from .limits import MAX_EVIDENCE_FILE_BYTES, MAX_EVIDENCE_EVENTS
 
 MAX_JSON_INPUT_BYTES = MAX_EVIDENCE_FILE_BYTES
 MAX_JSON_NESTING = 1000
+_JSON_PARSE_LOCK = threading.RLock()
+_JSON_PARSE_RECURSION_LIMIT = 5000
 
 
 TOP_LEVEL_KEYS = {"format", "run_id", "hash_algorithm", "signature_algorithm",
@@ -304,12 +308,25 @@ def parse_json_text(value: str) -> Any:
                 pending.extend(item)
 
     try:
-        parsed = json.loads(
-            value,
-            parse_constant=reject_constant,
-            parse_float=parse_finite_float,
-            object_pairs_hook=reject_duplicate_keys,
-        )
+        # CPython's JSON decoder consumes interpreter recursion budget for
+        # each nested container. Raise the limit only for this bounded parse,
+        # serialize NOCA parser calls, and restore the process setting before
+        # returning. The lexical guard above remains the authoritative 1,000
+        # container limit, independent of the Python minor version.
+        with _JSON_PARSE_LOCK:
+            previous_limit = sys.getrecursionlimit()
+            try:
+                if previous_limit < _JSON_PARSE_RECURSION_LIMIT:
+                    sys.setrecursionlimit(_JSON_PARSE_RECURSION_LIMIT)
+                parsed = json.loads(
+                    value,
+                    parse_constant=reject_constant,
+                    parse_float=parse_finite_float,
+                    object_pairs_hook=reject_duplicate_keys,
+                )
+            finally:
+                if previous_limit < _JSON_PARSE_RECURSION_LIMIT:
+                    sys.setrecursionlimit(previous_limit)
         validate_unicode(parsed)
         return parsed
     except (json.JSONDecodeError, RecursionError) as exc:
