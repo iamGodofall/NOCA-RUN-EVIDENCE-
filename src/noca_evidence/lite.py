@@ -53,6 +53,13 @@ def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
             ).fetchone()
             if session is None:
                 raise ValueError("NOCA Lite session not found")
+            session_bytes = sum(
+                len(value.encode("utf-8")) for value in session if isinstance(value, str)
+            )
+            if session_bytes > MAX_SOURCE_EXPORT_BYTES:
+                raise ValueError(
+                    f"NOCA Lite export exceeds the {MAX_SOURCE_EXPORT_BYTES}-byte aggregate source limit"
+                )
 
             request_count, error_count, request_bytes = db.execute(
                 """SELECT
@@ -75,7 +82,7 @@ def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
                 raise ValueError(
                     f"NOCA Lite export exceeds the source record limit of {MAX_SOURCE_EXPORT_ROWS}"
                 )
-            if request_bytes > MAX_SOURCE_EXPORT_BYTES:
+            if request_bytes + session_bytes > MAX_SOURCE_EXPORT_BYTES:
                 raise ValueError(
                     f"NOCA Lite export exceeds the {MAX_SOURCE_EXPORT_BYTES}-byte aggregate source limit"
                 )
