@@ -1013,7 +1013,8 @@ def test_embedded_capture_aggregate_limit_counts_malformed_observations():
     status, errors = verify_embedded_capture_events(events)
 
     assert status == "invalid"
-    assert any("aggregate limit" in error for error in errors)
+    aggregate_errors = [error for error in errors if "aggregate limit" in error]
+    assert len(aggregate_errors) == 1
 
 
 def test_capture_integer_fields_match_go_signed_64_bit_range(tmp_path):
