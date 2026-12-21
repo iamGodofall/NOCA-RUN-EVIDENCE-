@@ -467,7 +467,14 @@ def _safe_request_path(raw_target: str) -> tuple[str, str]:
     else:
         if unquote(decoded) != decoded:
             raise ValueError("request path has excessive nested percent-encoding")
-    if not decoded.startswith("/") or "\\" in decoded or _CONTROL.search(decoded):
+    if (
+        not decoded.startswith("/")
+        or decoded.startswith("//")
+        or "\\" in decoded
+        or "?" in decoded
+        or "#" in decoded
+        or _CONTROL.search(decoded)
+    ):
         raise ValueError("decoded request path is invalid")
     if any(part in (".", "..") for part in decoded.split("/")):
         raise ValueError("request path contains a dot segment")
@@ -677,9 +684,19 @@ def create_capture_proxy_server(
                 self._respond_json(405, {"error": "method_not_allowed"})
                 return
 
+            host_headers = self.headers.get_all("Host") or []
+            if len(host_headers) > 1 or (
+                self.request_version == "HTTP/1.1"
+                and (len(host_headers) != 1 or not host_headers[0].strip())
+            ):
+                self._record_not_attempted(route, request_path)
+                self._respond_json(400, {"error": "invalid_host_header"})
+                return
+
             connection_tokens = {
                 token.strip().lower()
-                for token in (self.headers.get("Connection") or "").split(",")
+                for header_value in (self.headers.get_all("Connection") or [])
+                for token in header_value.split(",")
                 if token.strip()
             }
             if self.headers.get("Upgrade") or "upgrade" in connection_tokens:
@@ -809,7 +826,8 @@ def create_capture_proxy_server(
 
                 incoming_connection_tokens = {
                     token.strip().lower()
-                    for token in (self.headers.get("Connection") or "").split(",")
+                    for header_value in (self.headers.get_all("Connection") or [])
+                    for token in header_value.split(",")
                     if token.strip()
                 }
                 blocked = set(_HOP_BY_HOP | incoming_connection_tokens | {"host", "content-length"})
@@ -846,6 +864,9 @@ def create_capture_proxy_server(
                 response_accumulator = StreamingBodyDigest()
                 response_buffer = bytearray()
                 upstream_headers = upstream.getheaders()
+                upstream_headers_by_name: dict[str, list[str]] = {}
+                for header_name, header_value in upstream_headers:
+                    upstream_headers_by_name.setdefault(header_name.lower(), []).append(header_value)
                 content_lengths = [
                     value.strip()
                     for key, value in upstream_headers
@@ -866,7 +887,8 @@ def create_capture_proxy_server(
                     if key.lower() not in _HOP_BY_HOP
                     and key.lower() not in {
                         token.strip().lower()
-                        for token in (upstream.getheader("Connection") or "").split(",")
+                        for header_value in (upstream_headers_by_name.get("connection", []))
+                        for token in header_value.split(",")
                         if token.strip()
                     }
                     and key.lower() != "content-length"
