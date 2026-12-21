@@ -406,10 +406,14 @@ def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
 
 
 def verify_capture_journal(path: str | os.PathLike[str]) -> dict[str, Any]:
-    """Verify framing, sequence and hash chain; does not authenticate the collector."""
+    """Verify framing, sequence and hash chain; does not authenticate the collector.
+
+    Filesystem read failures are reported as invalid verification results so
+    callers never mistake an unreadable journal for a verified empty capture.
+    """
     try:
         return _verify_capture_bytes(_read_capture_bytes(path))
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         return {"valid": False, "errors": [str(exc)], "record_count": 0}
 
 
