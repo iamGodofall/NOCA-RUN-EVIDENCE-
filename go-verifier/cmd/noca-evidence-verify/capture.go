@@ -280,9 +280,13 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 				))
 			}
 
+			if payload == nil {
+				errorsOut = append(errorsOut, fmt.Sprintf("host capture group %d header has an invalid field set", index))
+				continue
+			}
 			group := &captureGroup{}
 			current = group
-			if payload == nil || !exactKeys(payload,
+			if !exactKeys(payload,
 				"journal_format", "collector_id", "record_count", "journal_final_hash",
 				"journal_integrity", "collector_authenticity", "payload_retention") {
 				errorsOut = append(errorsOut, fmt.Sprintf("host capture group %d header has an invalid field set", index))
