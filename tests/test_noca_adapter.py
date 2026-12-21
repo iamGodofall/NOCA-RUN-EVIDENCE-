@@ -248,3 +248,42 @@ def test_sqlite_import_preflights_aggregate_row_count(tmp_path, monkeypatch):
     monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_ROWS", 1)
     with pytest.raises(ValueError, match="record limit"):
         normalize_noca_sqlite(str(tmp_path), "task-db")
+
+
+def test_native_sqlite_preflight_counts_large_step_identifier(tmp_path, monkeypatch):
+    import sqlite3
+    import noca_evidence.noca as adapter
+
+    make_noca_db(tmp_path)
+    with sqlite3.connect(tmp_path / "tasks.sqlite3") as db:
+        db.execute(
+            "UPDATE steps SET id=? WHERE task_id='task-db'",
+            ("x" * 2048,),
+        )
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_BYTES", 512)
+    with pytest.raises(ValueError, match="aggregate source limit"):
+        normalize_noca_sqlite(str(tmp_path), "task-db")
+
+
+def test_native_sqlite_preflight_counts_request_kind_and_identifier(tmp_path, monkeypatch):
+    import sqlite3
+    import noca_evidence.noca as adapter
+
+    make_noca_db(tmp_path)
+    with sqlite3.connect(tmp_path / "tasks.sqlite3") as db:
+        db.execute(
+            "UPDATE requests SET id=?, kind=? WHERE task_id='task-db'",
+            ("r" * 512, "k" * 512),
+        )
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_BYTES", 512)
+    with pytest.raises(ValueError, match="aggregate source limit"):
+        normalize_noca_sqlite(str(tmp_path), "task-db")
+
+
+def test_native_cli_rejects_overlong_task_identifier():
+    event_page = {
+        "task_id": "t" * 257,
+        "events": [],
+    }
+    with pytest.raises(ValueError, match="at most 256 UTF-8 bytes"):
+        normalize_noca_pages(event_page)
