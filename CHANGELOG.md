@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.3
+
+- Convert excessive JSON nesting during canonicalisation into a structured validation error instead of an unhandled recursion exception.
+- Add regression tests for deeply nested hostile event structures.
+- Clarify that this hardening does not replace file-size or process resource limits.
+
+
 ## 0.2.2
 
 - Support importing multiple NOCA CLI page files directly with `create-noca --input page1.json page2.json`.
