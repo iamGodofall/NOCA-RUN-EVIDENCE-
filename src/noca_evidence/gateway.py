@@ -598,6 +598,9 @@ def create_capture_proxy_server(
                     "routes": [route.name for route in config.routes],
                     "capture": "digest_only",
                     "response_delivery": "buffered_before_release",
+                    "rejected_connections": server.rejected_connections,
+                    "diagnostic_records_retained": len(server.diagnostics),
+                    "diagnostic_retention_limit": server.diagnostics.maxlen,
                 })
                 return
 
@@ -1009,6 +1012,9 @@ def serve_capture_proxy(
             "route_names": [route.name for route in config.routes],
             "journal": str(journal.path),
             "collector_id": journal.collector_id,
+            "max_active_connections": config.max_active_connections,
+            "max_concurrent_requests": config.max_concurrent_requests,
+            "max_total_buffer_bytes": config.max_total_buffer_bytes,
         }))
         server.serve_forever(poll_interval=0.2)
     finally:
