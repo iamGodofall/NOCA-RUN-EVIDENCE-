@@ -29,7 +29,7 @@ def create_evidence(events: list[dict[str, Any]], run_id: str, private_key_path:
             "signature": sign_manifest(manifest, private)}
 
 
-def verify_evidence(package: dict, public_key_path: str) -> dict:
+def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: str | None = None) -> dict:
     errors: list[str] = []
     if not isinstance(package, dict):
         return {"valid": False, "errors": ["evidence package must be a JSON object"]}
@@ -123,6 +123,11 @@ def verify_evidence(package: dict, public_key_path: str) -> dict:
     try:
         public = load_public(public_key_path)
         actual_fingerprint = fingerprint(public)
+        if expected_fingerprint is not None:
+            if not isinstance(expected_fingerprint, str) or re.fullmatch(r"[0-9a-f]{64}", expected_fingerprint) is None:
+                errors.append("expected public key fingerprint must be 64 lowercase hexadecimal characters")
+            elif expected_fingerprint != actual_fingerprint:
+                errors.append("trusted public key fingerprint mismatch")
         supplied_fingerprint = package.get("public_key_fingerprint")
         if not isinstance(supplied_fingerprint, str) or re.fullmatch(r"[0-9a-f]{64}", supplied_fingerprint) is None:
             errors.append("invalid public key fingerprint")
