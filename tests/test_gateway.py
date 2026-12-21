@@ -226,7 +226,18 @@ def test_auth_failure_is_not_forwarded_and_is_recorded_as_not_attempted(tmp_path
 
 
 def test_upstream_transport_failure_is_recorded_without_retry(tmp_path):
-    config = proxy_config("http://127.0.0.1:1", timeout_seconds=0.2)
+    config = CaptureProxyConfig.from_dict({
+        "listen_host": "127.0.0.1",
+        "listen_port": 0,
+        "timeout_seconds": 0.2,
+        "routes": [{
+            "name": "model-provider",
+            "prefix": "/v1",
+            "upstream_url": "http://127.0.0.1:1",
+            "capture_type": "model_exchange",
+            "strip_prefix": False,
+        }],
+    })
     journal_path = tmp_path / "failed.jsonl"
     journal = CaptureJournal(journal_path, collector_id="proxy-transport-error-test")
     proxy, proxy_thread, base = start_proxy(config, journal)
