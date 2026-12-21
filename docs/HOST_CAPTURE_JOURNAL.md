@@ -132,6 +132,21 @@ records and persisted approval responses with the host capture groups in one
 signed package. The task database is read in a read-only transaction. This
 does not authenticate the database file itself.
 
+For Lite, use the separate Lite database and session ID:
+
+~~~bash
+noca-evidence create-noca-lite-evidence \
+  --state-dir /path/to/noca/state \
+  --session-id YOUR_NOCA_LITE_SESSION_ID \
+  --capture-journal model-router.jsonl target-vm.jsonl \
+  --output lite-session-evidence.json \
+  --private-key private.pem
+~~~
+
+Lite request rows do not include response bodies in the source store. The
+combined package preserves this limitation and does not invent Native task
+steps or approval events.
+
 Group order follows the order of paths supplied to the command. The package
 does not merge independent clocks into a globally ordered timeline and does
 not infer causality from timestamps. Cross-host ordering requires explicit
