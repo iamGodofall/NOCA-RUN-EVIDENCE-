@@ -11,6 +11,8 @@ import hashlib
 from collections import Counter, defaultdict
 from typing import Any
 
+from .canonical import canonical_json
+
 FORMAT = "noca-reconciliation/0.1"
 _REQUEST_TRANSITIONS = {
     "request_applied": "applied",
@@ -71,6 +73,33 @@ def reconcile_evidence(
                 "code": "EVIDENCE_NOT_VERIFIED",
                 "severity": "error",
                 "message": "Evidence signature or chain verification did not succeed.",
+            }],
+            "coverage": {
+                "host_network_path": "not_established",
+                "collector_authenticity": "not_established",
+                "cross_host_causality": "not_established",
+            },
+        }
+    supplied_package_digest = verification_result.get("package_sha256")
+    try:
+        actual_package_digest = hashlib.sha256(canonical_json(package)).hexdigest()
+    except (TypeError, ValueError, RecursionError):
+        actual_package_digest = None
+    if (
+        not isinstance(supplied_package_digest, str)
+        or len(supplied_package_digest) != 64
+        or any(character not in "0123456789abcdef" for character in supplied_package_digest)
+        or actual_package_digest is None
+        or supplied_package_digest != actual_package_digest
+    ):
+        return {
+            "format": FORMAT,
+            "status": "inconsistent",
+            "evidence_signature_verified": False,
+            "findings": [{
+                "code": "VERIFICATION_PACKAGE_MISMATCH",
+                "severity": "error",
+                "message": "Verification receipt is missing or does not bind to this exact evidence package.",
             }],
             "coverage": {
                 "host_network_path": "not_established",
