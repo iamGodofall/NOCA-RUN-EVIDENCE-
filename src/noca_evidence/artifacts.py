@@ -18,6 +18,21 @@ _CHUNK_SIZE = 1024 * 1024
 _DIGEST_RE = re.compile(r"[0-9a-f]{64}")
 
 
+def _validate_artifact_id(artifact_id: str) -> str:
+    if (
+        not isinstance(artifact_id, str)
+        or not artifact_id.strip()
+        or len(artifact_id) > 256
+        or any(ord(char) < 32 or ord(char) == 127 for char in artifact_id)
+    ):
+        raise ValueError("artifact_id must be a non-empty safe string of at most 256 characters")
+    try:
+        artifact_id.encode("utf-8", errors="strict")
+    except UnicodeEncodeError as exc:
+        raise ValueError("artifact_id contains invalid Unicode") from exc
+    return artifact_id
+
+
 def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
     target = Path(path)
     digest = hashlib.sha256()
@@ -77,13 +92,7 @@ def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
 
 def make_artifact_observation(path: str | os.PathLike[str], artifact_id: str) -> dict:
     """Create an event describing the bytes observed before handoff."""
-    if (
-        not isinstance(artifact_id, str)
-        or not artifact_id.strip()
-        or len(artifact_id) > 256
-        or any(ord(char) < 32 or ord(char) == 127 for char in artifact_id)
-    ):
-        raise ValueError("artifact_id must be a non-empty safe string of at most 256 characters")
+    artifact_id = _validate_artifact_id(artifact_id)
     snapshot = _file_snapshot(path)
     return {
         "event_type": "artifact_observed",
@@ -155,14 +164,13 @@ def append_artifact_handoff_check(
     expected_fingerprint: str | None = None,
 ) -> tuple[dict, dict]:
     """Verify a signed package, compare one artifact, and append a signed result."""
+    artifact_id = _validate_artifact_id(artifact_id)
     verified = verify_evidence(package, public_key_path, expected_fingerprint=expected_fingerprint)
     if not verified.get("valid"):
         raise ValueError("input evidence package failed verification: " + "; ".join(verified.get("errors", [])))
     private = load_private(private_key_path)
     if fingerprint(private.public_key()) != verified.get("public_key_fingerprint"):
         raise ValueError("handoff signing key does not match the evidence package signing key")
-    if not isinstance(artifact_id, str) or not artifact_id.strip():
-        raise ValueError("artifact_id must be a non-empty string")
 
     observations = []
     for record in package["events"]:
