@@ -257,3 +257,90 @@ def test_create_noca_lite_cli_round_trip(tmp_path):
     inspected = run_cli("inspect", "--input", output)
     assert inspected.returncode == 0, inspected.stderr
     assert json.loads(inspected.stdout)["source_summary"]["session_id"] == "lite-cli"
+
+
+def test_create_capture_cli_combines_model_and_controller_journals(tmp_path):
+    from noca_evidence.collector import CaptureJournal
+
+    model_path = tmp_path / "model.jsonl"
+    controller_path = tmp_path / "controller.jsonl"
+    model = CaptureJournal(model_path, collector_id="cli-model-collector")
+    controller = CaptureJournal(controller_path, collector_id="cli-controller-collector")
+    model.append_exchange(
+        capture_type="model_exchange",
+        boundary="noca-model-router",
+        method="POST",
+        path="/v1/chat/completions",
+        request_body=b'{"prompt":"not persisted"}',
+        response_body=b'{"answer":"not persisted"}',
+        outcome="response_received",
+        status_code=200,
+    )
+    controller.append_exchange(
+        capture_type="controller_exchange",
+        boundary="browser-controller",
+        method="POST",
+        path="/navigation/go_to_url",
+        request_body=b'{"url":"https://example.com"}',
+        response_body=b'{"ok":true}',
+        outcome="response_received",
+        status_code=200,
+    )
+
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    output = tmp_path / "combined-capture-evidence.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    created = run_cli(
+        "create-capture",
+        "--input", model_path, controller_path,
+        "--run-id", "noca-task-joined-01",
+        "--output", output,
+        "--private-key", private,
+    )
+    assert created.returncode == 0, created.stderr
+    summary = json.loads(created.stdout)
+    assert summary["journal_count"] == 2
+    assert summary["capture_record_count"] == 2
+    package = json.loads(output.read_text(encoding="utf-8"))
+    headers = [
+        item["event"]["payload"]
+        for item in package["events"]
+        if item["event"]["event_type"] == "host_capture_journal_header"
+    ]
+    assert [item["collector_id"] for item in headers] == [
+        "cli-model-collector", "cli-controller-collector"
+    ]
+    verified = run_cli("verify", "--input", output, "--public-key", public)
+    assert verified.returncode == 0, verified.stdout + verified.stderr
+    result = json.loads(verified.stdout)
+    assert result["valid"] is True
+    assert result["capture_journal_status"] == "verified"
+
+
+def test_create_capture_cli_requires_run_id_for_multiple_journals(tmp_path):
+    from noca_evidence.collector import CaptureJournal
+
+    paths = []
+    for index in range(2):
+        path = tmp_path / f"source-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id=f"cli-multi-{index}")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="computer-controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        paths.append(path)
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    output = tmp_path / "missing-run-id.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    result = run_cli(
+        "create-capture", "--input", *paths,
+        "--output", output, "--private-key", private,
+    )
+    assert result.returncode == 1
+    assert "run_id is required" in result.stderr
