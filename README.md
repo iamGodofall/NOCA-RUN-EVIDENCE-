@@ -65,7 +65,7 @@ network-path coverage, or source authenticity.
 
 ## Installation
 
-Python 3.10+ is recommended.
+Python 3.11+ is recommended. Python 3.10 reached upstream end of life on 2026-10-01 and is outside the supported runtime range.
 
 ```bash
 python -m venv .venv

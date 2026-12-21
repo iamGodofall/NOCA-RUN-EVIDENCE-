@@ -5,7 +5,7 @@ The verifier is a standard-library-only implementation of
 
 ## Build and test
 
-Requires Go 1.23 or newer.
+Requires Go 1.27 or newer. CI currently builds and tests with Go 1.27.5.
 
 ```bash
 go test ./...
@@ -44,3 +44,16 @@ supplied public key, not the identity of the key owner.
 
 A Python-generated capture record fixture is included under `testdata` to
 check cross-language compatibility.
+
+
+## Native CLI smoke test
+
+After building the executable from the repository root, run the shared
+cross-platform smoke test:
+
+```bash
+python scripts/verify_cli_smoke.py --binary go-verifier/noca-evidence-verify
+```
+
+The test accepts a Python-signed golden package, then verifies rejection of
+an incorrect trusted-key fingerprint and a package modified after signing.

@@ -1,5 +1,12 @@
 # Contributing
 
+## Supported development toolchains
+
+Use a supported Python release from 3.11 through 3.15. Python 3.10 reached
+upstream end of life on 2026-10-01 and is not part of the supported runtime
+range. The independent Go verifier is built and tested with Go 1.27.5.
+
+
 Thank you for helping improve NOCA Run Evidence.
 
 ## Before changing code
