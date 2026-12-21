@@ -89,6 +89,47 @@ independent Go verifier checks both the outer signed package and the embedded
 timestamps and outcome semantics. The capture journal's own chain is
 preserved inside the signed evidence events.
 
+## Combining model and controller capture
+
+NOCA model inference and target-controller traffic cross different host
+boundaries. A typical deployment therefore produces separate journals:
+one beside the NOCA Model Router and another beside the target VM's Computer,
+Browser and Terminal controllers.
+
+Each collector keeps its own identity, local sequence, genesis hash and
+final hash. Package both journals into one NOCA task evidence package with an
+explicit task ID:
+
+\`\`\`bash
+noca-evidence create-capture \\
+  --input model-router.jsonl target-vm.jsonl \\
+  --run-id noca-task-123 \\
+  --output task-evidence.json \\
+  --private-key private.pem
+\`\`\`
+
+The command verifies every journal independently before signing. Each journal
+is embedded as a contiguous collector group. Collector IDs must be distinct.
+Packages support up to 32 journals. An explicit \`--run-id\` is required when
+combining more than one journal.
+
+Group order follows the order of paths supplied to the command. The package
+does not merge independent clocks into a globally ordered timeline and does
+not infer causality from timestamps. Cross-host ordering requires explicit
+correlation and reconciliation evidence. A shared task ID, request ID or
+operator-supplied correlation ID is useful metadata, not proof of causation.
+
+The Python verifier and independent Go verifier check every embedded group.
+They reject missing headers, orphan observations, duplicate collector IDs,
+non-contiguous groups, record-count mismatches, invalid record chains and
+semantic contradictions.
+
+The proxy gateway is currently a library/CLI component with deterministic
+mock-service tests. The model-router and target-VM deployment templates have
+not yet been validated against a live NOCA installation. Do not route
+production or security-sensitive tasks through the proxy until live
+installation, TLS, authentication, streaming, failure and bypass tests pass.
+
 ## Security and assurance limits
 
 - A valid journal proves only that its records are internally consistent with
