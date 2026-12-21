@@ -250,3 +250,6 @@ def test_create_noca_lite_cli_round_trip(tmp_path):
     result = json.loads(verified.stdout)
     assert result["source_metadata_status"] == "signed_and_chain_verified"
     assert result["source_metadata"]["session_id"] == "lite-cli"
+    inspected = run_cli("inspect", "--input", output)
+    assert inspected.returncode == 0, inspected.stderr
+    assert json.loads(inspected.stdout)["source_summary"]["session_id"] == "lite-cli"
