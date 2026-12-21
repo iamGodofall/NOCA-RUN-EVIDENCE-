@@ -72,6 +72,12 @@ def test_lite_import_preserves_session_and_request_scope(tmp_path):
     assert request["artifact_reference"] is None
 
 
+def test_lite_import_rejects_excessively_nested_request_params(tmp_path):
+    nested = "[" * 1001 + "0" + "]" * 1001
+    make_lite_db(tmp_path, params=nested)
+    with pytest.raises(ValueError, match="excessively nested JSON"):
+        normalize_noca_lite_sqlite(str(tmp_path), "session-1")
+
 def test_lite_import_does_not_mix_sessions(tmp_path):
     make_lite_db(tmp_path)
     _, events, _ = normalize_noca_lite_sqlite(str(tmp_path), "session-1")
