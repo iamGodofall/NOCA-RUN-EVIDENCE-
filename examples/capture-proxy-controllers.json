@@ -50,5 +50,7 @@
       "forward_authorization": false,
       "target_label": "target-vm"
     }
-  ]
+  ],
+  "max_active_connections": 16,
+  "max_total_buffer_bytes": 1073741824
 }
