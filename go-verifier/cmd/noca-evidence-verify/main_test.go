@@ -50,6 +50,19 @@ func TestTamperedGoldenPackageRejected(t *testing.T) {
  if result["valid"]!=false {t.Fatalf("tampered package valid: %#v",result)}
 }
 
+func TestJSONNestingLimitMatchesPythonBoundary(t *testing.T) {
+    accepted := []byte(strings.Repeat("[", 1000) + "0" + strings.Repeat("]", 1000))
+    if _, err := decodeStrict(accepted); err != nil {
+        t.Fatalf("1000 container levels should be accepted: %v", err)
+    }
+
+    rejected := []byte(strings.Repeat("[", 1001) + "0" + strings.Repeat("]", 1001))
+    if _, err := decodeStrict(rejected); err == nil {
+        t.Fatal("1001 container levels should be rejected")
+    }
+}
+
+
 func TestExcessiveJSONNestingRejected(t *testing.T) {
  raw := []byte(strings.Repeat("[", 1002) + "0" + strings.Repeat("]", 1002))
  if _, err := decodeStrict(raw); err == nil { t.Fatal("expected nesting limit rejection") }
