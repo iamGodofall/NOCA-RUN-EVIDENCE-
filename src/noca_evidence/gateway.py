@@ -604,10 +604,13 @@ def create_capture_proxy_server(
                             response_buffer.clear()
                 response_digest = response_accumulator.finish()
                 response_payload = bytes(response_buffer) if not response_too_large else None
-            except (OSError, http.client.HTTPException, ssl.SSLError, socket.timeout, TimeoutError, ConnectionError):
+            except (OSError, http.client.HTTPException, ssl.SSLError, socket.timeout, TimeoutError, ConnectionError) as exc:
+                server.diagnostics.append({"route": route.name, "error_type": type(exc).__name__})
                 upstream_error = True
-            except Exception:
-                # Configuration and journal-adjacent errors must fail closed.
+            except Exception as exc:
+                # Record only the exception class. Never log a URL, header,
+                # body, token, filesystem path or exception message.
+                server.diagnostics.append({"route": route.name, "error_type": type(exc).__name__})
                 upstream_error = True
             finally:
                 if connection is not None:
@@ -688,6 +691,7 @@ def create_capture_proxy_server(
                     pass
 
     server = _ThreadingHTTPServer((config.listen_host, config.listen_port), Handler)
+    server.diagnostics = []
     if config.tls_certificate and config.tls_private_key:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
