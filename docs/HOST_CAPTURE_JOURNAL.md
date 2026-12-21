@@ -7,7 +7,14 @@ an HTTP proxy or a NOCA controller integration.
 ## Record an observed exchange
 
 ```python
-from noca_evidence.collector import CaptureJournal
+from noca_evidence.collector import CaptureJournal, StreamingBodyDigest
+
+request_digest = StreamingBodyDigest()
+response_digest = StreamingBodyDigest()
+for chunk in request_chunks:
+    request_digest.update(chunk)
+for chunk in response_chunks:
+    response_digest.update(chunk)
 
 journal = CaptureJournal("capture.jsonl")
 journal.append_exchange(
@@ -15,8 +22,8 @@ journal.append_exchange(
     boundary="terminal-controller",
     method="POST",
     path="/execute",
-    request_body=request_bytes,
-    response_body=response_bytes,
+    request_body=request_digest.finish(),
+    response_body=response_digest.finish(),
     outcome="response_received",
     status_code=200,
     correlation_id="opaque-task-reference",
@@ -28,7 +35,10 @@ journal.append_exchange(
 For a transport failure, set `outcome="transport_error"`, `response_body=None`,
 and omit `status_code`. For a response with an empty body, pass `b""`.
 The journal records SHA-256 and byte length, never the request or response
-payload. It strips query strings and fragments from paths; callers should still
+payload. StreamingBodyDigest hashes chunks as they pass through a stream
+without buffering or retaining the complete body. Attach only a finished
+digest, and call finish() only after EOF; a partial stream must not be
+represented as a complete body. It strips query strings and fragments from paths; callers should still
 use route templates and must not place secrets in path segments, labels, or
 correlation IDs.
 
