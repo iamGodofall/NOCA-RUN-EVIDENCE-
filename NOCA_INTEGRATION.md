@@ -25,11 +25,11 @@ noca-agent --state-dir ./agent-state events \
 
 For additional pages, use the last returned seq as the next exclusive `--after` cursor. Preserve each complete response. NOCA's seq is a database-global autoincrement value, so gaps within one task's filtered sequence are normal.
 
-Combine the actual response objects into a JSON array, then run:
+Pass each saved response file directly to the CLI:
 
 ```bash
 noca-evidence create-noca \
-  --input noca-pages.json \
+  --input page-001.json page-002.json \
   --output example-evidence.json \
   --private-key signing-key.pem
 ```
