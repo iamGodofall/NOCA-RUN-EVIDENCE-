@@ -117,9 +117,40 @@ def reconcile_evidence(
             item["context"] = context
         findings.append(item)
 
+    recognized_event_types = {
+        "noca_export_header",
+        "noca_lite_export_header",
+        "noca_lite_request",
+        "noca_step_revision",
+        "noca_request_record",
+        "noca_approval_record",
+        "noca_event",
+        "artifact_observed",
+        "artifact_handoff_check",
+        "host_capture_journal_header",
+        "host_capture_observation",
+    }
+
     for index, linked in enumerate(events):
         event_type, payload, seq = _event_parts(linked)
         if event_type is None:
+            finding(
+                "MALFORMED_EVIDENCE_EVENT",
+                "error",
+                "An evidence event record has no valid event envelope or event type.",
+                event_index=index,
+                evidence_sequence=seq,
+            )
+            continue
+        if event_type in recognized_event_types and payload is None:
+            finding(
+                "MALFORMED_EVIDENCE_EVENT_PAYLOAD",
+                "error",
+                "A recognized evidence event does not contain an object payload.",
+                event_index=index,
+                evidence_sequence=seq,
+                event_type=event_type,
+            )
             continue
         if event_type == "noca_export_header":
             if payload is not None:
