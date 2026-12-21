@@ -50,3 +50,14 @@ The verification key must be trusted independently, for example by comparing its
 - The tool does not modify NOCA's event writer, approval flow, task lifecycle, or artifact transfer path.
 - Free-form task/chat content and screenshots may contain private data; protect exported evidence accordingly.
 - A valid signature proves integrity relative to the signing key after export, not event truth or trustworthy capture.
+
+
+## 3. Lite session evidence
+
+NOCA Lite does not use the autonomous task event store. It records sessions and controller requests in a separate `lite.sqlite3` database. To capture one session:
+
+    noca-evidence create-noca-lite --state-dir ./copied-agent-state --session-id SESSION_ID --output lite-session-evidence.json --private-key signing-key.pem
+
+The adapter supports the documented version-1 Lite schema and reads it in a read-only SQLite transaction. It records session status/timestamps and request sequence, service, method, path, parameters, redacted/truncated request body, status code, error, and artifact reference. The source database does not persist response bodies, so they cannot be reconstructed. Referenced screenshots/artifacts are not copied or hashed by this adapter.
+
+Completeness is scoped to all request rows for the selected session visible in one SQLite read transaction. This does not prove source authenticity or that the database was not modified before collection. This adapter is compatibility-sensitive because it depends on the internal Lite SQLite schema.
