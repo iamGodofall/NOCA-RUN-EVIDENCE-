@@ -25,7 +25,7 @@
 
 ## Key custody
 
-The private key must be held by a trusted signing component outside the untrusted agent process and sandbox. Production deployments should use hardware-backed key storage or a dedicated signing service with narrowly scoped authorization. This v0.2.6 implementation uses an unencrypted PEM key for local development only; it is not a production key-management system.
+The private key must be held by a trusted signing component outside the untrusted agent process and sandbox. Production deployments should use hardware-backed key storage or a dedicated signing service with narrowly scoped authorization. This v0.2.8 implementation uses an unencrypted PEM key for local development only; it is not a production key-management system.
 
 ## Verification rule
 
@@ -34,6 +34,10 @@ Trust the public key through an independent channel, such as an organisational k
 ## NOCA import-specific limitations
 
 The adapter consumes operator-supplied CLI response JSON. A malicious operator can omit pages, fabricate records, or modify events before signing. The CLI mode therefore makes no completeness claim. Stronger provenance requires authenticated export at a trusted NOCA store boundary, verifiable snapshot/continuation semantics, and a trust anchor for the collector.
+
+## Signed source metadata versus source authenticity
+
+A successful verification may report NOCA export-header fields as `signed_and_chain_verified`. This means only that those metadata bytes are covered by the validated event chain and manifest signature. The `source_authenticity` result remains `not_established`: the signature does not prove that the collector actually queried the claimed source, that the source was genuine, or that the metadata assertions are truthful. Consumers must not treat a signed completeness claim as independently proven completeness.
 
 ## Malformed-input resource limits
 
