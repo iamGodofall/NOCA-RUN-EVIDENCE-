@@ -356,3 +356,118 @@ def test_unknown_proxy_configuration_fields_fail_closed():
                 "capture_type": "model_exchange",
             }],
         })
+
+
+def test_protected_bearer_file_authenticates_and_injects_without_persisting_secret(tmp_path):
+    import os
+
+    def responder(_request):
+        return 200, {"Content-Type": "application/json"}, b'{"accepted":true}'
+
+    upstream, upstream_thread = start_upstream(responder)
+    secret_path = tmp_path / "capture-token"
+    secret_path.write_text("dedicated-controller-capture-token\n", encoding="utf-8")
+    os.chmod(secret_path, 0o600)
+    config = CaptureProxyConfig.from_dict({
+        "listen_host": "127.0.0.1",
+        "listen_port": 0,
+        "routes": [{
+            "name": "computer-controller",
+            "prefix": "/computer",
+            "upstream_url": f"http://127.0.0.1:{upstream.server_port}",
+            "capture_type": "controller_exchange",
+            "strip_prefix": True,
+            "require_bearer_file": str(secret_path),
+            "upstream_bearer_file": str(secret_path),
+            "forward_authorization": False,
+        }],
+    })
+    journal_path = tmp_path / "credential-file.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-file-secret-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request = Request(
+        base + "/computer/health",
+        headers={"Authorization": "Bearer dedicated-controller-capture-token"},
+    )
+    try:
+        with urlopen(request, timeout=3) as response:
+            assert json.loads(response.read()) == {"accepted": True}
+        assert upstream.observed[0]["headers"]["Authorization"] == "Bearer dedicated-controller-capture-token"
+        assert b"dedicated-controller-capture-token" not in journal_path.read_bytes()
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_protected_bearer_file_rotation_takes_effect_without_restart(tmp_path):
+    import os
+    from urllib.error import HTTPError
+
+    def responder(_request):
+        return 200, {"Content-Type": "application/json"}, b'{"accepted":true}'
+
+    upstream, upstream_thread = start_upstream(responder)
+    secret_path = tmp_path / "rotating-token"
+    secret_path.write_text("first-token\n", encoding="utf-8")
+    os.chmod(secret_path, 0o600)
+    config = CaptureProxyConfig.from_dict({
+        "listen_host": "127.0.0.1",
+        "listen_port": 0,
+        "routes": [{
+            "name": "computer-controller",
+            "prefix": "/computer",
+            "upstream_url": f"http://127.0.0.1:{upstream.server_port}",
+            "capture_type": "controller_exchange",
+            "require_bearer_file": str(secret_path),
+            "upstream_bearer_file": str(secret_path),
+            "forward_authorization": False,
+        }],
+    })
+    journal_path = tmp_path / "rotation.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-rotation-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    try:
+        wrong = Request(base + "/computer/health", headers={"Authorization": "Bearer stale-token"})
+        with pytest.raises(HTTPError) as denied:
+            urlopen(wrong, timeout=3)
+        assert denied.value.code == 401
+
+        secret_path.write_text("rotated-token\n", encoding="utf-8")
+        os.chmod(secret_path, 0o600)
+        request = Request(base + "/computer/health", headers={"Authorization": "Bearer rotated-token"})
+        with urlopen(request, timeout=3) as response:
+            assert response.status == 200
+        assert upstream.observed[0]["headers"]["Authorization"] == "Bearer rotated-token"
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_bearer_file_with_group_or_other_permissions_is_rejected(tmp_path):
+    import os
+
+    secret_path = tmp_path / "insecure-token"
+    secret_path.write_text("unsafe-token\n", encoding="utf-8")
+    os.chmod(secret_path, 0o644)
+    with pytest.raises(ValueError, match="permissions must not grant group or other access"):
+        proxy_config(
+            "http://127.0.0.1:9000",
+            require_bearer_file=str(secret_path),
+        )
+
+
+def test_symlink_bearer_file_is_rejected(tmp_path):
+    import os
+
+    secret_path = tmp_path / "real-token"
+    secret_path.write_text("secret\n", encoding="utf-8")
+    os.chmod(secret_path, 0o600)
+    link_path = tmp_path / "token-link"
+    link_path.symlink_to(secret_path)
+    with pytest.raises(ValueError, match="non-symlink"):
+        proxy_config(
+            "http://127.0.0.1:9000",
+            require_bearer_file=str(link_path),
+        )
