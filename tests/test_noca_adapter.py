@@ -88,7 +88,7 @@ def test_sqlite_import_reads_all_task_events_and_marks_snapshot_scope(tmp_path):
     assert info["capture_method"] == "sqlite-read-only-transaction"
     assert info["task_status_at_export"] == "succeeded"
     assert info["task_revision_at_export"] == 5
-    assert events[0]["payload"]["adapter_format"] == "0.3.0"
+    assert events[0]["payload"]["adapter_format"] == "0.4.0"
     with sqlite3.connect(tmp_path / "tasks.sqlite3") as db:
         assert db.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 3
 
