@@ -1,0 +1,236 @@
+"""Host-side, digest-only capture journal.
+
+This module records byte-level observations made by the collector process.
+It deliberately does not proxy traffic, store payloads, or claim that the
+collector host itself is trustworthy.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .canonical import canonical_json
+
+JOURNAL_FORMAT = "noca-host-capture/0.1"
+GENESIS_DOMAIN = b"NOCA-HOST-CAPTURE-GENESIS\x00v0.1\x00"
+EVENT_DOMAIN = b"NOCA-HOST-CAPTURE-EVENT\x00v0.1\x00"
+MAX_LINE_BYTES = 1024 * 1024
+_ALLOWED_CAPTURE_TYPES = {"controller_exchange", "model_exchange", "approval_decision"}
+_ALLOWED_OUTCOMES = {"response_received", "transport_error", "not_attempted"}
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def _digest(data: bytes | None) -> str | None:
+    return hashlib.sha256(data).hexdigest() if data is not None else None
+
+
+def _safe_text(value: str, field: str, maximum: int) -> str:
+    if not isinstance(value, str) or not value or len(value) > maximum:
+        raise ValueError(f"{field} must be a non-empty string of at most {maximum} characters")
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError(f"{field} must not contain control characters")
+    try:
+        value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError as exc:
+        raise ValueError(f"{field} contains invalid Unicode") from exc
+    return value
+
+
+def _event_hash(collector_id: str, sequence: int, previous_hash: str, event: dict[str, Any]) -> str:
+    body = {
+        "format": JOURNAL_FORMAT,
+        "collector_id": collector_id,
+        "sequence": sequence,
+        "previous_hash": previous_hash,
+        "event": event,
+    }
+    return hashlib.sha256(EVENT_DOMAIN + canonical_json(body)).hexdigest()
+
+
+def _genesis_hash(collector_id: str) -> str:
+    return hashlib.sha256(GENESIS_DOMAIN + collector_id.encode("utf-8")).hexdigest()
+
+
+class CaptureJournal:
+    """Append-only digest journal for observations at a host-controlled boundary.
+
+    A journal instance serializes concurrent threads in this process. It does
+    not coordinate multiple processes writing the same file; use one writer
+    process per journal path. Each append is flushed and fsynced before return.
+    """
+
+    def __init__(self, path: str | os.PathLike[str], collector_id: str | None = None):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self.collector_id = collector_id or str(uuid.uuid4())
+        _safe_text(self.collector_id, "collector_id", 128)
+        self._sequence = 0
+        self._previous_hash = _genesis_hash(self.collector_id)
+        if self.path.exists() and self.path.stat().st_size:
+            raise FileExistsError("capture journal already exists; refusing to append without verified recovery")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        fd = os.open(self.path, flags, 0o600)
+        os.close(fd)
+
+    def append_exchange(
+        self,
+        *,
+        capture_type: str,
+        boundary: str,
+        method: str,
+        path: str,
+        request_body: bytes | None,
+        response_body: bytes | None,
+        outcome: str,
+        status_code: int | None = None,
+        correlation_id: str | None = None,
+        target_label: str | None = None,
+        elapsed_ns: int | None = None,
+    ) -> dict[str, Any]:
+        """Append a digest-only observation; raw request/response bytes are never persisted."""
+        if capture_type not in {"controller_exchange", "model_exchange"}:
+            raise ValueError("capture_type must be controller_exchange or model_exchange")
+        boundary = _safe_text(boundary, "boundary", 128)
+        method = _safe_text(method.upper(), "method", 16)
+        path = _safe_text(path.split("?", 1)[0].split("#", 1)[0], "path", 2048)
+        if not path.startswith("/") or path.startswith("//"):
+            raise ValueError("path must be an origin-relative path without query or fragment")
+        if outcome not in _ALLOWED_OUTCOMES:
+            raise ValueError("unsupported capture outcome")
+        if outcome == "response_received":
+            if isinstance(status_code, bool) or not isinstance(status_code, int) or not 100 <= status_code <= 599:
+                raise ValueError("response_received requires an HTTP status code from 100 to 599")
+            if response_body is None:
+                raise ValueError("response_received requires response_body bytes; use b'' for an empty body")
+        elif status_code is not None:
+            raise ValueError("status_code must be null unless a response was received")
+        for name, value in (("request_body", request_body), ("response_body", response_body)):
+            if value is not None and not isinstance(value, bytes):
+                raise TypeError(f"{name} must be bytes or None")
+        if elapsed_ns is not None and (isinstance(elapsed_ns, bool) or not isinstance(elapsed_ns, int) or elapsed_ns < 0):
+            raise ValueError("elapsed_ns must be a non-negative integer or null")
+        if correlation_id is not None:
+            correlation_id = _safe_text(correlation_id, "correlation_id", 256)
+        if target_label is not None:
+            target_label = _safe_text(target_label, "target_label", 128)
+
+        event = {
+            "schema": JOURNAL_FORMAT,
+            "capture_type": capture_type,
+            "provenance": "observed",
+            "boundary": boundary,
+            "method": method,
+            "path": path,
+            "request_sha256": _digest(request_body),
+            "request_bytes": len(request_body) if request_body is not None else None,
+            "response_sha256": _digest(response_body),
+            "response_bytes": len(response_body) if response_body is not None else None,
+            "http_status": status_code,
+            "outcome": outcome,
+            "correlation_id": correlation_id,
+            "target_label": target_label,
+            "observed_at": _utc_now(),
+            "elapsed_ns": elapsed_ns,
+        }
+        with self._lock:
+            record = {
+                "collector_id": self.collector_id,
+                "sequence": self._sequence,
+                "previous_hash": self._previous_hash,
+                "event": event,
+            }
+            record["record_hash"] = _event_hash(
+                self.collector_id, self._sequence, self._previous_hash, event
+            )
+            encoded = canonical_json(record) + b"\n"
+            if len(encoded) > MAX_LINE_BYTES:
+                raise ValueError("capture record exceeds the one-megabyte journal line limit")
+            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0))
+            try:
+                with os.fdopen(fd, "ab", closefd=True) as stream:
+                    stream.write(encoded)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            except Exception:
+                # The process must not continue with an uncertain sequence after a write failure.
+                raise
+            self._sequence += 1
+            self._previous_hash = record["record_hash"]
+            return record
+
+
+def verify_capture_journal(path: str | os.PathLike[str]) -> dict[str, Any]:
+    """Verify framing, sequence and hash chain; does not authenticate the collector."""
+    journal = Path(path)
+    raw = journal.read_bytes()
+    if not raw:
+        return {"valid": False, "errors": ["journal is empty"], "record_count": 0}
+    errors: list[str] = []
+    lines = raw.splitlines()
+    if raw and not raw.endswith(b"\n"):
+        errors.append("journal has an incomplete final line")
+    if len(lines) > 1_000_000:
+        return {"valid": False, "errors": ["journal exceeds one million records"], "record_count": len(lines)}
+    collector_id: str | None = None
+    previous: str | None = None
+    for index, line in enumerate(lines):
+        if len(line) > MAX_LINE_BYTES:
+            errors.append(f"record {index} exceeds the one-megabyte line limit")
+            continue
+        try:
+            record = json.loads(line.decode("utf-8", errors="strict"), object_pairs_hook=_unique_object)
+        except (UnicodeDecodeError, ValueError, json.JSONDecodeError) as exc:
+            errors.append(f"record {index} is invalid JSON: {exc}")
+            continue
+        if not isinstance(record, dict) or set(record) != {"collector_id", "sequence", "previous_hash", "event", "record_hash"}:
+            errors.append(f"record {index} has an invalid field set")
+            continue
+        current_id = record.get("collector_id")
+        if not isinstance(current_id, str) or not current_id:
+            errors.append(f"record {index} has an invalid collector_id")
+            continue
+        if collector_id is None:
+            collector_id = current_id
+            previous = _genesis_hash(collector_id)
+        if current_id != collector_id:
+            errors.append(f"record {index} changes collector_id")
+            continue
+        if record.get("sequence") != index or isinstance(record.get("sequence"), bool):
+            errors.append(f"record {index} has an invalid sequence")
+        if record.get("previous_hash") != previous:
+            errors.append(f"record {index} previous_hash mismatch")
+        event = record.get("event")
+        if not isinstance(event, dict):
+            errors.append(f"record {index} event is not an object")
+            continue
+        expected = _event_hash(collector_id, index, previous, event)
+        if record.get("record_hash") != expected:
+            errors.append(f"record {index} hash mismatch")
+        previous = expected
+    return {
+        "valid": not errors,
+        "errors": errors,
+        "collector_id": collector_id,
+        "record_count": len(lines),
+        "final_hash": previous,
+        "collector_authenticity": "not_established",
+    }
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate object key: {key}")
+        result[key] = value
+    return result
