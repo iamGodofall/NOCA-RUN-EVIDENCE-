@@ -167,7 +167,7 @@ def test_missing_artifact_remains_distinct_from_unknown_snapshot_failure(tmp_pat
     assert compare_artifact(artifact, baseline)["status"] == "missing"
 
 
-@pytest.mark.parametrize("artifact_id", ["", " ", "bad\\nidentifier", "x" * 257, "\\ud800"])
+@pytest.mark.parametrize("artifact_id", ["", " ", "bad\nidentifier", "x" * 257, "\ud800"])
 def test_handoff_check_rejects_invalid_artifact_ids_before_signing(tmp_path, keys, artifact_id):
     private, public = keys
     artifact = tmp_path / "deliverable.bin"
