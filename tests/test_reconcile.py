@@ -304,8 +304,7 @@ def test_reconcile_does_not_treat_plain_noca_request_id_as_host_correlation(tmp_
         if event.get("event_type") == "noca_event":
             payload = event.get("payload", {})
             data = payload.get("data", {})
-            if data.get("request_id") == "approval-1":
-                data.pop("correlation_id", None)
+            data.pop("correlation_id", None)
     from noca_evidence.core import create_evidence, verify_evidence
     private_key = tmp_path / "private.pem"
     public_key = tmp_path / "public.pem"
