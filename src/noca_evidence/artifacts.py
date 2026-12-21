@@ -1,0 +1,145 @@
+"""Artifact byte-digest observations and handoff drift checks.
+
+These helpers bind file-byte digests into the existing signed evidence chain.
+They do not prove that a file was the one an agent actually observed unless a
+trusted collector controls both the observation and signing boundary.
+"""
+import hashlib
+import os
+import re
+import stat
+from pathlib import Path
+from typing import Any
+
+from .core import create_evidence, verify_evidence
+from .signing import fingerprint, load_private
+
+_CHUNK_SIZE = 1024 * 1024
+_DIGEST_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
+    target = Path(path)
+    digest = hashlib.sha256()
+    byte_count = 0
+    with target.open("rb") as stream:
+        before = os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError("artifact path must refer to a regular file")
+        while True:
+            chunk = stream.read(_CHUNK_SIZE)
+            if not chunk:
+                break
+            digest.update(chunk)
+            byte_count += len(chunk)
+        after = os.fstat(stream.fileno())
+    try:
+        path_after = target.stat()
+    except OSError as exc:
+        raise ValueError(f"artifact path changed or became unavailable during hashing: {exc}") from exc
+
+    identity_before = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
+    identity_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
+    path_identity = (path_after.st_dev, path_after.st_ino, path_after.st_size, path_after.st_mtime_ns)
+    if identity_before != identity_after or identity_after != path_identity or byte_count != after.st_size:
+        raise ValueError("artifact changed or was replaced while its digest was being calculated")
+
+    return {
+        "sha256": digest.hexdigest(),
+        "size_bytes": byte_count,
+        "artifact_name": target.name,
+        "read_consistency": "file-identity-size-mtime-stable-during-read",
+    }
+
+
+def make_artifact_observation(path: str | os.PathLike[str], artifact_id: str) -> dict:
+    """Create an event describing the bytes observed before handoff."""
+    if not isinstance(artifact_id, str) or not artifact_id.strip():
+        raise ValueError("artifact_id must be a non-empty string")
+    snapshot = _file_snapshot(path)
+    return {
+        "event_type": "artifact_observed",
+        "payload": {
+            "artifact_id": artifact_id,
+            "stage": "pre_handoff",
+            "digest_algorithm": "sha256",
+            "digest": snapshot["sha256"],
+            "size_bytes": snapshot["size_bytes"],
+            "artifact_name": snapshot["artifact_name"],
+            "read_consistency": snapshot["read_consistency"],
+        },
+    }
+
+
+def compare_artifact(path: str | os.PathLike[str], expected_digest: str) -> dict:
+    """Compare current file bytes to a previously recorded digest."""
+    if not isinstance(expected_digest, str) or _DIGEST_RE.fullmatch(expected_digest) is None:
+        return {"status": "unknown", "error": "baseline digest is not 64 lowercase hexadecimal characters"}
+    try:
+        current = _file_snapshot(path)
+    except FileNotFoundError:
+        return {"status": "missing"}
+    except (OSError, ValueError) as exc:
+        return {"status": "unknown", "error": str(exc)}
+    return {
+        "status": "unchanged" if current["sha256"] == expected_digest else "changed",
+        "observed_digest": current["sha256"],
+        "observed_size_bytes": current["size_bytes"],
+        "artifact_name": current["artifact_name"],
+        "read_consistency": current["read_consistency"],
+    }
+
+
+def append_artifact_handoff_check(
+    package: dict,
+    path: str | os.PathLike[str],
+    artifact_id: str,
+    public_key_path: str,
+    private_key_path: str,
+    expected_fingerprint: str | None = None,
+) -> tuple[dict, dict]:
+    """Verify a signed package, compare one artifact, and append a signed result."""
+    verified = verify_evidence(package, public_key_path, expected_fingerprint=expected_fingerprint)
+    if not verified.get("valid"):
+        raise ValueError("input evidence package failed verification: " + "; ".join(verified.get("errors", [])))
+    private = load_private(private_key_path)
+    if fingerprint(private.public_key()) != verified.get("public_key_fingerprint"):
+        raise ValueError("handoff signing key does not match the evidence package signing key")
+    if not isinstance(artifact_id, str) or not artifact_id.strip():
+        raise ValueError("artifact_id must be a non-empty string")
+
+    observations = []
+    for record in package["events"]:
+        event = record.get("event", {})
+        payload = event.get("payload") if isinstance(event, dict) else None
+        if (isinstance(event, dict) and event.get("event_type") == "artifact_observed"
+                and isinstance(payload, dict) and payload.get("artifact_id") == artifact_id):
+            observations.append(payload)
+
+    if len(observations) != 1:
+        result = {
+            "artifact_id": artifact_id,
+            "stage": "handoff",
+            "status": "unknown",
+            "error": "expected exactly one matching pre-handoff artifact observation",
+        }
+    else:
+        baseline = observations[0].get("digest")
+        result = {
+            "artifact_id": artifact_id,
+            "stage": "handoff",
+            "baseline_digest": baseline if isinstance(baseline, str) else None,
+            **compare_artifact(path, baseline),
+        }
+
+    handoff_event = {
+        "event_type": "artifact_handoff_check",
+        "payload": result,
+    }
+    original_events = [record["event"] for record in package["events"]]
+    updated = create_evidence(
+        [*original_events, handoff_event],
+        package["run_id"],
+        private_key_path,
+    )
+    return updated, result
