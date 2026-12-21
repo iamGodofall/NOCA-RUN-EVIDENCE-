@@ -172,3 +172,19 @@ def test_malformed_sequence_returns_invalid_instead_of_crashing(keys, events, ba
     result = verify_evidence(package, public)
     assert result["valid"] is False
     assert any("invalid sequence type" in error for error in result["errors"])
+
+
+@pytest.mark.parametrize("field,value,error_fragment", [
+    ("event_count", True, "invalid manifest event_count"),
+    ("event_count", -1, "invalid manifest event_count"),
+    ("genesis_hash", [], "invalid manifest genesis_hash"),
+    ("final_hash", "not-a-digest", "invalid manifest final_hash"),
+])
+def test_malformed_manifest_metadata_is_rejected(keys, events, field, value, error_fragment):
+    private, public = keys
+    package = create_evidence(events, "test-run", private)
+    package["manifest"][field] = value
+    package[field] = value
+    result = verify_evidence(package, public)
+    assert result["valid"] is False
+    assert any(error_fragment in error for error in result["errors"])
