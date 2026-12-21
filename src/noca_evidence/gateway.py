@@ -614,6 +614,7 @@ def create_capture_proxy_server(
             response_captured_bytes = 0
             status_code: int | None = None
             response_started = False
+            upstream_attempted = False
             response_headers: list[tuple[str, str]] = []
             response_payload: bytes | None = None
             response_too_large = False
@@ -683,6 +684,7 @@ def create_capture_proxy_server(
                         raise RuntimeError("configured upstream credential is unavailable")
                     outbound_headers["Authorization"] = "Bearer " + upstream_bearer
 
+                upstream_attempted = True
                 connection.request(
                     self.command,
                     target,
@@ -691,6 +693,9 @@ def create_capture_proxy_server(
                 )
                 upstream = connection.getresponse()
                 status_code = upstream.status
+                response_started = True
+                response_accumulator = StreamingBodyDigest()
+                response_buffer = bytearray()
                 upstream_headers = upstream.getheaders()
                 content_lengths = [
                     value.strip()
@@ -718,9 +723,6 @@ def create_capture_proxy_server(
                     and key.lower() != "content-length"
                 ]
                 response_has_body = self.command != "HEAD" and status_code not in (204, 304)
-                response_accumulator = StreamingBodyDigest()
-                response_buffer = bytearray()
-                response_started = True
                 while response_has_body:
                     remaining_capture = config.max_response_bytes - response_captured_bytes
                     read_size = min(64 * 1024, max(1, remaining_capture + 1))
@@ -802,14 +804,20 @@ def create_capture_proxy_server(
                         boundary=route.name,
                         method=self.command,
                         path=request_path,
-                        request_body=request_body,
+                        request_body=request_body if upstream_attempted else None,
                         response_body=None,
-                        outcome="transport_error",
+                        outcome="transport_error" if upstream_attempted else "not_attempted",
                         target_label=route.target_label,
                         correlation_id=self._correlation_id(),
                         elapsed_ns=elapsed_ns,
                     )
-                    self._respond_json(502, {"error": "upstream_exchange_failed", "outcome": "transport_error"})
+                    self._respond_json(
+                        502 if upstream_attempted else 400,
+                        {
+                            "error": "upstream_exchange_failed" if upstream_attempted else "request_not_forwarded",
+                            "outcome": "transport_error" if upstream_attempted else "not_attempted",
+                        },
+                    )
                     return
 
                 outcome = "response_incomplete" if response_incomplete else "response_received"
