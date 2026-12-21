@@ -2,12 +2,14 @@
 import argparse
 import json
 import sys
+from pathlib import Path
 from .core import create_evidence, verify_evidence, load_json, write_json
 from .signing import generate_keypair, load_public, fingerprint
 from .noca import normalize_noca_pages, normalize_noca_sqlite
 from .lite import normalize_noca_lite_sqlite
 from .artifacts import make_artifact_observation, append_artifact_observation, append_artifact_handoff_check
 from .collector import normalize_capture_journals
+from .limits import MAX_SOURCE_EXPORT_BYTES, MAX_SOURCE_EVENT_PAGES
 
 
 def main() -> None:
@@ -125,6 +127,20 @@ def main() -> None:
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, "event_count": len(events)}))
         elif args.command == "create-noca":
+            if len(args.input) > MAX_SOURCE_EVENT_PAGES:
+                raise ValueError(
+                    f"NOCA event import exceeds the {MAX_SOURCE_EVENT_PAGES}-page limit"
+                )
+            total_input_bytes = 0
+            for source_path in args.input:
+                try:
+                    total_input_bytes += Path(source_path).stat().st_size
+                except OSError:
+                    raise ValueError("NOCA event source file is unavailable") from None
+                if total_input_bytes > MAX_SOURCE_EXPORT_BYTES:
+                    raise ValueError(
+                        f"NOCA event files exceed the {MAX_SOURCE_EXPORT_BYTES}-byte aggregate source limit"
+                    )
             raw_pages = [load_json(path) for path in args.input]
             raw = raw_pages[0] if len(raw_pages) == 1 else raw_pages
             run_id, events, source_info = normalize_noca_pages(raw)
