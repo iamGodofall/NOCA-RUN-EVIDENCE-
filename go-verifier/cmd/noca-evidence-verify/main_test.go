@@ -174,6 +174,36 @@ func TestOrphanedHostCaptureObservationRejected(t *testing.T) {
 	}
 }
 
+func TestHostCaptureIntegerFieldsUseSigned64BitBounds(t *testing.T) {
+    original := loadHostCaptureFixture(t)
+    baseEvent, ok := obj(original["event"])
+    if !ok {
+        t.Fatal("fixture event must be an object")
+    }
+    fields := []string{"request_bytes", "response_bytes", "elapsed_ns"}
+    for _, field := range fields {
+        t.Run(field, func(t *testing.T) {
+            valid := map[string]any{}
+            for key, value := range baseEvent {
+                valid[key] = value
+            }
+            valid[field] = json.Number("9223372036854775807")
+            if err := validateHostCaptureEvent(valid); err != nil {
+                t.Fatalf("maximum signed 64-bit value rejected: %v", err)
+            }
+
+            invalid := map[string]any{}
+            for key, value := range baseEvent {
+                invalid[key] = value
+            }
+            invalid[field] = json.Number("9223372036854775808")
+            if err := validateHostCaptureEvent(invalid); err == nil {
+                t.Fatal("integer above signed 64-bit range accepted")
+            }
+        })
+    }
+}
+
 func TestMalformedHostCaptureObservationsCountTowardDeclaredRecords(t *testing.T) {
     cases := []struct {
         name string
