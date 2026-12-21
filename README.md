@@ -34,7 +34,8 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Signed artifact byte-digest observations and signed handoff rechecks that report unchanged, changed, missing, or unknown.
 - Digest-only host capture journal and bounded HTTP capture gateway for model/controller exchanges. Protected credential files support per-request token rotation. Multiple host journals retain separate collector chains inside one signed run package. Python and the independent Go verifier revalidate every nested chain after signing. Incomplete upstream responses are explicitly marked and are never reported as fully captured.
 - Semantic reconciliation across Native/Codex records, Lite sessions, host capture groups and artifact handoff checks, with explicit `corroborated`, `inconsistent`, `incomplete` and `unknown` outcomes.
-- JSON Schema and documented threat model.
+- Versioned JSON Schemas for host-capture records and reconciliation reports, validated against actual generated objects in CI.
+- Documented threat model, compatibility matrix, gateway capacity limits and independent review checklist.
 
 ## Independent Go verification
 
