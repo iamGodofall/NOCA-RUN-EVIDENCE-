@@ -37,3 +37,8 @@ func TestTamperedGoldenPackageRejected(t *testing.T) {
  result:=verify(p,filepath.Join("testdata","python-public.pem"),"")
  if result["valid"]!=false {t.Fatalf("tampered package valid: %#v",result)}
 }
+
+func TestExcessiveJSONNestingRejected(t *testing.T) {
+ raw := []byte(strings.Repeat("[", 1002) + "0" + strings.Repeat("]", 1002))
+ if _, err := decodeStrict(raw); err == nil { t.Fatal("expected nesting limit rejection") }
+}
