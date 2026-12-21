@@ -61,6 +61,7 @@ The v0.0.1 release is signed and publishes CLI/controller assets with checksums 
 
 - v0.5.0 adds a separate Go implementation of the v0.1 evidence verifier, with a Python-signed golden fixture. It is a second implementation of the evidence format, not an upstream NOCA integration or endorsement.
 - The Lite adapter records session request and error counts from the same read snapshot, preserves the original screenshot path as metadata, and does not fetch screenshot bytes.
+- A digest-only host capture journal now records observed controller/model exchange metadata with request/response SHA-256 digests, a collector-local sequence and a separate hash chain. `create-capture` validates that journal and packages it into signed v0.1 evidence. This is a local capture primitive only: no live proxy, mandatory routing, host approval recorder, or NOCA reconciliation exists yet; collector authenticity remains unestablished.
 - Added a regression test for a valid Lite session containing zero request rows. It checks that the empty-session export remains a valid, signed evidence package with zero request/error counts.
 
 ## Watch checklist for each future update
