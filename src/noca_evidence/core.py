@@ -153,10 +153,13 @@ def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: s
         if isinstance(first, dict) and isinstance(first.get("event"), dict):
             header = first["event"]
             payload = header.get("payload")
-            if header.get("event_type") == "noca_export_header" and isinstance(payload, dict):
+            if header.get("event_type") in ("noca_export_header", "noca_lite_export_header") and isinstance(payload, dict):
                 fields = (
-                    "source", "adapter", "adapter_format", "task_id",
-                    "capture_method", "database_schema_version",
+                    "source", "adapter", "adapter_format", "task_id", "session_id",
+                    "capture_method", "database", "database_schema_version",
+                    "session_status_at_export", "session_started_at", "session_ended_at",
+                    "session_replaced_by", "request_count", "first_request_seq", "last_request_seq",
+                    "response_bodies_in_source_store", "source_authenticity",
                     "task_status_at_export", "task_revision_at_export",
                     "page_count", "source_event_count", "first_source_seq",
                     "last_source_seq", "completeness_claimed",
