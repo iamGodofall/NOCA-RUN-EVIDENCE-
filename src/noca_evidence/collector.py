@@ -12,6 +12,7 @@ import os
 import re
 import threading
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,49 @@ def _utc_now() -> str:
 
 def _digest(data: bytes | None) -> str | None:
     return hashlib.sha256(data).hexdigest() if data is not None else None
+
+@dataclass(frozen=True)
+class BodyDigest:
+    sha256: str
+    byte_count: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.sha256, str) or re.fullmatch(r'[0-9a-f]{64}', self.sha256) is None:
+            raise ValueError('sha256 must be lowercase SHA-256 hex')
+        if isinstance(self.byte_count, bool) or not isinstance(self.byte_count, int) or self.byte_count < 0:
+            raise ValueError('byte_count must be a non-negative integer')
+
+
+class StreamingBodyDigest:
+    """Hash chunks as they pass through a stream; never retain body bytes."""
+
+    def __init__(self) -> None:
+        self._hasher = hashlib.sha256()
+        self._byte_count = 0
+        self._finished: BodyDigest | None = None
+
+    def update(self, chunk: bytes) -> None:
+        if self._finished is not None:
+            raise RuntimeError('cannot update a finished body digest')
+        if not isinstance(chunk, bytes):
+            raise TypeError('stream chunks must be bytes')
+        self._hasher.update(chunk)
+        self._byte_count += len(chunk)
+
+    def finish(self) -> BodyDigest:
+        if self._finished is None:
+            self._finished = BodyDigest(self._hasher.hexdigest(), self._byte_count)
+        return self._finished
+
+
+def _body_digest(value: bytes | BodyDigest | None) -> tuple[str | None, int | None]:
+    if value is None:
+        return None, None
+    if isinstance(value, BodyDigest):
+        return value.sha256, value.byte_count
+    if isinstance(value, bytes):
+        return hashlib.sha256(value).hexdigest(), len(value)
+    raise TypeError('body must be bytes, a finished BodyDigest, or None')
 
 
 def _safe_text(value: str, field: str, maximum: int) -> str:
@@ -90,8 +134,8 @@ class CaptureJournal:
         boundary: str,
         method: str,
         path: str,
-        request_body: bytes | None,
-        response_body: bytes | None,
+        request_body: bytes | BodyDigest | None,
+        response_body: bytes | BodyDigest | None,
         outcome: str,
         status_code: int | None = None,
         correlation_id: str | None = None,
@@ -120,9 +164,8 @@ class CaptureJournal:
             raise ValueError("status_code must be null unless a response was received")
         if outcome == "not_attempted" and response_body is not None:
             raise ValueError("not_attempted cannot include response_body")
-        for name, value in (("request_body", request_body), ("response_body", response_body)):
-            if value is not None and not isinstance(value, bytes):
-                raise TypeError(f"{name} must be bytes or None")
+        request_sha256, request_bytes = _body_digest(request_body)
+        response_sha256, response_bytes = _body_digest(response_body)
         if elapsed_ns is not None and (isinstance(elapsed_ns, bool) or not isinstance(elapsed_ns, int) or elapsed_ns < 0):
             raise ValueError("elapsed_ns must be a non-negative integer or null")
         if correlation_id is not None:
@@ -137,10 +180,10 @@ class CaptureJournal:
             "boundary": boundary,
             "method": method,
             "path": path,
-            "request_sha256": _digest(request_body),
-            "request_bytes": len(request_body) if request_body is not None else None,
-            "response_sha256": _digest(response_body),
-            "response_bytes": len(response_body) if response_body is not None else None,
+            "request_sha256": request_sha256,
+            "request_bytes": request_bytes,
+            "response_sha256": response_sha256,
+            "response_bytes": response_bytes,
             "http_status": status_code,
             "outcome": outcome,
             "correlation_id": correlation_id,
