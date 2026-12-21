@@ -145,7 +145,9 @@ between trust boundaries or enter logs and evidence.
 Mitigation: Authorization forwarding is disabled by default. Routes may use
 separate inbound and upstream credentials. Protected credential files reject
 symlinks and broad POSIX permissions, are opened with no-follow semantics
-where supported, and are read per request to allow rotation. Diagnostics
+where supported, and are read per request to allow rotation. Listener TLS
+private-key paths also reject symlinks and group/other POSIX permissions, and
+certificate/key material is parsed during configuration validation. Diagnostics
 exclude headers, payloads, token values, full exception text and full paths.
 
 Limitations: Host administrators, privileged processes, debuggers, memory
