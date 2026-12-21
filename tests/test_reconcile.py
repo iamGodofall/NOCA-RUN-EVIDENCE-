@@ -563,3 +563,25 @@ def test_reconcile_rejects_unknown_handoff_claiming_observed_bytes(tmp_path):
 
     assert report["status"] == "inconsistent"
     assert any(item["code"] == "ARTIFACT_NONOBSERVATION_HAS_BYTES" for item in report["findings"])
+
+def test_reconcile_rejects_changed_artifact_with_matching_baseline(tmp_path):
+    package, _, _ = build_package(tmp_path, artifact_mode="unchanged")
+    for linked in package["events"]:
+        event = linked.get("event", {})
+        if event.get("event_type") == "artifact_handoff_check":
+            event["payload"]["status"] = "changed"
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    events = [record["event"] for record in package["events"]]
+    resigned = create_evidence(events, package["run_id"], str(private_key))
+    verified = verify_evidence(resigned, str(public_key))
+    assert verified["valid"] is True
+
+    report = reconcile_evidence(resigned, verified)
+
+    assert report["status"] == "inconsistent"
+    assert any(
+        item["code"] == "ARTIFACT_CHANGED_BASELINE_MATCH"
+        for item in report["findings"]
+    )
+
