@@ -174,6 +174,39 @@ func TestOrphanedHostCaptureObservationRejected(t *testing.T) {
 	}
 }
 
+func TestEmbeddedCaptureAggregateLimitCountsMalformedObservations(t *testing.T) {
+    events := []any{
+        map[string]any{
+            "event": map[string]any{
+                "event_type": "host_capture_journal_header",
+                "payload": map[string]any{
+                    "journal_format": hostCaptureFormat,
+                    "collector_id": "aggregate-malformed-observations",
+                    "record_count": json.Number("25001"),
+                    "journal_final_hash": strings.Repeat("0", 64),
+                    "journal_integrity": "verified",
+                    "collector_authenticity": "not_established",
+                    "payload_retention": "digest_only",
+                },
+            },
+        },
+    }
+    for index := 0; index < int(maxHostCaptureRecords)+1; index++ {
+        events = append(events, map[string]any{
+            "event": map[string]any{
+                "event_type": "host_capture_observation",
+                "payload": "malformed",
+            },
+        })
+    }
+
+    status, errorsOut := verifyEmbeddedHostCapture(events)
+    joined := strings.Join(errorsOut, " ")
+    if status != "invalid" || !strings.Contains(joined, "aggregate limit") {
+        t.Fatalf("malformed observations bypassed aggregate record limit: status=%s errors=%v", status, errorsOut)
+    }
+}
+
 func TestHostCaptureIntegerFieldsUseSigned64BitBounds(t *testing.T) {
     original := loadHostCaptureFixture(t)
     baseEvent, ok := obj(original["event"])
