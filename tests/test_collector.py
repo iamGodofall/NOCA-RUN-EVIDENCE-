@@ -271,3 +271,22 @@ def test_capture_event_schema_requires_paired_digest_and_size(tmp_path):
     event["response_bytes"] = None
     with pytest.raises(ValueError, match="both be null or both be present"):
         _validate_capture_event(event)
+
+
+def test_capture_export_accepts_external_run_id(tmp_path):
+    from noca_evidence.collector import normalize_capture_journal
+
+    journal_path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="collector-run-id-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="terminal-controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    run_id, events, _ = normalize_capture_journal(journal_path, run_id="noca-task-abc123")
+    assert run_id == "noca-task-abc123"
