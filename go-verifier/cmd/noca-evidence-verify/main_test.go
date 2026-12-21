@@ -179,3 +179,69 @@ func TestPackagesWithoutHostCaptureRemainSupported(t *testing.T) {
 		t.Fatalf("ordinary evidence package status=%s errors=%v", status, errorsOut)
 	}
 }
+
+
+func makeSecondHostCaptureFixture(t *testing.T, original map[string]any) map[string]any {
+	t.Helper()
+	record := map[string]any{}
+	for key, value := range original {
+		record[key] = value
+	}
+	originalEvent, ok := obj(original["event"])
+	if !ok {
+		t.Fatal("original host capture event must be an object")
+	}
+	event := map[string]any{}
+	for key, value := range originalEvent {
+		event[key] = value
+	}
+	record["event"] = event
+	collectorID := "collector-go-cross-test-2"
+	record["collector_id"] = collectorID
+	previousHash := sha([]byte(hostCaptureGenesisDomain + collectorID))
+	record["previous_hash"] = previousHash
+	body := map[string]any{
+		"format": hostCaptureFormat,
+		"collector_id": collectorID,
+		"sequence": record["sequence"],
+		"previous_hash": previousHash,
+		"event": event,
+	}
+	canonicalBody, err := canonical(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record["record_hash"] = sha(append([]byte(hostCaptureEventDomain), canonicalBody...))
+	return record
+}
+
+func TestMultipleIndependentHostCaptureGroupsVerifyInGo(t *testing.T) {
+	first := loadHostCaptureFixture(t)
+	second := makeSecondHostCaptureFixture(t, first)
+	events := append(makeHostCapturePackageEvents(first), makeHostCapturePackageEvents(second)...)
+	status, errorsOut := verifyEmbeddedHostCapture(events)
+	if status != "verified" || len(errorsOut) != 0 {
+		t.Fatalf("expected multiple collector groups to verify, status=%s errors=%v", status, errorsOut)
+	}
+}
+
+func TestDuplicateCollectorIDsAcrossHostCaptureGroupsRejected(t *testing.T) {
+	record := loadHostCaptureFixture(t)
+	events := append(makeHostCapturePackageEvents(record), makeHostCapturePackageEvents(record)...)
+	status, errorsOut := verifyEmbeddedHostCapture(events)
+	if status != "invalid" || !strings.Contains(strings.Join(errorsOut, " "), "reuses collector_id") {
+		t.Fatalf("duplicate collector groups accepted: status=%s errors=%v", status, errorsOut)
+	}
+}
+
+func TestHostCaptureGroupCannotResumeAfterUnrelatedEvidenceEvent(t *testing.T) {
+	record := loadHostCaptureFixture(t)
+	events := makeHostCapturePackageEvents(record)
+	events = append(events[:1], append([]any{
+		map[string]any{"event": map[string]any{"event_type": "ordinary_noca_event"}},
+	}, events[1:]...)...)
+	status, errorsOut := verifyEmbeddedHostCapture(events)
+	if status != "invalid" || !strings.Contains(strings.Join(errorsOut, " "), "without a group header") {
+		t.Fatalf("non-contiguous host capture group accepted: status=%s errors=%v", status, errorsOut)
+	}
+}
