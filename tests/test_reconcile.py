@@ -320,6 +320,7 @@ def test_reconcile_does_not_treat_plain_noca_request_id_as_host_correlation(tmp_
         for item in report["findings"]
     )
 
+
 def test_opaque_identifier_hashing_handles_lone_surrogates():
     from noca_evidence.reconcile import _opaque_id
 
