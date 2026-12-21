@@ -1,7 +1,9 @@
 """Evidence package creation and strict verification."""
 import json
 import math
+import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 from cryptography.exceptions import InvalidSignature
@@ -335,9 +337,43 @@ def load_json(path: str) -> Any:
 
 
 def write_json(path: str, value: Any) -> None:
+    """Atomically write a bounded evidence file with owner-only permissions."""
     encoded = canonical_json(value) + b"\n"
     if len(encoded) > MAX_EVIDENCE_FILE_BYTES:
         raise ValueError(
             f"JSON output exceeds the {MAX_EVIDENCE_FILE_BYTES}-byte portable file limit"
         )
-    Path(path).write_bytes(encoded)
+
+    target = Path(path)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+        dir=str(target.parent),
+    )
+    temporary = Path(temporary_name)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "wb", closefd=True) as stream:
+            descriptor = -1
+            written = stream.write(encoded)
+            if written != len(encoded):
+                raise OSError("short write while creating evidence output")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+        if os.name != "nt":
+            directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+            directory_fd = os.open(target.parent, directory_flags)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+    except Exception:
+        if descriptor >= 0:
+            os.close(descriptor)
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
