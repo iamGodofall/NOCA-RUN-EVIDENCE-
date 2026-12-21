@@ -90,6 +90,31 @@ def compare_artifact(path: str | os.PathLike[str], expected_digest: str) -> dict
     }
 
 
+def append_artifact_observation(
+    package: dict,
+    path: str | os.PathLike[str],
+    artifact_id: str,
+    public_key_path: str,
+    private_key_path: str,
+    expected_fingerprint: str | None = None,
+) -> tuple[dict, dict]:
+    """Verify an existing run package and append an artifact observation."""
+    verified = verify_evidence(package, public_key_path, expected_fingerprint=expected_fingerprint)
+    if not verified.get("valid"):
+        raise ValueError("input evidence package failed verification: " + "; ".join(verified.get("errors", [])))
+    private = load_private(private_key_path)
+    if fingerprint(private.public_key()) != verified.get("public_key_fingerprint"):
+        raise ValueError("artifact signing key does not match the evidence package signing key")
+    event = make_artifact_observation(path, artifact_id)
+    original_events = [record["event"] for record in package["events"]]
+    updated = create_evidence(
+        [*original_events, event],
+        package["run_id"],
+        private_key_path,
+    )
+    return updated, event["payload"]
+
+
 def append_artifact_handoff_check(
     package: dict,
     path: str | os.PathLike[str],
