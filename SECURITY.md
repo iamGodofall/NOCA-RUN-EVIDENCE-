@@ -48,3 +48,17 @@ Go-module and GitHub Actions dependencies weekly.
 These checks cover known advisories and statically detectable code patterns.
 They do not replace threat modelling, manual review, fuzzing, penetration
 testing, key-custody review or live NOCA deployment validation.
+
+## Windows private-file controls
+
+Signing keys and gateway credential files use protected Windows DACLs. The
+file owner is checked against the process token's TOKEN_OWNER default owner
+SID. Allow ACEs are limited to the owner-rights SID and LocalSystem. Inherited,
+inheritable and unsupported access entries are rejected. Private key files
+are created with the protected security descriptor before key bytes are
+written, and readers open files without following reparse points.
+
+These controls reduce accidental access by other local principals. They do
+not protect against SYSTEM, administrators, malicious code running as the
+same user, or a compromised process. Independent key custody remains a
+separate release and deployment requirement.

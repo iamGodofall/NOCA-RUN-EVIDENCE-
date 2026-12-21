@@ -10,8 +10,12 @@ operational review aid, not a certification procedure.
 - [ ] Obtain the expected SHA-256 fingerprint independently of the package
       and public-key file.
 - [ ] Check verification-key provenance and file permissions. Private keys
-      must be protected separately, must not be included with evidence, and
-      should use owner-only POSIX permissions where applicable.
+      must be protected separately and must not be included with evidence.
+      Require owner-only POSIX permissions on POSIX and a protected
+      owner-rights/SYSTEM DACL on Windows. Confirm Windows ownership matches
+      the process token's TOKEN_OWNER default owner SID, reads reject
+      reparse points, inherited grants are rejected, and no broad allow ACE
+      is present.
 - [ ] Preserve the evidence package in a directory with suitable access
       controls. Atomic output creation does not encrypt or control later access.
 - [ ] Record who supplied the package, when it was received and the transfer

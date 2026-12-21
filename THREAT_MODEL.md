@@ -156,11 +156,13 @@ exclude headers, payloads, token values, full exception text and full paths.
 
 Limitations: Host administrators, privileged processes, debuggers, memory
 dumps and the operating system remain able to access process memory or
-credential files. On Windows, private key and credential files are checked against a protected
-DACL. The current policy requires the file owner to match the process token's default owner SID, rejects inherited/inheritable and unsupported access entries, and permits
-explicit grants only to the owner-rights SID and LocalSystem. This is a
-host-local file ACL control, not protection from an administrator, SYSTEM,
-malware running as the same user, or a compromised process.
+credential files. On Windows, private key and credential files are checked
+against a protected DACL. The file owner must match the default owner SID in
+the process token's TOKEN_OWNER information. Access grants are restricted to
+the owner-rights SID and LocalSystem. Inherited, inheritable, callback and
+unsupported ACEs are rejected. This is a host-local file ACL control, not
+protection from an administrator, SYSTEM, malware running as the same user,
+or a compromised process.
 
 ### Malicious or malformed HTTP input
 
@@ -250,10 +252,11 @@ of causality, exact pairing or action completion.
 The private key must be held outside the untrusted agent process and sandbox.
 The current PEM workflow is intended for development and controlled
 experiments. Private-key reads require a regular non-symlink file, enforce a
-64 KiB input cap, reject POSIX permissions granting group or other access, and
-on Windows require a protected owner/SYSTEM-only DACL.
-New key pairs use exclusive file creation, owner-only private-key permissions,
-file fsync and directory fsync where supported.
+64 KiB input cap, reject POSIX permissions granting group or other access,
+and on Windows open without following reparse points and validate a protected
+owner/SYSTEM-only DACL. New key pairs use exclusive file creation, owner-only
+private-key permissions and file fsync. On Windows, the protected security
+descriptor is supplied during CREATE_NEW, before private-key bytes are written.
 
 Evidence JSON outputs are written to owner-only temporary files in the
 destination directory, fsynced, atomically replaced, and followed by a

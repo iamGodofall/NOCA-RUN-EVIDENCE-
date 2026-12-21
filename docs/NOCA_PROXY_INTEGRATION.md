@@ -83,9 +83,13 @@ The example gateway listens on port 8443 and routes:
 Copy examples/capture-proxy-controllers.json to the target VM and replace
 the example hostname, certificate paths and CA paths with the deployed values.
 The listener private key must be a regular non-symlink file and, on POSIX,
-must not grant group or other access. The gateway checks these conditions and
-loads the certificate/key pair during config validation. Keep the parent
-directory protected against untrusted writers as well.
+must not grant group or other access. On Windows, the gateway requires a
+protected DACL owned by the process token's default owner SID, with access
+grants limited to the owner-rights SID and LocalSystem. Inherited and
+inheritable grants are rejected. Key reads reject reparse points. Keep the
+parent directory protected against untrusted writers as well. The gateway
+checks these conditions and loads the certificate/key pair during config
+validation.
 The upstream certificate must contain the configured tls_server_name. The
 connect_host option directs the TCP connection to loopback while retaining
 normal certificate hostname verification.
@@ -93,8 +97,10 @@ normal certificate hostname verification.
 Create one dedicated random capture token. Store the raw token in a protected
 credential file readable by the gateway process only. On POSIX systems, the
 file must be regular, must not be a symlink, and must not grant group or other
-access. The gateway reads the file with no-follow semantics for each request,
-so token rotation takes effect without a gateway restart.
+access. On Windows, a protected DACL is required, with owner/SYSTEM-only
+grants and no inherited or inheritable ACEs. The gateway opens the file
+without following reparse points and checks its security descriptor on each
+request, so token rotation takes effect without a gateway restart.
 
 Configure the target controller services to accept the SHA-256 digest of this
 token rather than storing the raw token in their bearer-token file. The current

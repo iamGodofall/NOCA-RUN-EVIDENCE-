@@ -6,12 +6,13 @@ equivalent to a live NOCA installation test.
 
 ## Latest engineering-branch validation
 
-Source and workflow commit `669d7e19f31f567aac2a0cb6a52c83a4c492bdd3`
-passed [GitHub Actions run 50786913551](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50786913551).
+Source and workflow commit `9762319515a123f97d824270328a878821417bbc`
+passed [GitHub Actions Quality run 50858170423](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50858170423)
+and [CodeQL run 50858170407](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50858170407).
 
-- Ubuntu Python 3.11, 3.12, 3.13, 3.14 and 3.15: 305 tests passed on each version.
-- Native Windows with Python 3.15: 302 tests passed, 3 platform-specific skips.
-- Native macOS with Python 3.15: 305 tests passed.
+- Ubuntu Python 3.11, 3.12, 3.13, 3.14 and 3.15: 305 tests passed, 3 skips on each version.
+- Native Windows with Python 3.15: 305 tests passed, 3 skips. Tests include protected-DACL handling for generated signing keys, gateway TLS keys and bearer files, and rejection of explicit Everyone grants.
+- Native macOS with Python 3.15: 305 tests passed, 3 skips.
 - Go 1.27.5: compiler, vet, unit tests, native builds and CLI checks passed on Linux, Windows and macOS.
 - The Go CLI accepted the Python-signed golden package and rejected an incorrect trusted-key fingerprint and a modified package on all three operating systems.
 - `govulncheck` 1.11.0 reported no reachable Go vulnerabilities.
@@ -20,10 +21,13 @@ passed [GitHub Actions run 50786913551](https://github.com/iamGodofall/NOCA-RUN-
 - Distribution: source archive and wheel built, Twine metadata validation passed, wheel installed in a clean environment, five standalone Go binaries cross-compiled, CycloneDX 1.6 SBOM generated and validated, and all eight SHA-256 manifest entries independently checked.
 
 The retained validation artifact is `noca-run-evidence-distribution-validation`,
-artifact ID `17431638736`, size 17,551,871 bytes, with GitHub artifact digest
-`sha256:e3715c64d99cc9c1a16e90085dbc710f7774d34b9bf4aef736c24efd2c9b8434`.
+artifact ID `17461708570`, size 17,560,610 bytes, with GitHub artifact digest
+`sha256:a3c53541c6001de9f5d73abbd53de2e633cae90d14501f293bde6eebddd1c5f6`.
 The downloaded ZIP digest was independently recalculated and matched GitHub.
-All eight entries in `SHA256SUMS` passed. The artifact expires on 2027-03-21.
+All eight entries in `SHA256SUMS` passed. The SBOM is CycloneDX 1.6 and
+identifies package version 0.6.0. The five binaries have Windows x64, Linux
+x64/ARM64 and macOS x64/ARM64 executable formats. The artifact expires on
+2027-03-21.
 
 The PR attestation job was skipped because the run was triggered by a pull
 request. Signed SLSA provenance and SBOM attestation are configured for
@@ -35,8 +39,9 @@ The independent Go verifier is built and tested with Go 1.27.5. Python 3.10
 is outside the supported range because upstream support has ended.
 
 This validates automated synthetic and mock-service coverage, native verifier
-execution and the built distributions. It does not complete live deployment
-gates. The branch is not certified for production use.
+execution, Windows private-file ACL enforcement and the built distributions.
+It does not complete live deployment gates. The branch is not certified for
+production use.
 
 The Python SBOM scope is the clean wheel runtime environment, not CI tooling or
 the Go verifier. The five standalone binaries are Windows x64, Linux x64,
@@ -81,8 +86,8 @@ exact tested commit.
 | Component | Automated validation | Live validation |
 |---|---|---|
 | Resource limits | 64 MiB standalone JSON/evidence input, 24 MiB source export aggregate, 25,000 source rows including the selected task/session row, 32 CLI event pages, 16 MiB per capture journal, 24 MiB combined journal bytes, 25,000 aggregate capture records, 32 collectors and 55,000 outer evidence events | Boundary and oversized fixtures in CI |
-| Key and output files | 64 KiB key-file cap, no-follow private-key reads where supported, owner-only POSIX permissions, protected Windows owner/SYSTEM DACLs, exclusive key creation and atomic owner-only evidence output | Windows native CI tests explicit Everyone grants for signing keys, listener TLS keys and bearer files. Production key custody still requires deployment review |
-| Python package | Full pytest suite on Python 3.11, 3.12, 3.13, 3.14 and 3.15 on Ubuntu, plus Python 3.15 full suite on native Windows and macOS runners | Clean wheel install. Windows ACL semantics are not asserted through POSIX mode bits. |
+| Key and output files | 64 KiB key-file cap, no-follow private-key reads where supported, owner-only POSIX permissions, protected Windows owner/SYSTEM DACLs, exclusive key creation and atomic owner-only evidence output | Windows native CI validates TOKEN_OWNER ownership, protected DACLs, no inherited/inheritable ACEs, owner-rights/SYSTEM-only grants and rejection of explicit Everyone grants. Production key custody still requires deployment review |
+| Python package | Full pytest suite on Python 3.11, 3.12, 3.13, 3.14 and 3.15 on Ubuntu, plus Python 3.15 full suite on native Windows and macOS runners | Clean wheel install. Windows ACL behavior is checked using native Windows security APIs, not POSIX mode-bit assumptions. |
 | Evidence package v0.1 | Python creation and verification, malformed input and tamper tests | Independent machine rehearsal still required |
 | Go verifier | Go 1.27.5 compiler, go vet, tests and native CLI smoke test on Linux, Windows and macOS. Cross-platform release binaries are also built for Windows x64, Linux x64/ARM64 and macOS x64/ARM64. | Native ARM64 execution and deployment-specific compatibility rehearsal still required |
 | Distribution | Source distribution, wheel, Twine metadata check, clean wheel installation, CycloneDX 1.6 SBOM for the installed Python distribution and SHA-256 checksums covering all release files | Main-branch and version-tag pushes generate GitHub Sigstore-backed SLSA provenance and SBOM attestations. This draft PR has not yet produced signed attestations. |
