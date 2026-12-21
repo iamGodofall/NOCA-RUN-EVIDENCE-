@@ -32,7 +32,7 @@ The Go canonicalizer implements the project's current Python JSON profile: sorte
 
 ## Cross-language validation
 
-`cmd/noca-evidence-verify/testdata/python-signed-float-package.json` is a golden package created and signed by the Python implementation. Its matching public key is checked into the same test directory; no private key is included. The fixture covers Unicode, a large integer, nested structures, negative zero, fixed/scientific notation boundaries, and representative binary64 values.
+`cmd/noca-evidence-verify/testdata/python-signed-float-package.json` is a golden package generated and signed in Python using the documented v0.1 rules. Its matching public key is checked into the same test directory; no private key is included. The fixture covers Unicode, a large integer, nested structures, negative zero, fixed/scientific notation boundaries, and representative binary64 values.
 
 Development-time differential testing also generated a Python-signed package containing 5,000 random finite binary64 values. The Go verifier successfully validated the complete chain and Ed25519 signature for that package. The 5,000-value stress fixture was not added to the repository; the compact golden fixture is the reproducible checked-in test.
 
