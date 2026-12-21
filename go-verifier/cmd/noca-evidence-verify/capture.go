@@ -109,12 +109,12 @@ func validateHostCaptureEvent(event map[string]any) error {
 		}
 	}
 	switch outcome {
-	case "response_received":
+	case "response_received", "response_incomplete":
 		if status < 100 || status > 599 || event["http_status"] == nil {
-			return fmt.Errorf("response_received requires a valid HTTP status")
+			return fmt.Errorf("%s requires a valid HTTP status", outcome)
 		}
 		if event["response_sha256"] == nil {
-			return fmt.Errorf("response_received requires a response digest")
+			return fmt.Errorf("%s requires a response digest", outcome)
 		}
 	case "transport_error":
 		if event["http_status"] != nil {
