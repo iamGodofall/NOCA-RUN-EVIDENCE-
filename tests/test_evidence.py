@@ -221,15 +221,13 @@ def test_verifier_rejects_excessively_nested_event_without_crashing(keys, events
     assert any("invalid event" in error for error in result["errors"])
 
 
-@pytest.mark.parametrize("package", [
-    {1: "non-string key"},
-    {"manifest": {1: "non-string key"}},
-])
-def test_verifier_rejects_non_string_object_keys_without_crashing(keys, package):
-    _, public = keys
+def test_verifier_rejects_non_string_top_level_key_without_crashing(keys, events):
+    private, public = keys
+    package = create_evidence(events, "test-run", private)
+    package[1] = "unexpected"
     result = verify_evidence(package, public)
     assert result["valid"] is False
-    assert any("keys must be strings" in error for error in result["errors"])
+    assert any("top-level object keys must be strings" in error for error in result["errors"])
 
 
 def test_verifier_rejects_non_string_manifest_key_without_crashing(keys, events):
