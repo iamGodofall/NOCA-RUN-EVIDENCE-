@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4
+
+- Harden the verifier against non-string keys in top-level packages, manifests, and event records; malformed in-memory structures now return validation errors rather than escaping through key sorting or shape checks.
+- Add regression tests for malformed object-key types.
+
+
 ## 0.2.3
 
 - Convert excessive JSON nesting during canonicalisation into a structured validation error instead of an unhandled recursion exception.
