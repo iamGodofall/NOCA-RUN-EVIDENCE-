@@ -269,12 +269,8 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 			}
 			previousHash = sha([]byte(hostCaptureGenesisDomain + collectorID))
 		case "host_capture_observation":
-			if header == nil || headerPayload == nil && payload == nil {
-				// The second clause catches malformed observation payloads while
-				// keeping a missing header explicit.
-				if header == nil {
-					errorsOut = append(errorsOut, "host capture observation appears without a header")
-				}
+			if header == nil {
+				errorsOut = append(errorsOut, "host capture observation appears without a header")
 			}
 			if payload == nil || !exactKeys(payload, "collector_record") {
 				errorsOut = append(errorsOut, fmt.Sprintf("host capture observation %d has an invalid payload", index))
