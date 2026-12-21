@@ -3,6 +3,7 @@
 ## 0.3.0
 
 - Add signed artifact byte-digest observations and handoff rechecks, reporting unchanged, changed, missing, or unknown.
+- Allow artifact observations to be appended to an already verified NOCA evidence package, preserving the original run ID and requiring the original signing key.
 - Require the handoff signing key to match the verified package key; refuse to extend invalid evidence.
 - Stream file hashing in bounded chunks and detect common file mutation/replacement races using file identity, size, and modification-time checks.
 - Add API and CLI regression tests for artifact capture, drift detection, missing files, ambiguous observations, and wrong signing keys.
