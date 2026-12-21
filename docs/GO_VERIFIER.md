@@ -55,3 +55,44 @@ Python and Go also count every embedded journal header toward the same 32-group 
 A successful result proves that the package is internally consistent and that its manifest signature verifies under the supplied public key. It does not prove that the key belongs to a named person or organisation, that the source agent told the truth, that collection was complete, that a source database was authentic before capture, or that a timestamp is trusted.
 
 The verifier currently supports only `noca-evidence/0.1`. A future evidence-format version must be implemented and tested explicitly; do not silently reinterpret v0.1 bytes under new canonicalisation rules.
+
+## Packaged cross-platform binaries
+
+The distribution validation artifact includes statically linked Go verifier builds
+with CGO disabled:
+
+| Platform | Artifact filename |
+|---|---|
+| Windows x64 | `noca-evidence-verify-windows-amd64.exe` |
+| Linux x64 | `noca-evidence-verify-linux-amd64` |
+| Linux ARM64 | `noca-evidence-verify-linux-arm64` |
+| macOS Intel | `noca-evidence-verify-darwin-amd64` |
+| macOS Apple Silicon | `noca-evidence-verify-darwin-arm64` |
+
+Each binary is cross-compiled in CI and checked for embedded Go build metadata.
+The build matrix is not a substitute for running the executable on each target
+operating system. Native execution, packaging and OS-specific filesystem
+behavior still require platform rehearsal.
+
+On Windows PowerShell:
+
+```powershell
+.\noca-evidence-verify-windows-amd64.exe `
+  --input .\task-evidence.json `
+  --public-key .\verify-key.pem `
+  --expected-fingerprint YOUR_64_CHARACTER_LOWERCASE_SHA256_FINGERPRINT
+```
+
+On Linux x64:
+
+```bash
+chmod +x ./noca-evidence-verify-linux-amd64
+./noca-evidence-verify-linux-amd64 \
+  --input ./task-evidence.json \
+  --public-key ./verify-key.pem \
+  --expected-fingerprint YOUR_64_CHARACTER_LOWERCASE_SHA256_FINGERPRINT
+```
+
+Use the matching binary for the target architecture. Verify the downloaded
+artifact against its SHA-256 manifest before execution. Obtain the expected
+public-key fingerprint through an independent authenticated channel.
