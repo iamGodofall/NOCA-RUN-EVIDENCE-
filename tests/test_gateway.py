@@ -1558,7 +1558,9 @@ def test_short_upstream_body_with_content_length_is_incomplete_and_never_deliver
         with pytest.raises(HTTPError) as error:
             urlopen(base + "/v1/truncated", timeout=3)
         assert error.value.code == 502
-        payload = json.loads(error.value.read())
+        error_body = error.value.read()
+        assert b"part" not in error_body
+        payload = json.loads(error_body)
         assert payload["error"] == "upstream_response_incomplete"
         assert payload["outcome"] == "response_incomplete"
         record = json.loads(journal_path.read_text(encoding="utf-8").splitlines()[0])
