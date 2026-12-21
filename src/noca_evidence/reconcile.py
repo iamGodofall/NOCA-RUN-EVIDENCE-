@@ -248,9 +248,8 @@ def reconcile_evidence(
             if isinstance(value, str) and value and len(value) <= 256:
                 noca_correlation_ids.add(value)
 
-    noca_correlation_ids.update(request_by_id)
-    noca_correlation_ids.update(event_request_ids)
-
+    # Do not conflate NOCA request IDs with caller-supplied host correlation IDs.
+    # Only an explicitly named correlation_id or request_id_ref is a link hint.
     for request_id, record in request_by_id.items():
         if queued_ids[request_id] == 0:
             finding(
@@ -269,6 +268,16 @@ def reconcile_evidence(
         response = record.get("response")
         status = record.get("status")
         record_kind = record.get("kind")
+        approval_payload = record.get("payload")
+        expected_approval = (
+            isinstance(approval_payload, dict) and bool(approval_payload.get("approvals"))
+        )
+        if record.get("is_approval") is not expected_approval:
+            finding(
+                "APPROVAL_CLASSIFICATION_MISMATCH", "error",
+                "The exported approval flag disagrees with the request payload.",
+                request_id_hash=_opaque_id(request_id),
+            )
         if queued_kinds.get(request_id) and queued_kinds[request_id] != record_kind:
             finding(
                 "REQUEST_KIND_MISMATCH", "error",
