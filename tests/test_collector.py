@@ -133,6 +133,27 @@ def test_duplicate_json_keys_are_rejected(tmp_path):
     assert any("duplicate object key" in error for error in result["errors"])
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"\n",
+        b"{}\n\n",
+        b"{\xff}\n",
+        b"{}\r\n",
+        b"{}",
+        b"{not-json}\n",
+    ],
+)
+def test_capture_journal_rejects_malformed_framing_and_encoding(tmp_path, raw):
+    path = tmp_path / "malformed.jsonl"
+    path.write_bytes(raw)
+
+    result = verify_capture_journal(path)
+
+    assert result["valid"] is False
+    assert result["errors"]
+
+
 def test_journal_refuses_existing_file_to_avoid_unverified_append(tmp_path):
     path = tmp_path / "capture.jsonl"
     path.write_text("untrusted prior content\n")
@@ -871,6 +892,8 @@ def test_capture_event_accepts_rfc3339_timestamps(tmp_path, timestamp):
         "2026-12-21T12:34:56+0000",
         "2026-12-21T12:34:56+24:00",
         "2026-12-21T12:34:56+23:60",
+        "2026-02-30T12:34:56Z",
+        "0000-02-30T12:34:56Z",
     ],
 )
 def test_capture_event_rejects_non_rfc3339_timestamp_forms(tmp_path, timestamp):
