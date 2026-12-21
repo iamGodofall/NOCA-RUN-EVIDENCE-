@@ -287,3 +287,33 @@ def test_load_json_rejects_excessively_nested_json(tmp_path):
     path.write_text("[" * 3000 + "0" + "]" * 3000, encoding="utf-8")
     with pytest.raises(ValueError, match="excessively nested JSON"):
         load_json(str(path))
+
+
+def test_verification_reports_signed_source_metadata_without_claiming_authenticity(keys):
+    private, public = keys
+    header = {"event_type": "noca_export_header", "payload": {
+        "source": "https://github.com/NVIDIA/NOCA",
+        "task_id": "task-provenance",
+        "capture_method": "sqlite-read-only-transaction",
+        "completeness_claimed": True,
+        "completeness_scope": "rows visible in one snapshot"}}
+    package = create_evidence([header], "task-provenance", private)
+    result = verify_evidence(package, public)
+    assert result["valid"] is True
+    assert result["source_metadata_status"] == "signed_and_chain_verified"
+    assert result["source_metadata"]["task_id"] == "task-provenance"
+    assert result["source_metadata"]["completeness_claimed"] is True
+    assert result["source_authenticity"] == "not_established"
+
+
+def test_invalid_package_does_not_report_source_metadata_as_verified(keys):
+    private, public = keys
+    header = {"event_type": "noca_export_header", "payload": {
+        "task_id": "task-provenance", "completeness_claimed": False}}
+    package = create_evidence([header], "task-provenance", private)
+    package["events"][0]["event"]["payload"]["task_id"] = "forged"
+    result = verify_evidence(package, public)
+    assert result["valid"] is False
+    assert result["source_metadata"] is None
+    assert result["source_metadata_status"] == "not_verified"
+    assert result["source_authenticity"] == "not_established"
