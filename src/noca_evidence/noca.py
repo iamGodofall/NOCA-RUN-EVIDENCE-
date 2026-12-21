@@ -54,7 +54,7 @@ def normalize_noca_pages(raw: Any) -> tuple[str, list[dict[str, Any]], dict[str,
     first_seq = source_events[0]["payload"]["noca_seq"] if source_events else None
     last_source_seq = source_events[-1]["payload"]["noca_seq"] if source_events else None
     header = {"event_type": "noca_export_header", "payload": {
-        "source": SOURCE, "adapter": "noca-run-evidence", "adapter_format": "0.2.8",
+        "source": SOURCE, "adapter": "noca-run-evidence", "adapter_format": "0.2.9",
         "task_id": task_id, "page_count": len(pages), "source_event_count": len(source_events),
         "first_source_seq": first_seq, "last_source_seq": last_source_seq,
         "scope": "only-the-events-present-in-the-supplied-pages", "completeness_claimed": False}}
