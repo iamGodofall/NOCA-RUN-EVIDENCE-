@@ -118,6 +118,8 @@ class CaptureJournal:
                 raise ValueError("response_received requires response_body bytes; use b'' for an empty body")
         elif status_code is not None:
             raise ValueError("status_code must be null unless a response was received")
+        if outcome == "not_attempted" and response_body is not None:
+            raise ValueError("not_attempted cannot include response_body")
         for name, value in (("request_body", request_body), ("response_body", response_body)):
             if value is not None and not isinstance(value, bytes):
                 raise TypeError(f"{name} must be bytes or None")
@@ -161,7 +163,7 @@ class CaptureJournal:
             encoded = canonical_json(record) + b"\n"
             if len(encoded) > MAX_LINE_BYTES:
                 raise ValueError("capture record exceeds the one-megabyte journal line limit")
-            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0))
+            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0))
             try:
                 with os.fdopen(fd, "ab", closefd=True) as stream:
                     written = stream.write(encoded)
