@@ -90,6 +90,36 @@ noca-evidence verify --input handoff-evidence.json --public-key verify-key.pem
 
 The capture command verifies the existing package and requires the same signing key before extending its chain. The handoff event reports `unchanged`, `changed`, `missing`, or `unknown`. It compares file bytes, not parsed document meaning. The path is not embedded; only the basename, caller-supplied artifact ID, digest, size, and read-consistency indicator are recorded. The local file read checks file identity, size, and modification time before and after hashing, but cannot provide an atomic filesystem snapshot or prove that the bytes were the ones an agent actually observed. The signing key must be protected and controlled separately from the agent.
 
+## Host-side digest capture
+
+Version 0.6.0 adds a digest-only host capture journal. It records request and
+response byte lengths and SHA-256 digests at a boundary controlled by the
+collector, without retaining the raw payloads. The journal has its own
+sequence and hash chain; it can then be packaged into the existing signed
+evidence format:
+
+```bash
+noca-evidence create-capture \
+  --input capture.jsonl \
+  --output host-capture-evidence.json \
+  --private-key signing-key.pem
+
+noca-evidence verify \
+  --input host-capture-evidence.json \
+  --public-key verify-key.pem \
+  --expected-fingerprint YOUR_TRUSTED_FINGERPRINT
+```
+
+This is a capture primitive, not yet a running reverse proxy. It does not
+force controller/model traffic through the collector, capture human approval
+decisions, or reconcile host observations with NOCA's task history. The
+journal chain detects accidental or partial modification, but a person who
+can rewrite the entire journal can recompute it. The signed package protects
+the exported record after signing; neither mechanism establishes collector
+identity or proves the truth of an observation. See
+[HOST_CAPTURE_JOURNAL.md](docs/HOST_CAPTURE_JOURNAL.md) for the API and
+assurance boundaries.
+
 ## NOCA adapters
 
 ### Import a task-event snapshot
