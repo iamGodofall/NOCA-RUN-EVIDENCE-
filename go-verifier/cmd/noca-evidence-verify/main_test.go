@@ -375,7 +375,7 @@ func TestEmbeddedVerifierRejectsMoreThanMaximumCollectorGroups(t *testing.T) {
 	first := loadHostCaptureFixture(t)
 	events := []any{}
 	events = append(events, makeHostCapturePackageEvents(first)...)
-	for index := 1; index < maxHostCaptureJournals+1; index++ {
+	for index := int64(1); index < maxHostCaptureJournals+1; index++ {
 		collectorID := fmt.Sprintf("collector-group-limit-%d", index)
 		record := makeSecondHostCaptureFixture(t, first, collectorID)
 		events = append(events, makeHostCapturePackageEvents(record)...)
