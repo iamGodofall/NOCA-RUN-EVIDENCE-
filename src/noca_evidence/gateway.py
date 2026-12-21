@@ -617,6 +617,7 @@ def create_capture_proxy_server(
             response_payload: bytes | None = None
             response_too_large = False
             response_incomplete = False
+            expected_response_bytes: int | None = None
             upstream_error = False
             connection: http.client.HTTPConnection | None = None
             try:
@@ -689,9 +690,24 @@ def create_capture_proxy_server(
                 )
                 upstream = connection.getresponse()
                 status_code = upstream.status
+                upstream_headers = upstream.getheaders()
+                content_lengths = [
+                    value.strip()
+                    for key, value in upstream_headers
+                    if key.lower() == "content-length"
+                ]
+                if len(content_lengths) > 1:
+                    raise http.client.HTTPException("ambiguous upstream Content-Length")
+                if content_lengths:
+                    try:
+                        expected_response_bytes = int(content_lengths[0], 10)
+                    except ValueError:
+                        raise http.client.HTTPException("invalid upstream Content-Length") from None
+                    if expected_response_bytes < 0:
+                        raise http.client.HTTPException("negative upstream Content-Length")
                 response_headers = [
                     (key, value)
-                    for key, value in upstream.getheaders()
+                    for key, value in upstream_headers
                     if key.lower() not in _HOP_BY_HOP
                     and key.lower() not in {
                         token.strip().lower()
@@ -719,6 +735,12 @@ def create_capture_proxy_server(
                         break
                     response_accumulator.update(chunk)
                     response_buffer.extend(chunk)
+                if (
+                    response_has_body
+                    and expected_response_bytes is not None
+                    and response_accumulator.finish().byte_count != expected_response_bytes
+                ):
+                    response_incomplete = True
                 response_digest = response_accumulator.finish()
                 response_payload = bytes(response_buffer) if not response_incomplete else None
             except (OSError, http.client.HTTPException, ssl.SSLError, socket.timeout, TimeoutError, ConnectionError) as exc:
