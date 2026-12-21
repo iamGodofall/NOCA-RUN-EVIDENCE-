@@ -98,10 +98,12 @@ It is never silently promoted to a successful response.
 ## Artifact provenance checks
 
 When present, artifact_observed and artifact_handoff_check events are
-compared by artifact ID. The report checks observation-before-handoff order,
-baseline digest agreement, unchanged digest and byte-count equality, changed
+compared by artifact ID. The report checks bounded ASCII artifact
+identifiers, observation-before-handoff order, baseline digest agreement,
+non-negative byte counts, unchanged digest and byte-count equality, changed
 digest inequality, missing-file claims, duplicate observations and duplicate
-handoff checks.
+handoff checks. Missing or unknown results are rejected if they claim observed
+bytes.
 
 A changed artifact is a drift result, not automatically a malformed evidence
 package. A false unchanged claim is a contradiction. The file digest does not
