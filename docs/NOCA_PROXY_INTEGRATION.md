@@ -78,6 +78,10 @@ The example gateway listens on port 8443 and routes:
 
 Copy examples/capture-proxy-controllers.json to the target VM and replace
 the example hostname, certificate paths and CA paths with the deployed values.
+The listener private key must be a regular non-symlink file and, on POSIX,
+must not grant group or other access. The gateway checks these conditions and
+loads the certificate/key pair during config validation. Keep the parent
+directory protected against untrusted writers as well.
 The upstream certificate must contain the configured tls_server_name. The
 connect_host option directs the TCP connection to loopback while retaining
 normal certificate hostname verification.
