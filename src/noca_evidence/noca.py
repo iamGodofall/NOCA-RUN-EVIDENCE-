@@ -203,7 +203,7 @@ def normalize_noca_sqlite(state_dir: str, task_id: str):
             source_bytes = step_bytes + request_bytes + event_bytes
             if source_row_count > MAX_SOURCE_EXPORT_ROWS:
                 raise ValueError(
-                    f"NOCA task export exceeds the {MAX_SOURCE_EXPORT_ROWS}-record source limit"
+                    f"NOCA task export exceeds the source record limit of {MAX_SOURCE_EXPORT_ROWS}"
                 )
             if source_bytes > MAX_SOURCE_EXPORT_BYTES:
                 raise ValueError(
