@@ -498,6 +498,11 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
             continue
         event = record.get("event")
         if not isinstance(event, dict):
+            # Package builders call this verifier before the outer event
+            # chain exists. Accept the raw event shape there, and the linked
+            # wrapper shape when validating a completed package.
+            event = record if isinstance(record.get("event_type"), str) else None
+        if not isinstance(event, dict):
             finish_group()
             continue
         event_type = event.get("event_type")
