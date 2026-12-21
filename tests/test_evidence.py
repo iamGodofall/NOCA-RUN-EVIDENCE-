@@ -289,6 +289,38 @@ def test_load_json_rejects_excessively_nested_json(tmp_path):
         load_json(str(path))
 
 
+def test_load_json_rejects_non_finite_float(tmp_path):
+    from noca_evidence.core import load_json
+    path = tmp_path / "non-finite.json"
+    path.write_text('{"value":1e999}', encoding="utf-8")
+    with pytest.raises(ValueError, match="outside the finite range"):
+        load_json(str(path))
+
+
+def test_load_json_rejects_unpaired_unicode_surrogate(tmp_path):
+    from noca_evidence.core import load_json
+    path = tmp_path / "surrogate.json"
+    path.write_text(r'{"value":"\ud800"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid Unicode surrogate"):
+        load_json(str(path))
+
+
+def test_load_json_preserves_escaped_literal_surrogate_text(tmp_path):
+    from noca_evidence.core import load_json
+    path = tmp_path / "literal-surrogate-text.json"
+    path.write_text(r'{"value":"\\ud800"}', encoding="utf-8")
+    assert load_json(str(path))["value"] == r"\ud800"
+
+
+def test_load_json_accepts_exactly_one_thousand_nested_containers(tmp_path):
+    from noca_evidence.core import load_json
+    path = tmp_path / "boundary.json"
+    path.write_text("[" * 1000 + "0" + "]" * 1000, encoding="utf-8")
+    value = load_json(str(path))
+    for _ in range(1000):
+        value = value[0]
+    assert value == 0
+
 def test_verification_reports_signed_source_metadata_without_claiming_authenticity(keys):
     private, public = keys
     header = {"event_type": "noca_export_header", "payload": {
