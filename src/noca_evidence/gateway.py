@@ -180,7 +180,11 @@ def _secret_file(value: Any, field: str) -> Path | None:
 def _read_secret_file(path: Path) -> str:
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        descriptor = os.open(path, flags)
+        if os.name == "nt":
+            from .windows_acl import open_private_file_fd
+            descriptor = open_private_file_fd(path)
+        else:
+            descriptor = os.open(path, flags)
     except OSError:
         return ""
     try:
@@ -189,12 +193,6 @@ def _read_secret_file(path: Path) -> str:
             return ""
         if os.name != "nt" and metadata.st_mode & 0o077:
             return ""
-        if os.name == "nt":
-            from .windows_acl import validate_private_file_fd
-            try:
-                validate_private_file_fd(descriptor)
-            except ValueError:
-                return ""
         with os.fdopen(descriptor, "rb", closefd=True) as stream:
             descriptor = -1
             raw = stream.read(4097)
