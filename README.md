@@ -4,7 +4,7 @@
 
 NOCA Run Evidence packages exported agent events into a tamper-evident record using a SHA-256 hash chain and an Ed25519 signature. It includes adapters for NOCA's documented event CLI output and SQLite task store.
 
-> **Project status:** experimental companion tooling, version 0.2.6. This is an independent community project—not an official NVIDIA product, integration, or endorsement. The adapters have been tested against synthetic fixtures matching the documented interfaces; live-installation compatibility has not yet been verified.
+> **Project status:** experimental companion tooling, version 0.2.7. This is an independent community project—not an official NVIDIA product, integration, or endorsement. The adapters have been tested against synthetic fixtures matching the documented interfaces; live-installation compatibility has not yet been verified.
 
 ## Why this exists
 
@@ -26,6 +26,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Preservation of NOCA's original event sequence numbers, kinds, and payloads.
 - Explicitly scoped completeness claims for SQLite snapshots; CLI page imports do not claim completeness.
 - Strict JSON validation, a 64 MiB input-file cap, and safer private-key file creation.
+- Source-scope inspection that clearly distinguishes metadata display from cryptographic verification.
 - JSON Schema and documented threat model.
 
 ## Installation
@@ -58,7 +59,7 @@ noca-evidence verify \
   --input run-evidence.json \
   --public-key verify-key.pem
 
-noca-evidence inspect --input run-evidence.json
+noca-evidence inspect --input run-evidence.json  # summary only; does not verify integrity
 ```
 
 **Protect the private key.** Keep it outside the agent runtime and out of exported evidence. The tool creates a local key file; it is not an HSM, KMS, or production key-management system.
