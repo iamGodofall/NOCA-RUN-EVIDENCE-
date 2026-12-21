@@ -5,7 +5,7 @@ import sys
 from .core import create_evidence, verify_evidence, load_json, write_json
 from .signing import generate_keypair, load_public, fingerprint
 from .noca import normalize_noca_pages, normalize_noca_sqlite
-from .artifacts import make_artifact_observation, append_artifact_handoff_check
+from .artifacts import make_artifact_observation, append_artifact_observation, append_artifact_handoff_check
 
 
 def main() -> None:
@@ -38,7 +38,10 @@ def main() -> None:
     artifact_capture = sub.add_parser("artifact-capture", help="Create signed evidence for an artifact byte digest")
     artifact_capture.add_argument("--path", required=True)
     artifact_capture.add_argument("--artifact-id", required=True)
-    artifact_capture.add_argument("--run-id", required=True)
+    artifact_capture.add_argument("--run-id", default=None)
+    artifact_capture.add_argument("--input", default=None, help="Existing signed run evidence to extend")
+    artifact_capture.add_argument("--public-key", default=None, help="Required with --input to verify the existing package")
+    artifact_capture.add_argument("--expected-fingerprint", default=None)
     artifact_capture.add_argument("--output", required=True)
     artifact_capture.add_argument("--private-key", required=True)
     artifact_handoff = sub.add_parser("artifact-handoff-check", help="Rehash an artifact and append a signed handoff result")
@@ -85,11 +88,24 @@ def main() -> None:
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
         elif args.command == "artifact-capture":
-            event = make_artifact_observation(args.path, args.artifact_id)
-            package = create_evidence([event], args.run_id, args.private_key)
+            if args.input:
+                if not args.public_key:
+                    raise ValueError("--public-key is required when --input is supplied")
+                if args.run_id:
+                    raise ValueError("--run-id cannot be combined with --input")
+                package, artifact_info = append_artifact_observation(
+                    load_json(args.input), args.path, args.artifact_id,
+                    args.public_key, args.private_key,
+                    expected_fingerprint=args.expected_fingerprint)
+            else:
+                if not args.run_id:
+                    raise ValueError("--run-id is required when --input is not supplied")
+                event = make_artifact_observation(args.path, args.artifact_id)
+                artifact_info = event["payload"]
+                package = create_evidence([event], args.run_id, args.private_key)
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, "artifact_id": args.artifact_id,
-                              "sha256": event["payload"]["digest"], "size_bytes": event["payload"]["size_bytes"]}))
+                              "sha256": artifact_info["digest"], "size_bytes": artifact_info["size_bytes"]}))
         elif args.command == "artifact-handoff-check":
             package = load_json(args.input)
             updated, result = append_artifact_handoff_check(
