@@ -140,6 +140,7 @@ def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
                 "artifact_reference": artifact,
                 "body_semantics": "upstream-redacted-and-truncated-request-body",
                 "response_body_available": False,
+                "response_bodies_in_source_store": False,
             },
         })
         previous_seq = seq
