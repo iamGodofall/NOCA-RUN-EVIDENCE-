@@ -12,6 +12,7 @@
 - Keep per-request Lite records explicit about the absence of response bodies in the upstream store.
 - Add independent Go validation of embedded host-capture chains, record ordering, digest/size pairs, timestamps and outcome semantics, with a Python-generated cross-language fixture.
 - Revalidate embedded host-capture chains during Python and Go verification of signed evidence packages, rejecting nested tampering and rehashed semantic contradictions.
+- Combine up to 32 independent host capture journals in one evidence package, preserving each collector identity and local chain. Multi-journal packages require an explicit task/run ID and distinct collector IDs.
 - Add a streaming body-digest accumulator so host integrations can hash request/response chunks as they pass through without buffering or retaining complete payloads.
 - Allow capture-journal exchanges to accept finished digest-and-length values while preserving strict schema validation.
 - Add regression coverage for chunked digest equivalence, post-finalization update rejection, and digest-only journal export.
