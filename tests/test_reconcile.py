@@ -331,6 +331,7 @@ def test_opaque_identifier_hashing_handles_lone_surrogates():
     assert digest == _opaque_id(malformed)
     assert all(character in "0123456789abcdef" for character in digest)
 
+
 def test_reconcile_rejects_malformed_event_envelopes(tmp_path):
     package, _, _ = build_package(tmp_path)
     events = [record["event"] for record in package["events"]]
