@@ -1,0 +1,26 @@
+{
+  "listen_host": "127.0.0.1",
+  "listen_port": 8091,
+  "max_request_bytes": 33554432,
+  "max_response_bytes": 67108864,
+  "timeout_seconds": 900,
+  "max_concurrent_requests": 2,
+  "routes": [
+    {
+      "name": "openai-model-provider",
+      "prefix": "/v1",
+      "upstream_url": "https://api.openai.com",
+      "capture_type": "model_exchange",
+      "strip_prefix": false,
+      "allowed_methods": [
+        "POST"
+      ],
+      "require_bearer_env": "NOCA_EVIDENCE_PROXY_TOKEN",
+      "upstream_bearer_env": "OPENAI_API_KEY",
+      "forward_authorization": false,
+      "target_label": "openai-provider"
+    }
+  ],
+  "max_active_connections": 8,
+  "max_total_buffer_bytes": 1073741824
+}
