@@ -1,0 +1,17 @@
+# Merge these entries into the existing NOCA Model Router configuration.
+# Do not replace unrelated providers, routes, guardrails or listener settings.
+#
+# The OpenAI translator appends the incoming /v1/... request path to base_url.
+# Keep /v1 out of base_url or the resulting provider URL will contain /v1/v1.
+
+providers:
+  evidence-openai:
+    type: openai
+    base_url: http://127.0.0.1:8091
+    api_key_env: NOCA_EVIDENCE_PROXY_TOKEN
+
+routes:
+  evidence-model:
+    provider: evidence-openai
+    model: YOUR_PROVIDER_MODEL_ID
+    timeout: 900
