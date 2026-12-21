@@ -38,9 +38,11 @@ The journal records SHA-256 and byte length, never the request or response
 payload. StreamingBodyDigest hashes chunks as they pass through a stream
 without buffering or retaining the complete body. Attach only a finished
 digest, and call finish() only after EOF; a partial stream must not be
-represented as a complete body. It strips query strings and fragments from paths; callers should still
-use route templates and must not place secrets in path segments, labels, or
-correlation IDs.
+represented as a complete body. The digest is still a collector-supplied
+claim about the bytes the caller passed to update(); it is not an attestation
+that a network request actually traversed this code. The journal strips query
+strings and fragments from paths; callers should still use route templates
+and must not place secrets in path segments, labels, or correlation IDs.
 
 Each record has a collector-local sequence and a domain-separated SHA-256
 chain. The journal uses strict LF-only JSONL framing; CR and CRLF separators
