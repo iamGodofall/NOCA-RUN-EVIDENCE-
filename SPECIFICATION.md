@@ -1,0 +1,51 @@
+# Evidence Format Specification v0.1
+
+## Scope
+
+This format binds an ordered list of JSON event objects to a run identifier, constructs a SHA-256 hash chain, and signs a manifest with Ed25519.
+
+## Canonical JSON
+
+Canonical bytes are UTF-8 JSON encoded with lexicographically sorted object keys, no insignificant whitespace, unescaped Unicode, and non-finite numeric values forbidden. Producers must reject values that are not valid JSON.
+
+This is a deliberately narrow project-specific canonicalisation profile, not a claim of full RFC 8785/JCS compatibility. Cross-language implementations must reproduce this profile exactly or adopt a formally specified JCS profile in a future version.
+
+The encoder accepts only JSON-native values: null, booleans, integers, finite floats, strings, arrays, and objects with string keys. It rejects tuples, custom Python objects, non-string object keys, circular containers, lone Unicode surrogates, NaN, and infinities rather than allowing implicit coercion. Object keys are sorted by Python string ordering.
+
+## Hash construction
+
+Let G be UTF-8 run_id and:
+
+`H[-1] = SHA256("NOCA-EVIDENCE-GENESIS\\0v0.1\\0" || G)`
+
+For event i, construct canonical JSON of `{format, run_id, sequence, previous_hash, event}`, where previous_hash = H[i-1], then:
+
+`H[i] = SHA256("NOCA-EVIDENCE-EVENT\\0v0.1\\0" || canonical_json(record))`
+
+Hex digests are lowercase.
+
+## Manifest
+
+The manifest contains exactly: format, run_id, hash_algorithm, signature_algorithm, event_count, genesis_hash, final_hash.
+
+The Ed25519 signature is over the canonical JSON bytes of this manifest. The package duplicates these fields at top level for convenience; verifiers require exact equality between duplicated and signed values. For an empty run, final_hash equals genesis_hash.
+
+## Trust model
+
+The verifier must receive a trusted public key independently of the evidence package. A public key included in a package does not establish trust by itself. The fingerprint is SHA-256 over the raw 32-byte Ed25519 public key.
+
+## Limitations
+
+A valid package does not prove event truth, completeness, provenance, timing, or real-world occurrence. It does not prevent a compromised producer from signing fabricated events. It does not provide trusted timestamps, confidentiality, or anti-rollback storage.
+
+## NOCA adapter mapping
+
+The adapter maps each source event to one signed event, preserving the source repository identifier, task ID, original SQLite-global seq, kind, and data.
+
+- CLI-page import accepts one or more `noca-agent events` JSON envelopes and sets `completeness_claimed=false`; omitted pages cannot be detected from the envelopes alone.
+- SQLite import reads schema version 1 in a read-only transaction and claims completeness only for matching task rows visible in that snapshot. It also binds stored task status and revision. These values do not prove task success or database authenticity.
+- Gaps in source seq values are allowed because NOCA uses a database-global autoincrement sequence filtered by task ID.
+
+## Canonicalisation interoperability note
+
+Version 0.1 uses Python's deterministic JSON encoder profile. It is not RFC 8785/JCS. Other-language producers must not assume byte-for-byte compatibility for every floating-point edge case. A future revision should normatively adopt a cross-language canonical JSON standard and publish test vectors before interoperability is claimed.
