@@ -58,9 +58,11 @@ func readBoundedFile(path string, maximum int64) ([]byte, error) {
 func decodeValue(d *json.Decoder) (any, error) { return decodeValueDepth(d, 0) }
 
 func decodeValueDepth(d *json.Decoder, depth int) (any, error) {
-	if depth > 1000 { return nil, errors.New("JSON nesting exceeds 1000 levels") }
 	t, err := d.Token()
 	if err != nil { return nil, err }
+	if delimiter, ok := t.(json.Delim); ok && (delimiter == '{' || delimiter == '[') && depth >= 1000 {
+		return nil, errors.New("JSON nesting exceeds 1000 levels")
+	}
 	switch v := t.(type) {
 	case json.Delim:
 		switch v {
