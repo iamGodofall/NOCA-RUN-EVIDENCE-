@@ -328,7 +328,7 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def normalize_capture_journal(path: str | os.PathLike[str]) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+def normalize_capture_journal(path: str | os.PathLike[str], run_id: str | None = None) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
     """Convert a verified host journal into ordinary signed-package events."""
     raw = _read_capture_bytes(path)
     result = _verify_capture_bytes(raw)
@@ -338,7 +338,10 @@ def normalize_capture_journal(path: str | os.PathLike[str]) -> tuple[str, list[d
     for line in raw.splitlines():
         records.append(json.loads(line.decode("utf-8", errors="strict"), object_pairs_hook=_unique_object))
     collector_id = result["collector_id"]
-    run_id = "host-capture-" + collector_id
+    if run_id is None:
+        run_id = "host-capture-" + collector_id
+    else:
+        run_id = _safe_text(run_id, "run_id", 1024)
     events: list[dict[str, Any]] = [{
         "event_type": "host_capture_journal_header",
         "payload": {
