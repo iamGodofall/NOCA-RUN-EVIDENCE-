@@ -135,6 +135,18 @@ python -m compileall -q src tests
 
 The test suite covers cryptographic tampering, malformed inputs, CLI workflows, and synthetic NOCA adapter fixtures. Run the commands above to verify the current checkout; do not treat synthetic fixtures as live-system validation. Adapter tests use synthetic fixtures matching the documented NOCA CLI and SQLite shapes; they are not live-system integration tests.
 
+## See the value in five minutes
+
+After installing the project, run the end-to-end tamper-detection demonstration:
+
+```bash
+bash examples/demo.sh
+```
+
+It creates a temporary keypair, signs the synthetic NOCA event fixture, verifies the package with an independently pinned fingerprint, modifies an event, and confirms verification rejects the changed package. Temporary files and keys are removed when the script exits. This demonstrates integrity checking after export—not event truth or trusted collection.
+
+See [WHY_EVIDENCE.md](docs/WHY_EVIDENCE.md) for practical use cases and assurance boundaries, and [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the trust-boundary diagram.
+
 ## Project documents
 
 - [Changelog](CHANGELOG.md)
