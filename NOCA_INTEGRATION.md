@@ -1,63 +1,302 @@
-# Importing real NOCA task events
+# NOCA Run Evidence integration guide
 
-This adapter targets the current public `noca task events` JSON response shape documented by NVIDIA/NOCA's task CLI protocol. It is an independent companion integration and has not yet been tested against a live NOCA installation.
+This guide describes the supported source adapters and the intended host
+capture deployment for NOCA. It is a compatibility guide, not an NVIDIA
+endorsement or a certification of live NOCA runtime behavior.
 
-## 1. Preferred: export through the public NOCA CLI
+The code and examples are tested with synthetic source fixtures and local
+mock HTTP services. A live NOCA installation, target VM and OpenShell bypass
+rehearsal are still release gates.
 
-While the task still exists in its sandbox, export its event snapshot:
+## 1. Choose the NOCA source mode
 
-    noca task events cua-1 --task-id example > events.json
+Native and Codex use the autonomous task store. Lite uses a separate session
+and request store. Do not mix Native/Codex task records and Lite session
+records in one package.
 
-The current documented host command exposes `--limit`; its task-event protocol returns a JSON envelope containing `command`, `task_id`, `ok`, and `data.events`. Import the saved response:
+### Native or Codex: preferred public CLI snapshot
 
-    noca-evidence create-noca \
-      --input events.json \
-      --output example-evidence.json \
-      --private-key signing-key.pem
+While the task still exists in its sandbox:
 
-The adapter preserves the returned event sequence (`seq`), kind and data. It checks task identity and strictly increasing source sequence numbers across supplied files. The current CLI does not expose a public continuation cursor, so repeated `--limit` calls are not a documented pagination workflow; prefer the single unbounded whole-log response. Sequence gaps are valid because the source sequence is database-global. The adapter records `completeness_claimed=false`: a returned snapshot does not prove that all task events were exported.
+~~~bash
+noca task events cua-1 --task-id YOUR_TASK_ID > task-events.json
 
-The current CLI reference states that omitting `--limit` returns the whole task event log; supplying `--limit N` returns only the most recent N events. Prefer the unbounded command above when capturing a complete task-log snapshot. This is still a point-in-time CLI response, not an authenticated export checkpoint: the response does not itself prove source authenticity, and there is no documented public continuation cursor or external JSONL sink/webhook. If you use `--limit`, record that the capture is intentionally bounded and do not call it a complete history. NVIDIA/NOCA issue [#73](https://github.com/NVIDIA/NOCA/issues/73), opened December 20, 2026, specifically proposes a stable event export or hook for external audit consumers, including approval decisions and completion evidence. Until a stable interface exists, preserve the raw response and record the exact collection scope.
+noca-evidence create-noca \
+  --input task-events.json \
+  --output task-cli-evidence.json \
+  --private-key signing-key.pem
+~~~
 
-## 2. Experimental fallback: direct SQLite snapshot
+The current Native event command returns a flat top-level task_id/events
+object. The adapter also accepts the earlier wrapped command/ok/data.events
+response. It preserves full source event rows, including type and
+workflow_context when present.
 
-The current native agent stores task state under the sandbox state directory, normally `/app/.noca_runs/tasks.sqlite3`. If an operator can securely copy that database before sandbox teardown, the adapter can read the supported schema version 1 in a read-only SQLite transaction:
+The CLI event import records completeness_claimed=false. A returned response
+does not authenticate the source, prove every event was exported, or supply
+an externally verifiable checkpoint.
 
-    noca-evidence create-noca-db \
-      --state-dir ./copied-agent-state \
-      --task-id example \
-      --output example-evidence.json \
-      --private-key signing-key.pem
+### Native or Codex: read-only database snapshot
 
-This path depends on NOCA's internal SQLite schema and is therefore a compatibility-sensitive fallback, not a stable public integration. Note that current NOCA Lite sessions use a separate `lite.sqlite3` database; this adapter supports the native task `tasks.sqlite3` schema only and does not capture Lite request history. NVIDIA/NOCA issue #73 explicitly describes the fragility of requiring external tools to read internal SQLite before sandbox cleanup. Its completeness statement is limited to matching rows visible in one database snapshot; it does not prove the database was authentic or unmodified before collection.
+If the database is securely copied before sandbox teardown, the adapter
+supports schema version 1 of tasks.sqlite3:
 
-## 3. Verify independently
+~~~bash
+noca-evidence create-noca-db \
+  --state-dir /path/to/copied-agent-state \
+  --task-id YOUR_TASK_ID \
+  --output task-database-evidence.json \
+  --private-key signing-key.pem
+~~~
 
-    noca-evidence verify \
-      --input example-evidence.json \
-      --public-key verify-key.pem
+The adapter exports the task row, all visible step revisions, requests
+including approval payloads and persisted responses, and matching event rows
+inside one read-only transaction. The completeness claim is limited to those
+matching rows visible in that transaction. The adapter does not authenticate
+the database file or its history before acquisition.
 
-The verification key must be trusted independently, for example by comparing its SHA-256 fingerprint through a separate trusted channel.
+### Lite: session snapshot
 
-## Important limitations
+Lite keeps session and request history in lite.sqlite3:
 
-- The adapter does not authenticate the source JSON or database.
-- A CLI event snapshot cannot prove omitted pages or omitted event categories.
-- Omitting `--limit` is documented to return the whole task event log; using `--limit N` returns only the most recent N. This remains a point-in-time response without an authenticated checkpoint or continuation cursor.
-- Lite session requests are stored separately in `lite.sqlite3` and are not covered by this native task-event adapter.
-- SQLite completeness is scoped only to matching task rows visible in one read transaction.
-- Neither adapter proves that a collector queried the claimed source or that source events are truthful.
-- The tool does not modify NOCA's event writer, approval flow, task lifecycle, or artifact transfer path.
-- Free-form task/chat content and screenshots may contain private data; protect exported evidence accordingly.
-- A valid signature proves integrity relative to the signing key after export, not event truth or trustworthy capture.
+~~~bash
+noca-evidence create-noca-lite \
+  --state-dir /path/to/copied-agent-state \
+  --session-id YOUR_LITE_SESSION_ID \
+  --output lite-session-evidence.json \
+  --private-key signing-key.pem
+~~~
 
+The Lite adapter exports one session and its request rows from the version-1
+schema in a read-only transaction. Lite does not persist response bodies in
+this store. It also redacts/truncates request-body text and stores artifact
+references rather than the artifact bytes. The companion preserves these
+limits rather than inventing missing data.
 
-## 4. Lite session evidence
+## 2. Capture model and controller traffic
 
-NOCA Lite does not use the autonomous task event store. It records sessions and controller requests in a separate `lite.sqlite3` database. To capture one session:
+NOCA model traffic and target-controller traffic cross different host
+boundaries. The intended deployment uses two gateways:
 
-    noca-evidence create-noca-lite --state-dir ./copied-agent-state --session-id SESSION_ID --output lite-session-evidence.json --private-key signing-key.pem
+- Model Router gateway beside the NOCA host's Model Router.
+- Controller gateway beside the target VM's Computer, Browser and Terminal
+  services.
 
-The adapter supports the documented version-1 Lite schema and reads it in a read-only SQLite transaction. It records session status/timestamps and request sequence, service, method, path, parameters, redacted/truncated request body, status code, error, and artifact reference. The source database does not persist response bodies, so they cannot be reconstructed. Referenced screenshots/artifacts are not copied or hashed by this adapter.
+Each host writes its own collector journal with a distinct collector ID and
+local hash chain. The package preserves separate collector groups. It does
+not infer a globally ordered timeline from unsynchronised clocks.
 
-Completeness is scoped to all request rows for the selected session visible in one SQLite read transaction. This does not prove source authenticity or that the database was not modified before collection. This adapter is compatibility-sensitive because it depends on the internal Lite SQLite schema.
+### Model Router gateway
+
+The example model route is in examples/capture-proxy-model.json.
+
+~~~bash
+noca-evidence proxy \
+  --config /etc/noca-evidence/model-proxy.json \
+  --journal /var/lib/noca-evidence/model-router.jsonl \
+  --check-config
+
+noca-evidence proxy \
+  --config /etc/noca-evidence/model-proxy.json \
+  --journal /var/lib/noca-evidence/model-router.jsonl \
+  --collector-id noca-model-router-host
+~~~
+
+The NOCA provider base_url must point at the gateway listener root. The
+OpenAI-compatible router appends the incoming /v1/... request path, so the
+provider base_url must not itself append /v1 when the gateway route forwards
+that path unchanged.
+
+Supply the gateway's inbound proxy token and actual provider key through the
+host service manager or protected secret mechanism. The gateway removes the
+inbound Authorization header by default and injects the configured provider
+key upstream.
+
+### Target VM controller gateway
+
+The example routes Computer, Browser and Terminal prefixes to their local
+HTTPS services. It requires listener TLS certificate/key files and an
+upstream CA bundle.
+
+~~~bash
+noca-evidence proxy \
+  --config /etc/noca-evidence/controller-proxy.json \
+  --journal /var/lib/noca-evidence/target-vm.jsonl \
+  --check-config
+
+noca-evidence proxy \
+  --config /etc/noca-evidence/controller-proxy.json \
+  --journal /var/lib/noca-evidence/target-vm.jsonl \
+  --collector-id noca-target-vm
+~~~
+
+The sample gateway uses a dedicated bearer token stored in a protected file.
+On POSIX systems, the file must be a regular non-symlink file and group/other
+permissions are rejected. The gateway reads the token for every request to
+support rotation without restart.
+
+The upstream NOCA controller auth contract supports sha256-v1 token-file
+entries. Derive the SHA-256 digest from the exact token bytes without a
+trailing newline and configure the controller processes to use the hashed
+token-file format. Configure the NOCA agent to trust the gateway listener
+certificate and use its supported auth_token_ref or auth_token_file option.
+Do not paste the raw token into committed configuration.
+
+### Important deployment constraints
+
+The gateway is a bounded HTTP proxy, not a transparent replacement for all
+NOCA transports.
+
+- Complete responses are buffered up to the configured limit, hashed and
+  fsynced before delivery. SSE framing is preserved, but time-to-first-token
+  is not.
+- Oversized or truncated responses are recorded as response_incomplete with
+  the digest of the captured prefix only. The partial response is not
+  delivered as complete.
+- Chunked inbound request bodies and Expect: 100-continue are rejected.
+- WebSocket upgrades are not captured.
+- Upstream redirects are blocked to avoid silent route escapes.
+- No automatic retry is performed for state-changing operations.
+- The gateway caps request/response sizes, aggregate buffer budget, concurrent
+  in-flight requests and active worker connections.
+- The gateway does not enforce host firewall or OpenShell network policy.
+
+Before use, verify that the actual NOCA client HTTP behavior is compatible
+with these constraints. Latency-sensitive streaming routes are not supported
+by this gateway yet.
+
+## 3. Prevent direct-route bypass
+
+A gateway only observes traffic which crosses the gateway. A deployment is
+not complete while the agent or sandbox can reach the provider or controller
+directly.
+
+The live deployment must:
+
+1. Route model inference through the Model Router gateway.
+2. Route Computer, Browser and Terminal service URLs through the target VM
+   gateway.
+3. Deny the sandbox direct access to target controller ports and provider
+   destinations used by the task.
+4. Apply firewall and OpenShell rules at the actual relevant namespaces and
+   interfaces.
+5. Execute direct-port and direct-provider bypass attempts from the real
+   sandbox network namespace and retain the results.
+
+The current gateway and CLI do not create these firewall or OpenShell rules.
+They do not prove network-path exclusivity. Until bypass testing is complete,
+host capture coverage must be described as not established.
+
+## 4. Assemble one evidence package
+
+### Native/Codex task plus both host journals
+
+Export the task database and host journals before sandbox or host cleanup:
+
+~~~bash
+noca-evidence create-noca-evidence \
+  --state-dir /path/to/copied-agent-state \
+  --task-id YOUR_TASK_ID \
+  --capture-journal model-router.jsonl target-vm.jsonl \
+  --output task-evidence.json \
+  --private-key signing-key.pem
+~~~
+
+The command combines the task snapshot with each independently verified host
+journal under the task run ID. Collector groups remain distinct and must have
+unique collector IDs.
+
+### Lite session plus both host journals
+
+~~~bash
+noca-evidence create-noca-lite-evidence \
+  --state-dir /path/to/copied-agent-state \
+  --session-id YOUR_LITE_SESSION_ID \
+  --capture-journal model-router.jsonl target-vm.jsonl \
+  --output lite-session-evidence.json \
+  --private-key signing-key.pem
+~~~
+
+The Lite source schema and run-ID namespace remain separate from Native and
+Codex. The report retains Lite's response-body-unavailable limitation.
+
+## 5. Verify on an independent machine
+
+Obtain the public verification key and its expected fingerprint through a
+channel independent of the evidence package.
+
+~~~bash
+noca-evidence verify \
+  --input task-evidence.json \
+  --public-key verify-key.pem \
+  --expected-fingerprint TRUSTED_PUBLIC_KEY_SHA256
+
+cd go-verifier
+go test ./...
+go vet ./...
+go build -o noca-evidence-verify ./cmd/noca-evidence-verify
+
+./noca-evidence-verify \
+  --input ../task-evidence.json \
+  --public-key ../verify-key.pem \
+  --expected-fingerprint TRUSTED_PUBLIC_KEY_SHA256
+~~~
+
+Both implementations validate the outer package and every nested host
+capture group. A valid signature establishes integrity relative to the
+supplied key. It does not establish source authenticity, collector identity,
+trusted timestamps, human identity or complete network coverage.
+
+## 6. Reconcile the evidence
+
+~~~bash
+noca-evidence reconcile \
+  --input task-evidence.json \
+  --public-key verify-key.pem \
+  --expected-fingerprint TRUSTED_PUBLIC_KEY_SHA256 \
+  --output reconciliation.json
+~~~
+
+Exit status meanings:
+
+| Exit | Result |
+|---|---|
+| 0 | corroborated, explicit identifier agreement only |
+| 2 | signature or hash-chain verification failed |
+| 3 | deterministic semantic inconsistency |
+| 4 | one or more host responses incomplete |
+| 5 | unknown linkage or insufficient cross-source evidence |
+
+The reconciler checks Native/Codex request lifecycle and approvals, step
+revision references, model request accounting, Lite request/error totals,
+host collector groups, explicit correlation identifiers and artifact
+observation-to-handoff consistency.
+
+It never treats a normal NOCA request ID as a guaranteed cross-host
+correlation ID. Current upstream clients do not guarantee a task-scoped ID
+shared across model and controller traffic. A shared explicit ID remains a
+link hint, not proof of causality or exact request/response pairing. Unknown
+is the correct outcome when linkage is unavailable.
+
+## 7. Release-blocking live rehearsal
+
+Before the project is described as live-compatible or production-ready,
+complete and retain the following on exact pinned NOCA commits:
+
+1. Native task through the real Model Router gateway.
+2. Real Computer, Browser and Terminal operations through the target gateway.
+3. One real human approval and confirmation of its persisted decision.
+4. Firewall/OpenShell direct-route bypass attempts from the actual sandbox.
+5. Upstream refusal, timeout, partial response, size limit, token rotation,
+   certificate failure and collector-write failure.
+6. Export before teardown and verify on another machine with Python and Go.
+7. Tamper tests for task database copy, collector record, journal header,
+   artifact digest, outer chain and package signature.
+8. Repeat for Codex and Lite.
+9. Retain source commits, deployment configs, evidence packages,
+   reconciliation reports, CI logs and independent verifier outputs.
+
+Until these checks pass, the accurate status is experimental evidence and
+provenance tooling with synthetic fixtures and mock-service tests. Do not
+claim production certification, complete coverage, non-repudiation or an
+official NVIDIA integration.
