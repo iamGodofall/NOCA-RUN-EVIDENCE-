@@ -141,7 +141,8 @@ jobs:
               requirements.append(f"{canonical}=={dist.version}")
 
           target = Path("/tmp/noca-audit-requirements.txt")
-          target.write_text("\\n".join(sorted(set(requirements))) + "\\n", encoding="utf-8")
+          requirements_text = "\n".join(sorted(set(requirements)))
+          target.write_text(requirements_text + "\n", encoding="utf-8")
           if not requirements:
               raise SystemExit("No installed third-party dependencies were found")
           print(f"Auditing {len(set(requirements))} installed third-party distributions")
