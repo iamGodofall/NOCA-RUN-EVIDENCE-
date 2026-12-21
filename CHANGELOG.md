@@ -7,7 +7,8 @@
 - Reject transport-error records containing response bytes and not-attempted records containing transmitted request or response bytes, during both journal creation and verification.
 - Add GitHub Actions quality checks for the supported Python matrix and independent Go verifier.
 - Repair invalid string-escape literals in the independent Go canonical JSON verifier so the Go build, tests and vet run.
-- Add a runtime-independent JSON container-depth limit to file imports and both Native/Codex and Lite SQLite adapters.
+- Add runtime-independent JSON size and nesting limits across file imports and both Native/Codex and Lite SQLite adapters.
+- Reject unpaired Unicode surrogates and floating-point overflow during strict JSON parsing.
 - Keep per-request Lite records explicit about the absence of response bodies in the upstream store.
 - Add independent Go validation of embedded host-capture chains, record ordering, digest/size pairs, timestamps and outcome semantics, with a Python-generated cross-language fixture.
 - Revalidate embedded host-capture chains during Python and Go verification of signed evidence packages, rejecting nested tampering and rehashed semantic contradictions.
