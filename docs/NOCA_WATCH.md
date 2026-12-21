@@ -1,0 +1,53 @@
+# NOCA upstream watch
+
+**Last checked: 2026-12-21.** This is a manually maintained research snapshot, not an automatic feed. Recheck upstream before making compatibility or contribution decisions.
+
+## Current project state
+
+- Repository: https://github.com/NVIDIA/NOCA
+- Public project name: NVIDIA-Labs Open Computer Agent (NOCA).
+- Latest public release observed: [v0.0.1](https://github.com/NVIDIA/NOCA/releases/tag/v0.0.1), published 2026-12-16.
+- Latest main-branch commit observed: [ccf20b80](https://github.com/NVIDIA/NOCA/commit/ccf20b80fa8633a611d3690a40a612aca763dc09), 2026-12-19.
+- Current operator task read command: `noca task events <target> --task-id <id> [--limit N]`.
+- Current documented task events response is a JSON envelope with `command`, `task_id`, `ok`, and `data.events`; event rows contain `seq`, `kind`, and `data`.
+- Native task state is normally stored under `/app/.noca_runs/tasks.sqlite3` inside the sandbox. Sandbox teardown removes the task store, making timely export important.
+- The public task CLI reference documents `--limit`; it does not document a stable external JSONL sink/webhook or public continuation cursor for task events.
+
+## High-priority upstream discussions
+
+### Issue #73 — stable event export or hook
+
+https://github.com/NVIDIA/NOCA/issues/73
+
+Opened 2026-12-20. The proposal identifies the risk of external audit tools reading internal SQLite directly before sandbox teardown. It asks for a stable event stream/export hook covering task events, exact-call approvals and completion evidence. At the time checked: open, no assignee, no milestone, no comments.
+
+**Companion response:** import the documented JSON envelope and sign exactly the supplied records; do not claim completeness or authenticity. Treat direct SQLite access as a compatibility-sensitive fallback. The next integration milestone is a versioned external event contract with explicit cursor, snapshot boundary, approval/completion coverage, and retention semantics.
+
+### Issue #80 — artifact digest at verification and handoff
+
+https://github.com/NVIDIA/NOCA/issues/80
+
+Opened 2026-12-20. The proposal records an artifact SHA-256 alongside an observation and rechecks the file at handoff, reporting `unchanged`, `changed`, `missing`, or `unknown`. At the time checked: open, no assignee, no milestone, no comments.
+
+**Companion response:** v0.3.0 adds explicit signed artifact observations and signed handoff rechecks. This is a generic companion workflow, not a patch to NOCA's observation/transfer lifecycle. It does not yet automatically bind a digest to a native NOCA observation ID or transfer event.
+
+## Contribution policy
+
+Current upstream [CONTRIBUTING.md](https://github.com/NVIDIA/NOCA/blob/main/CONTRIBUTING.md) says the project is not accepting contributions and asks external contributors not to open pull requests. It says external PRs will be closed without review. Issues for reproducible bugs or feature requests are allowed. Recheck this policy before any upstream submission.
+
+## Other recent issue signals
+
+The open issue list observed on 2026-12-21 included reports/proposals about Windows text input, screenshot timing, duplicate screenshots after computer actions, plan schema mismatch, missing-text scrolling errors, Windows support and local-model coordinate/action schemas. These are useful compatibility signals, not verified root-cause findings.
+
+## Release and architecture notes
+
+The v0.0.1 release is signed and publishes CLI/controller assets with checksums and signed controller manifests. Current NOCA is a Go host CLI plus a Python agent runtime; task events and task history live in the sandbox runtime. Do not assume older `noca-agent events` examples or internal database layouts are stable public interfaces.
+
+## Watch checklist for each future update
+
+1. Read the latest NOCA release and main-branch commit.
+2. Recheck CONTRIBUTING.md before planning an upstream PR.
+3. Recheck issues #73 and #80, including comments, assignees, labels and state.
+4. Review the current task CLI protocol and event envelope before changing the adapter.
+5. Check for public event export, continuation/snapshot semantics, approval records and artifact handoff hooks.
+6. Update this document's checked date and distinguish upstream facts from companion-project assumptions.
