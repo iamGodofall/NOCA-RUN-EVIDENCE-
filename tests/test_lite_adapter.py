@@ -215,3 +215,14 @@ def test_lite_request_preflight_counts_session_id_column(tmp_path, monkeypatch):
     monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_BYTES", 200)
     with pytest.raises(ValueError, match="aggregate source limit"):
         normalize_noca_lite_sqlite(str(tmp_path), session_id)
+
+
+
+def test_lite_row_limit_includes_selected_session_row(tmp_path, monkeypatch):
+    import noca_evidence.lite as adapter
+
+    make_lite_db(tmp_path)
+    # One request plus the selected session row.
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_ROWS", 1)
+    with pytest.raises(ValueError, match="record limit"):
+        normalize_noca_lite_sqlite(str(tmp_path), "session-1")
