@@ -2,6 +2,7 @@
 
 ## 0.6.1 (unreleased)
 
+- Align Python and Go embedded-capture observation counts when malformed observation payloads are rejected, while excluding malformed records from canonical-byte accounting.
 - Accept the current flat Native task-events response as well as the earlier wrapped envelope, and preserve complete source event objects including optional workflow context.
 - Expand Native/Codex SQLite exports to include the task snapshot, every step revision, all request records, and approval payloads and decisions within the same read-only transaction.
 - Reject transport-error records containing response bytes and not-attempted records containing transmitted request or response bytes, during both journal creation and verification.
