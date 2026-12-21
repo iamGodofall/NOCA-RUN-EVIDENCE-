@@ -54,7 +54,7 @@ def normalize_noca_pages(raw: Any) -> tuple[str, list[dict[str, Any]], dict[str,
     first_seq = source_events[0]["payload"]["noca_seq"] if source_events else None
     last_source_seq = source_events[-1]["payload"]["noca_seq"] if source_events else None
     header = {"event_type": "noca_export_header", "payload": {
-        "source": SOURCE, "adapter": "noca-run-evidence", "adapter_format": "0.2.5",
+        "source": SOURCE, "adapter": "noca-run-evidence", "adapter_format": "0.2.6",
         "task_id": task_id, "page_count": len(pages), "source_event_count": len(source_events),
         "first_source_seq": first_seq, "last_source_seq": last_source_seq,
         "scope": "only-the-events-present-in-the-supplied-pages", "completeness_claimed": False}}
@@ -128,5 +128,5 @@ def normalize_noca_sqlite(state_dir: str, task_id: str):
             "completeness_claimed": True,
             "completeness_scope": "all rows for this task visible in one SQLite read transaction"}
     header = {"event_type": "noca_export_header", "payload": {
-        "source": SOURCE, "adapter": "noca-run-evidence", "adapter_format": "0.2.5", **info}}
+        "source": SOURCE, "adapter": "noca-run-evidence", "adapter_format": "0.2.6", **info}}
     return f"noca-task:{task_id}", [header, *source_events], info
