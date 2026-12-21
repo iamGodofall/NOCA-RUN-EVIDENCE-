@@ -316,3 +316,24 @@ func TestBoundedPublicKeyReadRejectsOversizedFile(t *testing.T) {
 		t.Fatal("expected oversized public key file rejection")
 	}
 }
+
+
+func TestVerifierRejectsEvidenceWithTooManyEvents(t *testing.T) {
+	events := make([]any, maxEvidenceEvents+1)
+	raw, err := json.Marshal(map[string]any{"events": events})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "too-many-events.json")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result := verify(path, "unused-public-key.pem", "")
+	if result["valid"] != false {
+		t.Fatalf("oversized event array accepted: %#v", result)
+	}
+	errorsOut, ok := result["errors"].([]string)
+	if !ok || len(errorsOut) == 0 || !strings.Contains(errorsOut[0], "event count exceeds") {
+		t.Fatalf("unexpected verifier response: %#v", result)
+	}
+}
