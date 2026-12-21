@@ -214,7 +214,7 @@ jobs:
               uuid.uuid5(uuid.NAMESPACE_URL, namespace + digest)
           )
           path.write_text(
-              json.dumps(bom, sort_keys=True, indent=2, ensure_ascii=False) + "\\n",
+              json.dumps(bom, sort_keys=True, indent=2, ensure_ascii=False) + "\n",
               encoding="utf-8",
           )
           PY
