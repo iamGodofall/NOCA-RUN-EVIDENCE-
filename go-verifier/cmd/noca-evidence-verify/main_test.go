@@ -174,6 +174,25 @@ func TestOrphanedHostCaptureObservationRejected(t *testing.T) {
 	}
 }
 
+func TestMalformedHostCaptureHeaderDoesNotStartGroup(t *testing.T) {
+	record := loadHostCaptureFixture(t)
+	events := makeHostCapturePackageEvents(record)
+	header, ok := obj(events[0])
+	if !ok {
+		t.Fatal("header wrapper must be an object")
+	}
+	headerEvent, ok := obj(header["event"])
+	if !ok {
+		t.Fatal("header event must be an object")
+	}
+	headerEvent["payload"] = "malformed"
+	status, errorsOut := verifyEmbeddedHostCapture(events)
+	joined := strings.Join(errorsOut, " ")
+	if status != "invalid" || !strings.Contains(joined, "without a group header") {
+		t.Fatalf("observation after malformed header was assigned to a group: status=%s errors=%v", status, errorsOut)
+	}
+}
+
 func TestPackagesWithoutHostCaptureRemainSupported(t *testing.T) {
 	status, errorsOut := verifyEmbeddedHostCapture([]any{})
 	if status != "not_present" || len(errorsOut) != 0 {
