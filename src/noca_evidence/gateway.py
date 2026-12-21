@@ -976,8 +976,11 @@ def create_capture_proxy_server(
                         connection.close()
                     except OSError:
                         pass
-                semaphore.release()
 
+            # Keep the in-flight slot until buffered request/response bytes
+            # have been journaled and released to the caller. Releasing here
+            # would let completed-but-undelivered responses exceed the memory
+            # budget based on max_concurrent_requests.
             elapsed_ns = time.monotonic_ns() - started_ns
             try:
                 if not response_started or status_code is None or response_digest is None:
@@ -993,6 +996,8 @@ def create_capture_proxy_server(
                         correlation_id=self._correlation_id(),
                         elapsed_ns=elapsed_ns,
                     )
+                    request_body = None
+                    semaphore.release()
                     self._respond_json(
                         502 if upstream_attempted else 400,
                         {
@@ -1017,6 +1022,9 @@ def create_capture_proxy_server(
                     elapsed_ns=elapsed_ns,
                 )
             except Exception:
+                request_body = None
+                response_payload = None
+                semaphore.release()
                 self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
                 return
 
@@ -1027,6 +1035,9 @@ def create_capture_proxy_server(
                     blocked_error = "upstream_informational_response_blocked"
                 else:
                     blocked_error = "upstream_redirect_blocked"
+                request_body = None
+                response_payload = None
+                semaphore.release()
                 self._respond_json(502, {
                     "error": blocked_error,
                     "upstream_status": status_code,
@@ -1035,6 +1046,9 @@ def create_capture_proxy_server(
                 return
 
             if response_incomplete:
+                request_body = None
+                response_payload = None
+                semaphore.release()
                 self._respond_json(502, {
                     "error": (
                         "upstream_response_exceeds_capture_limit"
@@ -1046,41 +1060,46 @@ def create_capture_proxy_server(
                 })
                 return
 
-            self.send_response(status_code)
-            for key, value in response_headers:
+            try:
+                self.send_response(status_code)
+                for key, value in response_headers:
                 # Header values from an upstream are untrusted. Reject control
                 # characters rather than allowing response splitting.
-                if (
-                    not _HEADER_TOKEN.fullmatch(key)
-                    or _CONTROL.search(key)
-                    or _CONTROL.search(value)
-                ):
-                    continue
-                if (
-                    key.lower() in (
-                        "content-type", "content-encoding", "content-disposition",
-                        "cache-control", "etag", "last-modified", "accept-ranges",
-                        "content-range", "vary", "set-cookie", "retry-after",
-                        "www-authenticate", "expires", "date",
+                    if (
+                        not _HEADER_TOKEN.fullmatch(key)
+                        or _CONTROL.search(key)
+                        or _CONTROL.search(value)
+                    ):
+                        continue
+                    if (
+                        key.lower() in (
+                            "content-type", "content-encoding", "content-disposition",
+                            "cache-control", "etag", "last-modified", "accept-ranges",
+                            "content-range", "vary", "set-cookie", "retry-after",
+                            "www-authenticate", "expires", "date",
+                        )
+                        or key.lower().startswith("x-")
+                    ) and key.lower() != "location":
+                        self.send_header(key, value)
+                if status_code not in (204, 304, 205):
+                    delivered_length = (
+                        expected_response_bytes
+                        if self.command == "HEAD" and expected_response_bytes is not None
+                        else len(response_payload or b"")
                     )
-                    or key.lower().startswith("x-")
-                ) and key.lower() != "location":
-                    self.send_header(key, value)
-            if status_code not in (204, 304, 205):
-                delivered_length = (
-                    expected_response_bytes
-                    if self.command == "HEAD" and expected_response_bytes is not None
-                    else len(response_payload or b"")
-                )
-                self.send_header("Content-Length", str(delivered_length))
-            self.send_header("Connection", "close")
-            self.end_headers()
-            self.close_connection = True
-            if self.command != "HEAD" and response_payload:
-                try:
-                    self.wfile.write(response_payload)
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
+                    self.send_header("Content-Length", str(delivered_length))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.close_connection = True
+                if self.command != "HEAD" and response_payload:
+                    try:
+                        self.wfile.write(response_payload)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+            finally:
+                request_body = None
+                response_payload = None
+                semaphore.release()
 
     server = _ThreadingHTTPServer(
         (config.listen_host, config.listen_port),
