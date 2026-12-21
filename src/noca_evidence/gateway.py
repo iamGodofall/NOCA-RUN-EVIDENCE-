@@ -35,6 +35,7 @@ _HOP_BY_HOP = frozenset({
     "te", "trailer", "transfer-encoding", "upgrade",
 })
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_HEADER_TOKEN = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -625,7 +626,10 @@ def create_capture_proxy_server(
                     pass
 
         def _correlation_id(self) -> str | None:
-            value = self.headers.get("X-Request-ID")
+            values = self.headers.get_all("X-Request-ID") or []
+            if len(values) != 1:
+                return None
+            value = values[0]
             if value and len(value) <= 256 and not _CONTROL.search(value):
                 return value
             return None
@@ -734,8 +738,8 @@ def create_capture_proxy_server(
                 self._respond_json(401, {"error": "unauthorized"})
                 return
 
-            transfer_encoding = self.headers.get("Transfer-Encoding")
-            if transfer_encoding:
+            transfer_encoding_headers = self.headers.get_all("Transfer-Encoding") or []
+            if transfer_encoding_headers:
                 if not self._record_not_attempted(route, request_path):
                     self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
                     return
@@ -749,10 +753,14 @@ def create_capture_proxy_server(
                 self._respond_json(400, {"error": "ambiguous_content_length"})
                 return
             if lengths:
-                try:
-                    body_length = int(lengths[0])
-                except ValueError:
+                raw_length = lengths[0].strip()
+                if not raw_length.isascii() or not raw_length.isdigit():
                     body_length = -1
+                else:
+                    try:
+                        body_length = int(raw_length, 10)
+                    except ValueError:
+                        body_length = -1
             else:
                 body_length = 0
             if body_length < 0:
@@ -1042,7 +1050,11 @@ def create_capture_proxy_server(
             for key, value in response_headers:
                 # Header values from an upstream are untrusted. Reject control
                 # characters rather than allowing response splitting.
-                if _CONTROL.search(key) or _CONTROL.search(value):
+                if (
+                    not _HEADER_TOKEN.fullmatch(key)
+                    or _CONTROL.search(key)
+                    or _CONTROL.search(value)
+                ):
                     continue
                 if (
                     key.lower() in (
