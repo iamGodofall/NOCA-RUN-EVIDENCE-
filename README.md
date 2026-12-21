@@ -4,7 +4,7 @@
 
 NOCA Run Evidence packages exported agent events into a tamper-evident record using a SHA-256 hash chain and an Ed25519 signature. It includes adapters for NOCA's documented event CLI output and SQLite task store.
 
-> **Project status:** experimental companion tooling, version 0.3.0. This is an independent community project—not an official NVIDIA product, integration, or endorsement. The adapters have been tested against synthetic fixtures matching the documented interfaces; live-installation compatibility has not yet been verified.
+> **Project status:** experimental companion tooling, version 0.4.0. This is an independent community project—not an official NVIDIA product, integration, or endorsement. The adapters have been tested against synthetic fixtures matching the documented interfaces; live-installation compatibility has not yet been verified.
 
 ## Why this exists
 
@@ -22,7 +22,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Ed25519 signature over the evidence manifest.
 - Offline verification; no hosted service required.
 - Import from one or more paginated `noca task events` JSON responses.
-- Read-only SQLite import from a NOCA `tasks.sqlite3` database.
+- Read-only SQLite import from NOCA native/Codex `tasks.sqlite3` and Lite `lite.sqlite3` databases.
 - Preservation of NOCA's original event sequence numbers, kinds, and payloads.
 - Explicitly scoped completeness claims for SQLite snapshots; CLI page imports do not claim completeness.
 - Strict JSON validation, a 64 MiB input-file cap, and safer private-key file creation.
@@ -116,6 +116,16 @@ noca-evidence create-noca-db \
 The adapter opens SQLite read-only, enables query-only mode, and reads task metadata and matching events within one read transaction. Its completeness statement is limited to all matching task rows visible in that database snapshot. It does not prove the database was authentic or unmodified before collection.
 
 See [NOCA_INTEGRATION.md](NOCA_INTEGRATION.md) for details and limitations. The current upstream task-event export and its compatibility gaps are tracked in [docs/NOCA_WATCH.md](docs/NOCA_WATCH.md).
+
+### Import a NOCA Lite session
+
+Lite request history is stored separately from autonomous task history. Export one session from the Lite state directory:
+
+```bash
+noca-evidence create-noca-lite --state-dir ./copied-agent-state --session-id SESSION_ID --output lite-session-evidence.json --private-key signing-key.pem
+```
+
+This adapter reads the versioned `lite.sqlite3` schema in a read-only transaction and includes session metadata plus request rows. NOCA stores redacted/truncated request bodies but does not persist response bodies in this database; the evidence package cannot reconstruct them. Screenshot/artifact references are recorded as references, not copied or independently hashed. Completeness is scoped to the selected session's rows visible in one database snapshot, and source authenticity remains unestablished.
 
 ## Verification model
 
