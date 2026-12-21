@@ -1,0 +1,37 @@
+# Security Policy
+
+## Project status
+
+NOCA Run Evidence is pre-1.0 experimental software. No release is currently
+recommended for production compliance, forensic, safety-critical, or
+non-repudiation use. Cryptographic verification establishes package integrity
+relative to a supplied key. It does not establish source authenticity, collector
+identity, event truth, trusted time, or evidence completeness beyond the
+collection scope declared by an adapter.
+
+## Reporting a vulnerability
+
+Please do not publish exploit details, credentials, customer evidence, private
+keys, or unredacted agent transcripts in a public issue.
+
+Use GitHub's private vulnerability reporting flow for this repository when
+available. If private reporting is unavailable, contact the maintainer
+privately through GitHub before disclosing technical details publicly.
+
+Reports are most useful when they include the affected version or commit, the
+relevant command or API, a minimal reproduction using synthetic data, and the
+security impact. Never send real customer payloads or signing keys.
+
+## Security-sensitive areas
+
+The project treats the following areas as security-sensitive:
+
+- Canonical JSON, hash-chain construction, and signature verification.
+- Private-key creation, storage, loading, and fingerprint checks.
+- Capture-journal framing, parsing, semantic validation, and export.
+- Artifact hashing and handoff rechecks.
+- SQLite adapters and imported untrusted JSON.
+- The independent Go verifier and cross-language conformance fixtures.
+
+A successful signature check is not a security review. Review the threat model
+before relying on generated evidence.
