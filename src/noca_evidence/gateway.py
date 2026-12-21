@@ -1063,8 +1063,8 @@ def create_capture_proxy_server(
             try:
                 self.send_response(status_code)
                 for key, value in response_headers:
-                # Header values from an upstream are untrusted. Reject control
-                # characters rather than allowing response splitting.
+                    # Header values from an upstream are untrusted. Reject control
+                    # characters rather than allowing response splitting.
                     if (
                         not _HEADER_TOKEN.fullmatch(key)
                         or _CONTROL.search(key)
