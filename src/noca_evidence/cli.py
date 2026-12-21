@@ -52,7 +52,9 @@ def main() -> None:
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, "event_count": len(events)}))
         elif args.command == "create-noca":
-            raw_pages = [load_json(path) for path in args.input]\n            raw = raw_pages[0] if len(raw_pages) == 1 else raw_pages\n            run_id, events, source_info = normalize_noca_pages(raw)
+            raw_pages = [load_json(path) for path in args.input]
+            raw = raw_pages[0] if len(raw_pages) == 1 else raw_pages
+            run_id, events, source_info = normalize_noca_pages(raw)
             package = create_evidence(events, run_id, args.private_key)
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
