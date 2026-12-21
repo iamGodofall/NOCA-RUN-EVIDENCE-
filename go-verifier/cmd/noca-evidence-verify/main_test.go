@@ -408,6 +408,8 @@ func TestHostCaptureTimestampValidationMatchesRFC3339Grammar(t *testing.T) {
 		{"2026-12-21T12:34:56+23:60", false},
 		{"2026-12-21T12:34:56+0000", false},
 		{"2026-12-21 12:34:56Z", false},
+		{"2026-02-30T12:34:56Z", false},
+		{"0000-02-30T12:34:56Z", false},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.timestamp, func(t *testing.T) {
