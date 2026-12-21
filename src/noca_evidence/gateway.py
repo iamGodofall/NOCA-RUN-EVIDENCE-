@@ -265,6 +265,7 @@ class CaptureProxyConfig:
     max_response_bytes: int
     timeout_seconds: float
     max_concurrent_requests: int
+    max_active_connections: int
     max_total_buffer_bytes: int
     routes: tuple[ProxyRoute, ...]
 
@@ -275,7 +276,8 @@ class CaptureProxyConfig:
         allowed = {
             "listen_host", "listen_port", "tls_certificate", "tls_private_key",
             "max_request_bytes", "max_response_bytes", "timeout_seconds",
-            "max_concurrent_requests", "max_total_buffer_bytes", "routes",
+            "max_concurrent_requests", "max_active_connections",
+            "max_total_buffer_bytes", "routes",
         }
         extra = set(value) - allowed
         if extra:
@@ -318,6 +320,13 @@ class CaptureProxyConfig:
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 3600:
             raise ValueError("timeout_seconds must be greater than 0 and no more than 3600")
         concurrent = _positive_int(value.get("max_concurrent_requests", 2), "max_concurrent_requests", maximum=64)
+        active_connections = _positive_int(
+            value.get("max_active_connections", 16),
+            "max_active_connections",
+            maximum=256,
+        )
+        if active_connections < concurrent:
+            raise ValueError("max_active_connections must be at least max_concurrent_requests")
         request_limit = _positive_int(value.get("max_request_bytes", 32 * 1024 * 1024), "max_request_bytes")
         response_limit = _positive_int(value.get("max_response_bytes", 64 * 1024 * 1024), "max_response_bytes")
         buffer_budget = _positive_int(
@@ -341,6 +350,7 @@ class CaptureProxyConfig:
             max_response_bytes=response_limit,
             timeout_seconds=float(timeout),
             max_concurrent_requests=concurrent,
+            max_active_connections=active_connections,
             max_total_buffer_bytes=buffer_budget,
             routes=tuple(sorted(routes, key=lambda route: len(route.prefix), reverse=True)),
         )
@@ -447,6 +457,27 @@ def _bearer_matches(
 class _ThreadingHTTPServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
+    request_queue_size = 64
+
+    def __init__(self, server_address, request_handler_class, *, max_active_connections: int):
+        self._connection_slots = threading.BoundedSemaphore(max_active_connections)
+        super().__init__(server_address, request_handler_class)
+
+    def process_request(self, request, client_address):
+        if not self._connection_slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._connection_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._connection_slots.release()
 
 
 def create_capture_proxy_server(
@@ -934,7 +965,11 @@ def create_capture_proxy_server(
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 
-    server = _ThreadingHTTPServer((config.listen_host, config.listen_port), Handler)
+    server = _ThreadingHTTPServer(
+        (config.listen_host, config.listen_port),
+        Handler,
+        max_active_connections=config.max_active_connections,
+    )
     server.diagnostics = []
     if config.tls_certificate and config.tls_private_key:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
