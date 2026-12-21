@@ -702,6 +702,10 @@ def test_gateway_rejects_nested_percent_encoded_traversal():
         "/v1/%252e%252e/secrets",
         "/v1/%25252e%25252e/secrets",
         "/v1/%255c%255cserver/share",
+        "/v1/%252f%252fexternal",
+        "/v1/%25253fadmin",
+        "/v1/%252523fragment",
+        "/v1/%252f%252fexternal%252fpath",
     ):
         with pytest.raises(ValueError):
             _safe_request_path(path)
@@ -1160,6 +1164,69 @@ def test_unsupported_expect_header_is_rejected_and_recorded(tmp_path):
         assert upstream.observed == []
         record = json.loads(journal_path.read_text().splitlines()[0])
         assert record["event"]["outcome"] == "not_attempted"
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        conn.close()
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_gateway_rejects_duplicate_host_headers_before_forwarding(tmp_path):
+    from http.client import HTTPConnection
+
+    upstream, upstream_thread = start_upstream(lambda _request: (200, {}, b"not reached"))
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "duplicate-host.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-duplicate-host")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    host, port = base.removeprefix("http://").rsplit(":", 1)
+    conn = HTTPConnection(host, int(port), timeout=3)
+    try:
+        conn.putrequest("POST", "/v1/chat/completions", skip_host=True)
+        conn.putheader("Host", "first.example")
+        conn.putheader("Host", "second.example")
+        conn.putheader("Content-Length", "2")
+        conn.endheaders()
+        conn.send(b"{}")
+        response = conn.getresponse()
+        assert response.status == 400
+        assert json.loads(response.read())["error"] == "invalid_host_header"
+        assert upstream.observed == []
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["outcome"] == "not_attempted"
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        conn.close()
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_gateway_combines_duplicate_connection_tokens_before_forwarding(tmp_path):
+    from http.client import HTTPConnection
+
+    upstream, upstream_thread = start_upstream(lambda _request: (200, {}, b"ok"))
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "connection-tokens.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-connection-tokens")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    host, port = base.removeprefix("http://").rsplit(":", 1)
+    conn = HTTPConnection(host, int(port), timeout=3)
+    try:
+        conn.putrequest("POST", "/v1/chat/completions")
+        conn.putheader("Connection", "X-Secret")
+        conn.putheader("Connection", "keep-alive")
+        conn.putheader("X-Secret", "must-not-cross-proxy")
+        conn.putheader("Content-Length", "2")
+        conn.endheaders()
+        conn.send(b"{}")
+        response = conn.getresponse()
+        assert response.status == 200
+        assert response.read() == b"ok"
+        assert len(upstream.observed) == 1
+        forwarded = {key.lower(): value for key, value in upstream.observed[0]["headers"].items()}
+        assert "x-secret" not in forwarded
+        assert "connection" in forwarded
+        assert forwarded["connection"].lower() == "close"
         assert verify_capture_journal(journal_path)["valid"] is True
     finally:
         conn.close()
