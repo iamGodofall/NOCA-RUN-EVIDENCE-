@@ -5,6 +5,7 @@ import sys
 from .core import create_evidence, verify_evidence, load_json, write_json
 from .signing import generate_keypair, load_public, fingerprint
 from .noca import normalize_noca_pages, normalize_noca_sqlite
+from .lite import normalize_noca_lite_sqlite
 from .artifacts import make_artifact_observation, append_artifact_observation, append_artifact_handoff_check
 
 
@@ -30,6 +31,11 @@ def main() -> None:
     create_noca_db.add_argument("--task-id", required=True)
     create_noca_db.add_argument("--output", required=True)
     create_noca_db.add_argument("--private-key", required=True)
+    create_noca_lite = sub.add_parser("create-noca-lite", help="Import a NOCA Lite session from lite.sqlite3")
+    create_noca_lite.add_argument("--state-dir", required=True, help="NOCA agent state directory containing lite.sqlite3")
+    create_noca_lite.add_argument("--session-id", required=True)
+    create_noca_lite.add_argument("--output", required=True)
+    create_noca_lite.add_argument("--private-key", required=True)
     verify = sub.add_parser("verify")
     verify.add_argument("--input", required=True)
     verify.add_argument("--public-key", required=True)
@@ -113,6 +119,11 @@ def main() -> None:
                 expected_fingerprint=args.expected_fingerprint)
             write_json(args.output, updated)
             print(json.dumps({"created": True, "output": args.output, **result}, indent=2))
+        elif args.command == "create-noca-lite":
+            run_id, events, source_info = normalize_noca_lite_sqlite(args.state_dir, args.session_id)
+            package = create_evidence(events, run_id, args.private_key)
+            write_json(args.output, package)
+            print(json.dumps({"created": True, "output": args.output, **source_info}))
         elif args.command == "verify":
             result = verify_evidence(load_json(args.input), args.public_key,
                                      expected_fingerprint=args.expected_fingerprint)
@@ -135,10 +146,13 @@ def main() -> None:
                 if isinstance(first, dict) and isinstance(first.get("event"), dict):
                     header = first["event"]
                     payload = header.get("payload")
-                    if header.get("event_type") == "noca_export_header" and isinstance(payload, dict):
+                    if header.get("event_type") in ("noca_export_header", "noca_lite_export_header") and isinstance(payload, dict):
                         fields = (
-                            "source", "adapter", "adapter_format", "task_id",
-                            "capture_method", "database_schema_version",
+                            "source", "adapter", "adapter_format", "task_id", "session_id",
+                            "capture_method", "database", "database_schema_version",
+                            "session_status_at_export", "session_started_at", "session_ended_at",
+                            "session_replaced_by", "request_count", "first_request_seq", "last_request_seq",
+                            "response_bodies_in_source_store", "source_authenticity",
                             "task_status_at_export", "task_revision_at_export",
                             "page_count", "source_event_count", "first_source_seq",
                             "last_source_seq", "completeness_claimed",
