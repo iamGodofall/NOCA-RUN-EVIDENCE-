@@ -3,7 +3,7 @@ import argparse
 import json
 import sys
 from .core import create_evidence, verify_evidence, load_json, write_json
-from .signing import generate_keypair
+from .signing import generate_keypair, load_public, fingerprint
 from .noca import normalize_noca_pages, normalize_noca_sqlite
 
 
@@ -13,6 +13,8 @@ def main() -> None:
     keygen = sub.add_parser("keygen")
     keygen.add_argument("--private-key", required=True)
     keygen.add_argument("--public-key", required=True)
+    fingerprint_cmd = sub.add_parser("fingerprint", help="Print a public key SHA-256 trust fingerprint")
+    fingerprint_cmd.add_argument("--public-key", required=True)
     create = sub.add_parser("create")
     create.add_argument("--input", required=True)
     create.add_argument("--output", required=True)
@@ -39,6 +41,8 @@ def main() -> None:
         if args.command == "keygen":
             generate_keypair(args.private_key, args.public_key)
             print(json.dumps({"created": True, "private_key": args.private_key, "public_key": args.public_key}))
+        elif args.command == "fingerprint":
+            print(json.dumps({"algorithm": "sha256", "public_key_fingerprint": fingerprint(load_public(args.public_key))}))
         elif args.command == "create":
             raw = load_json(args.input)
             if isinstance(raw, dict) and "events" in raw:
