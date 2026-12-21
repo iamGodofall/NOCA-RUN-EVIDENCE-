@@ -50,7 +50,7 @@ A valid package does not prove event truth, completeness, provenance, timing, or
 
 The adapter maps each source event to one signed event, preserving the source repository identifier, task ID, original SQLite-global seq, kind, and data.
 
-- CLI-page import accepts one or more `noca-agent events` JSON envelopes and sets `completeness_claimed=false`; omitted pages cannot be detected from the envelopes alone.
+- CLI-page import accepts one or more `noca task events` JSON envelopes and sets `completeness_claimed=false`; omitted pages cannot be detected from the envelopes alone.
 - SQLite import reads schema version 1 in a read-only transaction and claims completeness only for matching task rows visible in that snapshot. It also binds stored task status and revision. These values do not prove task success or database authenticity.
 - Gaps in source seq values are allowed because NOCA uses a database-global autoincrement sequence filtered by task ID.
 
