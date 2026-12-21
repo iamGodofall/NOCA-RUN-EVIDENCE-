@@ -291,9 +291,9 @@ def test_oversized_upstream_response_is_digest_captured_then_rejected(tmp_path):
         response = json.loads(error.value.read())
         assert response["error"] == "upstream_response_exceeds_capture_limit"
         record = json.loads(journal_path.read_text().splitlines()[0])
-        assert record["event"]["outcome"] == "response_received"
-        assert record["event"]["response_bytes"] == 10
-        assert record["event"]["response_sha256"] == hashlib.sha256(b"0123456789").hexdigest()
+        assert record["event"]["outcome"] == "response_incomplete"
+        assert record["event"]["response_bytes"] == 4
+        assert record["event"]["response_sha256"] == hashlib.sha256(b"0123").hexdigest()
         assert b"0123456789" not in journal_path.read_bytes()
     finally:
         stop_server(proxy, proxy_thread)
@@ -471,3 +471,23 @@ def test_symlink_bearer_file_is_rejected(tmp_path):
             "http://127.0.0.1:9000",
             require_bearer_file=str(link_path),
         )
+
+
+def test_capture_journal_accepts_and_verifies_explicit_incomplete_response(tmp_path):
+    path = tmp_path / "incomplete.jsonl"
+    journal = CaptureJournal(path, collector_id="collector-incomplete-response-test")
+    journal.append_exchange(
+        capture_type="model_exchange",
+        boundary="model-router",
+        method="POST",
+        path="/v1/chat/completions",
+        request_body=b"request",
+        response_body=b"partial",
+        outcome="response_incomplete",
+        status_code=200,
+    )
+    result = verify_capture_journal(path)
+    assert result["valid"] is True
+    record = json.loads(path.read_text().splitlines()[0])
+    assert record["event"]["outcome"] == "response_incomplete"
+    assert record["event"]["response_bytes"] == len(b"partial")
