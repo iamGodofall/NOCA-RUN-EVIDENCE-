@@ -20,11 +20,13 @@ handoff checks.
 The Python verifier includes a package_sha256 receipt field, calculated from
 the canonical package bytes only after successful verification. The
 reconciler recomputes this digest and rejects a missing or mismatched receipt
-with VERIFICATION_PACKAGE_MISMATCH. Pass the verification result returned for
-the exact same in-memory package. Do not reuse a result for another package or
-construct a replacement result by copying its valid flag. This binding guards
-against accidental package/result mix-ups. The result dictionary is an
-in-process API value, not a separately signed verifier attestation.
+with VERIFICATION_PACKAGE_MISMATCH. The Python API also exposes verify_and_reconcile_evidence(package,
+public_key_path, expected_fingerprint=None), which performs both operations
+in one call and returns the verification result and report. Prefer this entry
+point over passing a separately managed verification dictionary to
+reconcile_evidence. The digest binding guards against accidental
+package/result mix-ups. The result dictionary is an in-process API value, not
+a separately signed verifier attestation.
 
 ## Exit codes
 
