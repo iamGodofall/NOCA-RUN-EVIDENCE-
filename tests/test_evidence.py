@@ -325,3 +325,16 @@ def test_load_json_nesting_guard_ignores_delimiters_inside_strings(tmp_path):
     path = tmp_path / "brackets-in-string.json"
     path.write_text('{"text":"[[[[{{{{]]]]}}}}","items":[1,2]}', encoding="utf-8")
     assert load_json(str(path)) == {"text": "[[[[{{{{]]]]}}}}", "items": [1, 2]}
+
+
+def test_load_json_rejects_unpaired_surrogates_and_float_overflow(tmp_path):
+    from noca_evidence.core import load_json
+
+    path = tmp_path / "invalid-unicode.json"
+    path.write_text(r'"\\ud800"', encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid Unicode surrogate"):
+        load_json(str(path))
+
+    path.write_text("1e309", encoding="utf-8")
+    with pytest.raises(ValueError, match="outside the finite range"):
+        load_json(str(path))
