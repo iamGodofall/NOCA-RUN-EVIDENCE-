@@ -198,14 +198,14 @@ def test_invalid_capture_journal_cannot_be_exported(tmp_path):
     )
     record = json.loads(journal_path.read_text())
     record["event"]["response_bytes"] = 999
-    journal_path.write_text(json.dumps(record) + "\\n")
+    journal_path.write_text(json.dumps(record) + "\n")
     with pytest.raises(ValueError, match="verification failed"):
         normalize_capture_journal(journal_path)
 
 
 def test_nonstandard_json_constants_are_rejected(tmp_path):
     path = tmp_path / "capture.jsonl"
-    path.write_text('{"collector_id":"x","sequence":0,"previous_hash":null,"event":{"n":NaN},"record_hash":"x"}\\n')
+    path.write_text('{"collector_id":"x","sequence":0,"previous_hash":null,"event":{"n":NaN},"record_hash":"x"}\n')
     result = verify_capture_journal(path)
     assert result["valid"] is False
     assert any("invalid JSON constant" in error for error in result["errors"])
@@ -224,7 +224,7 @@ def test_incomplete_final_line_is_rejected(tmp_path):
         outcome="response_received",
         status_code=200,
     )
-    path.write_bytes(path.read_bytes().rstrip(b"\\n"))
+    path.write_bytes(path.read_bytes().rstrip(b"\n"))
     result = verify_capture_journal(path)
     assert result["valid"] is False
     assert any("incomplete final line" in error for error in result["errors"])
