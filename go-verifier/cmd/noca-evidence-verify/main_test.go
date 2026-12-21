@@ -337,3 +337,31 @@ func TestVerifierRejectsEvidenceWithTooManyEvents(t *testing.T) {
 		t.Fatalf("unexpected verifier response: %#v", result)
 	}
 }
+
+
+func TestEmbeddedHostCaptureEnforcesCollectorGroupLimit(t *testing.T) {
+    events := make([]any, 0, maxHostCaptureJournals+1)
+    for index := int64(0); index < maxHostCaptureJournals+1; index++ {
+        collectorID := fmt.Sprintf("collector-limit-%d", index)
+        events = append(events, map[string]any{
+            "event": map[string]any{
+                "event_type": "host_capture_journal_header",
+                "payload": map[string]any{
+                    "journal_format": hostCaptureFormat,
+                    "collector_id": collectorID,
+                    "record_count": json.Number("1"),
+                    "journal_final_hash": strings.Repeat("0", 64),
+                    "journal_integrity": "verified",
+                    "collector_authenticity": "not_established",
+                    "payload_retention": "digest_only",
+                },
+            },
+        })
+    }
+
+    status, errorsOut := verifyEmbeddedHostCapture(events)
+    joined := strings.Join(errorsOut, " ")
+    if status != "invalid" || !strings.Contains(joined, "collector limit") {
+        t.Fatalf("too many collector groups accepted: status=%s errors=%v", status, errorsOut)
+    }
+}
