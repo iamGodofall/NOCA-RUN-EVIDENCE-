@@ -506,3 +506,58 @@ def test_create_noca_evidence_cli_combines_task_snapshot_and_multiple_host_journ
     assert result["valid"] is True
     assert result["capture_journal_status"] == "verified"
     assert result["event_count"] == summary["combined_event_count"]
+
+
+def test_reconcile_cli_verifies_signature_and_writes_report(tmp_path):
+    from noca_evidence.core import create_evidence
+    from noca_evidence.signing import generate_keypair
+
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    output = tmp_path / "evidence.json"
+    report_path = tmp_path / "reconciliation.json"
+    run_id = "noca-task:cli-reconcile"
+    events = [{
+        "event_type": "noca_export_header",
+        "payload": {
+            "task_id": "cli-reconcile",
+            "completeness_claimed": False,
+            "scope": "provided-events-only",
+        },
+    }]
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    package = create_evidence(events, run_id, str(private))
+    output.write_text(json.dumps(package), encoding="utf-8")
+    result = run_cli(
+        "reconcile",
+        "--input", output,
+        "--public-key", public,
+        "--output", report_path,
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["status"] == "unknown"
+    assert report["evidence_signature_verified"] is True
+    assert report["task_id"] == "cli-reconcile"
+    assert report_path.is_file()
+    assert json.loads(report_path.read_text(encoding="utf-8")) == report
+
+
+def test_reconcile_cli_refuses_invalid_signature(tmp_path):
+    from noca_evidence.core import create_evidence
+    from noca_evidence.signing import generate_keypair
+
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    output = tmp_path / "tampered-evidence.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    package = create_evidence(
+        [{"event_type": "synthetic", "payload": {"value": "original"}}],
+        "synthetic-run",
+        str(private),
+    )
+    package["events"][0]["event"]["payload"]["value"] = "modified"
+    output.write_text(json.dumps(package), encoding="utf-8")
+    result = run_cli("reconcile", "--input", output, "--public-key", public)
+    assert result.returncode == 2
+    report = json.loads(result.stdout)
+    assert report["status"] == "inconsistent"
+    assert report["evidence_signature_verified"] is False
