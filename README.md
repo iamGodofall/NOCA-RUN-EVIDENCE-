@@ -69,11 +69,12 @@ noca-evidence inspect --input run-evidence.json  # summary only; does not verify
 
 ## Artifact integrity at handoff
 
-Record the SHA-256 digest of a deliverable before handoff:
+After creating a NOCA evidence package, attach the deliverable's byte digest to that same signed run:
 
 ```bash
-noca-evidence artifact-capture --path ./final-report.pdf --artifact-id report-1 \
-  --run-id experiment-42 --output before.json --private-key signing-key.pem
+noca-evidence artifact-capture --input noca-run-evidence.json --public-key verify-key.pem \
+  --path ./final-report.pdf --artifact-id report-1 \
+  --output before.json --private-key signing-key.pem
 ```
 
 Recheck the same bytes at handoff and append the result to the signed chain:
@@ -85,7 +86,7 @@ noca-evidence artifact-handoff-check --input before.json --path ./final-report.p
 noca-evidence verify --input handoff-evidence.json --public-key verify-key.pem
 ```
 
-The handoff event reports `unchanged`, `changed`, `missing`, or `unknown`. It compares file bytes, not parsed document meaning. The path is not embedded; only the basename, caller-supplied artifact ID, digest, size, and read-consistency indicator are recorded. The local file read checks file identity, size, and modification time before and after hashing, but cannot provide an atomic filesystem snapshot or prove that the bytes were the ones an agent actually observed. The signing key must be protected and controlled separately from the agent.
+The capture command verifies the existing package and requires the same signing key before extending its chain. The handoff event reports `unchanged`, `changed`, `missing`, or `unknown`. It compares file bytes, not parsed document meaning. The path is not embedded; only the basename, caller-supplied artifact ID, digest, size, and read-consistency indicator are recorded. The local file read checks file identity, size, and modification time before and after hashing, but cannot provide an atomic filesystem snapshot or prove that the bytes were the ones an agent actually observed. The signing key must be protected and controlled separately from the agent.
 
 ## NOCA adapters
 
