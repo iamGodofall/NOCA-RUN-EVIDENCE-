@@ -8,8 +8,9 @@ from cryptography.exceptions import InvalidSignature
 from .canonical import canonical_json
 from .chain import FORMAT, build_chain, genesis_hash, event_hash
 from .signing import load_private, load_public, fingerprint, sign_manifest
+from .limits import MAX_EVIDENCE_FILE_BYTES, MAX_EVIDENCE_EVENTS
 
-MAX_JSON_INPUT_BYTES = 64 * 1024 * 1024  # 64 MiB; bounded before JSON parsing.
+MAX_JSON_INPUT_BYTES = MAX_EVIDENCE_FILE_BYTES
 MAX_JSON_NESTING = 1000
 
 
@@ -21,6 +22,12 @@ TOP_LEVEL_KEYS = {"format", "run_id", "hash_algorithm", "signature_algorithm",
 def create_evidence(events: list[dict[str, Any]], run_id: str, private_key_path: str) -> dict:
     if not isinstance(run_id, str) or not run_id.strip():
         raise ValueError("run_id must be a non-empty string")
+    if not isinstance(events, list):
+        raise ValueError("events must be a list")
+    if len(events) > MAX_EVIDENCE_EVENTS:
+        raise ValueError(
+            f"evidence event count exceeds the {MAX_EVIDENCE_EVENTS}-event limit"
+        )
     private = load_private(private_key_path)
     public = private.public_key()
     linked = build_chain(run_id, events)
@@ -29,15 +36,36 @@ def create_evidence(events: list[dict[str, Any]], run_id: str, private_key_path:
     manifest = {"format": FORMAT, "run_id": run_id, "hash_algorithm": "sha256",
                 "signature_algorithm": "ed25519", "event_count": len(linked),
                 "genesis_hash": genesis, "final_hash": final}
-    return {**manifest, "events": linked, "manifest": manifest,
-            "public_key_fingerprint": fingerprint(public),
-            "signature": sign_manifest(manifest, private)}
+    package = {**manifest, "events": linked, "manifest": manifest,
+               "public_key_fingerprint": fingerprint(public),
+               "signature": sign_manifest(manifest, private)}
+    package_size = len(canonical_json(package)) + 1
+    if package_size > MAX_EVIDENCE_FILE_BYTES:
+        raise ValueError(
+            f"evidence package exceeds the {MAX_EVIDENCE_FILE_BYTES}-byte portable package limit"
+        )
+    return package
 
 
 def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: str | None = None) -> dict:
     errors: list[str] = []
     if not isinstance(package, dict):
         return {"valid": False, "errors": ["evidence package must be a JSON object"]}
+    supplied_events = package.get("events")
+    if isinstance(supplied_events, list) and len(supplied_events) > MAX_EVIDENCE_EVENTS:
+        return {
+            "valid": False,
+            "errors": [f"evidence event count exceeds the {MAX_EVIDENCE_EVENTS}-event limit"],
+        }
+    try:
+        package_size = len(canonical_json(package)) + 1
+    except (TypeError, ValueError, RecursionError):
+        return {"valid": False, "errors": ["evidence package cannot be canonically encoded"]}
+    if package_size > MAX_EVIDENCE_FILE_BYTES:
+        return {
+            "valid": False,
+            "errors": [f"evidence package exceeds the {MAX_EVIDENCE_FILE_BYTES}-byte portable package limit"],
+        }
     if any(not isinstance(key, str) for key in package):
         return {"valid": False, "errors": ["top-level object keys must be strings"]}
     required = TOP_LEVEL_KEYS
@@ -292,4 +320,9 @@ def load_json(path: str) -> Any:
 
 
 def write_json(path: str, value: Any) -> None:
-    Path(path).write_bytes(canonical_json(value) + b"\n")
+    encoded = canonical_json(value) + b"\n"
+    if len(encoded) > MAX_EVIDENCE_FILE_BYTES:
+        raise ValueError(
+            f"JSON output exceeds the {MAX_EVIDENCE_FILE_BYTES}-byte portable file limit"
+        )
+    Path(path).write_bytes(encoded)
