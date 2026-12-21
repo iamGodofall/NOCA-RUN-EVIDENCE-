@@ -379,6 +379,11 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
         if value is not None:
             _safe_text(value, field, maximum)
     timestamp = _safe_text(event["observed_at"], "observed_at", 64)
+    if re.fullmatch(
+        r"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})",
+        timestamp,
+    ) is None:
+        raise ValueError("observed_at must be an RFC 3339 timestamp with timezone")
     parsed_timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
     if parsed_timestamp.tzinfo is None:
         raise ValueError("observed_at must include a timezone")
