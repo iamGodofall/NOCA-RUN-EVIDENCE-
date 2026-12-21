@@ -25,9 +25,10 @@ exact tested commit.
 
 | Component | Automated validation | Live validation |
 |---|---|---|
-| Python package | Python 3.10, 3.11, 3.12 and 3.13 compile and full pytest suite | Not applicable to installed NOCA runtime |
+| Python package | Python 3.10, 3.11, 3.12 and 3.13 compile and full pytest suite | Clean wheel install and CLI smoke test are required by the distribution job |
 | Evidence package v0.1 | Python creation and verification, malformed input and tamper tests | Independent machine rehearsal still required |
-| Go verifier | Go 1.23 compiler, go vet and test suite | Independent machine rehearsal still required |
+| Go verifier | Go 1.23 compiler, go vet, test suite and standalone binary build | Independent machine rehearsal still required |
+| Distribution | Source distribution, wheel, Twine metadata check, SHA-256 checksum manifest and clean virtual-environment installation | Signed release and provenance artifacts remain outstanding |
 | Host journal v0.1 | Record semantics, sequence, tamper and nested-package verification | Collector-host trust and storage review outstanding |
 | Model capture gateway | Deterministic mock HTTP provider, auth isolation, limits, redirect, timeout and failure tests | Live NOCA Model Router not verified |
 | Controller capture gateway | Deterministic mock controller services, protected token files, TLS configuration validation and route tests | Live Computer, Browser and Terminal services not verified |
