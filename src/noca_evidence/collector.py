@@ -277,10 +277,9 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
     ):
         digest = event[digest_field]
         size = event[size_field]
-        if digest is None:
-            if size is not None:
-                raise ValueError(f"{size_field} must be null when {digest_field} is null")
-        elif not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+        if (digest is None) != (size is None):
+            raise ValueError(f"{digest_field} and {size_field} must both be null or both be present")
+        if digest is not None and (not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None):
             raise ValueError(f"{digest_field} must be lowercase SHA-256 hex or null")
         if size is not None and (isinstance(size, bool) or not isinstance(size, int) or size < 0):
             raise ValueError(f"{size_field} must be a non-negative integer or null")
