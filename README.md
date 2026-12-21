@@ -23,8 +23,9 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Offline verification; no hosted service required.
 - Independent standard-library Go verifier for the v0.1 evidence format; no third-party Go modules.
 - Import from operator-supplied `noca task events` JSON responses; multiple files can be combined when their source sequence numbers are strictly increasing (this is not a claim of upstream pagination support).
-- Read-only SQLite import from NOCA native/Codex `tasks.sqlite3` and Lite `lite.sqlite3` databases.
-- Preservation of NOCA's original event sequence numbers, kinds, and payloads.
+- Read-only SQLite import from NOCA Native/Codex `tasks.sqlite3` and Lite `lite.sqlite3` databases.
+- Native/Codex task snapshots covering task metadata, every step revision, request records, approval payloads and decisions, and ordered task events.
+- Preservation of NOCA's original event sequence numbers, kinds, payloads, and complete CLI event objects.
 - Explicitly scoped completeness claims for SQLite snapshots; CLI event imports do not claim authenticated completeness.
 - Strict JSON validation, a 64 MiB input-file cap, and safer private-key file creation.
 - Source-scope inspection that clearly distinguishes metadata display from cryptographic verification.
@@ -125,7 +126,7 @@ assurance boundaries.
 
 ### Import a task-event snapshot
 
-Export the current task-event JSON response through NOCA's public `noca task events` command while the sandbox still exists, then pass the saved response to `create-noca`:
+Export the task-event JSON response through NOCA's `noca task events` command while the sandbox still exists, then pass the saved response to `create-noca`:
 
 ```bash
 noca task events cua-1 --task-id example > events.json
@@ -136,7 +137,7 @@ noca-evidence create-noca \
   --private-key signing-key.pem
 ```
 
-The current NOCA CLI documentation says omitting `--limit` returns the whole task event log; `--limit N` returns only the most recent N events. There is no documented continuation cursor, so do not treat repeated bounded requests as pages. The adapter checks task identity and strictly increasing source sequence numbers. Gaps are allowed because NOCA event sequence numbers are global to the database and other tasks can occupy intervening values. Even an unbounded CLI response is not an authenticated export checkpoint, so this mode records `completeness_claimed=false`. Multiple input files are accepted for independently captured response records, not as an assertion that NOCA supports pagination.
+The current Native implementation emits a flat JSON object with top-level `task_id` and `events`. Some older or alternate builds use the wrapped `command`, `ok`, and `data.events` response. The adapter accepts both shapes and preserves the full source event, including `type` and `workflow_context` when present. Omitting `--limit` returns the whole task event log, while `--limit N` returns only the most recent N events. The current Native implementation paginates internally, but the external response is still a point-in-time export without an authenticated checkpoint. The adapter checks task identity and strictly increasing source sequence numbers. Gaps are allowed because NOCA event sequence numbers are global to the database and other tasks can occupy intervening values. Even an unbounded CLI response records `completeness_claimed=false`. Multiple input files are accepted as separately captured responses, not as proof of pagination completeness.
 
 ### Experimental fallback: import directly from the SQLite task store
 
@@ -148,7 +149,7 @@ noca-evidence create-noca-db \
   --private-key signing-key.pem
 ```
 
-The adapter opens SQLite read-only, enables query-only mode, and reads task metadata and matching events within one read transaction. Its completeness statement is limited to all matching task rows visible in that database snapshot. It does not prove the database was authentic or unmodified before collection.
+The adapter opens SQLite read-only, enables query-only mode, and reads the task row, every step revision, every request (including approval payloads and responses), and matching events within one read transaction. The exported package includes task query/plan/final fields and step/request content, so treat the evidence package as sensitive. Its completeness statement is limited to matching rows visible in that database snapshot. It does not prove the database was authentic or unmodified before collection.
 
 See [NOCA_INTEGRATION.md](NOCA_INTEGRATION.md) for details and limitations. The current upstream task-event export and its compatibility gaps are tracked in [docs/NOCA_WATCH.md](docs/NOCA_WATCH.md).
 
