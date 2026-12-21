@@ -245,3 +245,32 @@ func TestHostCaptureGroupCannotResumeAfterUnrelatedEvidenceEvent(t *testing.T) {
 		t.Fatalf("non-contiguous host capture group accepted: status=%s errors=%v", status, errorsOut)
 	}
 }
+
+
+func TestHostCaptureIncompleteResponseOutcomeVerifiesInGo(t *testing.T) {
+	record := loadHostCaptureFixture(t)
+	event, ok := obj(record["event"])
+	if !ok {
+		t.Fatal("fixture event must be an object")
+	}
+	event["outcome"] = "response_incomplete"
+	collectorID, _ := str(record["collector_id"])
+	sequence := record["sequence"]
+	previous, _ := str(record["previous_hash"])
+	body := map[string]any{
+		"format": hostCaptureFormat,
+		"collector_id": collectorID,
+		"sequence": sequence,
+		"previous_hash": previous,
+		"event": event,
+	}
+	canonicalBody, err := canonical(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record["record_hash"] = sha(append([]byte(hostCaptureEventDomain), canonicalBody...))
+	status, errorsOut := verifyEmbeddedHostCapture(makeHostCapturePackageEvents(record))
+	if status != "verified" || len(errorsOut) != 0 {
+		t.Fatalf("valid incomplete response capture rejected: status=%s errors=%v", status, errorsOut)
+	}
+}
