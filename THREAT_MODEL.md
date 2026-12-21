@@ -37,4 +37,4 @@ The adapter consumes operator-supplied CLI response JSON. A malicious operator c
 
 ## Malformed-input resource limits
 
-The verifier rejects non-JSON values and converts excessive Python recursion during canonicalisation into a validation error. This prevents deeply nested in-memory structures from escaping as an unhandled recursion exception. It is not a general memory, CPU, or input-size limit: callers handling untrusted files should impose file-size and process resource limits before parsing.
+The CLI JSON loader rejects duplicate object keys, non-standard numeric constants, invalid UTF-8, excessively nested JSON, and files larger than 64 MiB before parsing. The canonicaliser also converts excessive Python recursion during validation into a structured validation error. The byte cap bounds the raw input buffer, not total parser memory or CPU; callers handling hostile files should still impose operating-system process resource limits.
