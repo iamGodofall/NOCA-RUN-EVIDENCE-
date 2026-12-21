@@ -152,11 +152,11 @@ class CaptureJournal:
             raise ValueError("path must be an origin-relative path without query or fragment")
         if not isinstance(outcome, str) or outcome not in _ALLOWED_OUTCOMES:
             raise ValueError("unsupported capture outcome")
-        if outcome == "response_received":
+        if outcome in {"response_received", "response_incomplete"}:
             if isinstance(status_code, bool) or not isinstance(status_code, int) or not 100 <= status_code <= 599:
-                raise ValueError("response_received requires an HTTP status code from 100 to 599")
+                raise ValueError(f"{outcome} requires an HTTP status code from 100 to 599")
             if response_body is None:
-                raise ValueError("response_received requires response_body bytes; use b'' for an empty body")
+                raise ValueError(f"{outcome} requires response_body bytes or a finished digest")
         elif status_code is not None:
             raise ValueError("status_code must be null unless a response was received")
         if outcome == "transport_error" and response_body is not None:
