@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NOCA Evidence v0.1",
+  "type": "object",
+  "required": ["format", "run_id", "hash_algorithm", "signature_algorithm", "event_count", "genesis_hash", "final_hash", "events", "manifest", "public_key_fingerprint", "signature"],
+  "properties": {
+    "format": {"const": "noca-evidence/0.1"},
+    "run_id": {"type": "string", "minLength": 1},
+    "hash_algorithm": {"const": "sha256"},
+    "signature_algorithm": {"const": "ed25519"},
+    "event_count": {"type": "integer", "minimum": 0},
+    "genesis_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "final_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["sequence", "previous_hash", "event", "event_hash"],
+        "properties": {
+          "sequence": {"type": "integer", "minimum": 0},
+          "previous_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "event": {"type": "object"},
+          "event_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "manifest": {"type": "object"},
+    "public_key_fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "signature": {"type": "string", "pattern": "^[0-9a-f]{128}$"}
+  },
+  "additionalProperties": false
+}
