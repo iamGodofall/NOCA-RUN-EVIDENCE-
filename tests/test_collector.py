@@ -311,7 +311,7 @@ def test_capture_journal_rejects_non_lf_record_separators(tmp_path):
 
     # CR is a line boundary to bytes.splitlines(), but it is not the journal's
     # declared LF record delimiter. Accepting it creates ambiguous framing.
-    path.write_bytes(first.rstrip(b"\\n") + b"\\r" + second)
+    path.write_bytes(first.rstrip(b"\n") + b"\r" + second)
     result = verify_capture_journal(path)
     assert result["valid"] is False
     assert any("LF-only line endings" in error for error in result["errors"])
