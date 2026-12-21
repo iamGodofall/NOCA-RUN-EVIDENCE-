@@ -21,7 +21,7 @@ The verifier returns JSON. Exit status is 0 for a valid package, 1 for invalid e
 
 ## What it independently checks
 
-1. Strict UTF-8 JSON parsing, duplicate object-key rejection, invalid surrogate rejection, a 64 MiB input cap, and a 1,000-level nesting cap.
+1. Strict UTF-8 JSON parsing, duplicate object-key rejection, invalid surrogate rejection, a 64 MiB input cap, and a cap of exactly 1,000 nested containers, with 1,001 rejected.
 2. The exact v0.1 top-level and manifest field sets.
 3. The domain-separated SHA-256 genesis hash and each ordered event-chain link.
 4. The final chain digest and event count.
