@@ -319,3 +319,13 @@ def test_reconcile_does_not_treat_plain_noca_request_id_as_host_correlation(tmp_
         item["code"] == "NO_SHARED_CORRELATION_IDENTIFIERS"
         for item in report["findings"]
     )
+
+def test_opaque_identifier_hashing_handles_lone_surrogates():
+    from noca_evidence.reconcile import _opaque_id
+
+    malformed = "request-\ud800-id"
+    digest = _opaque_id(malformed)
+
+    assert len(digest) == 64
+    assert digest == _opaque_id(malformed)
+    assert all(character in "0123456789abcdef" for character in digest)
