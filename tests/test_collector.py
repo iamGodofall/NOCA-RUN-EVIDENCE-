@@ -201,3 +201,53 @@ def test_invalid_capture_journal_cannot_be_exported(tmp_path):
     journal_path.write_text(json.dumps(record) + "\\n")
     with pytest.raises(ValueError, match="verification failed"):
         normalize_capture_journal(journal_path)
+
+
+def test_nonstandard_json_constants_are_rejected(tmp_path):
+    path = tmp_path / "capture.jsonl"
+    path.write_text('{"collector_id":"x","sequence":0,"previous_hash":null,"event":{"n":NaN},"record_hash":"x"}\\n')
+    result = verify_capture_journal(path)
+    assert result["valid"] is False
+    assert any("invalid JSON constant" in error for error in result["errors"])
+
+
+def test_incomplete_final_line_is_rejected(tmp_path):
+    path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(path, collector_id="collector-incomplete-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="controller",
+        method="GET",
+        path="/",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    path.write_bytes(path.read_bytes().rstrip(b"\\n"))
+    result = verify_capture_journal(path)
+    assert result["valid"] is False
+    assert any("incomplete final line" in error for error in result["errors"])
+
+
+def test_writer_is_poisoned_after_fsync_failure(tmp_path, monkeypatch):
+    journal = CaptureJournal(tmp_path / "capture.jsonl", collector_id="collector-fsync-test")
+
+    def fail_fsync(_fd):
+        raise OSError("simulated fsync failure")
+
+    monkeypatch.setattr("noca_evidence.collector.os.fsync", fail_fsync)
+    kwargs = dict(
+        capture_type="controller_exchange",
+        boundary="controller",
+        method="GET",
+        path="/",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    with pytest.raises(OSError, match="simulated fsync failure"):
+        journal.append_exchange(**kwargs)
+    with pytest.raises(RuntimeError, match="poisoned"):
+        journal.append_exchange(**kwargs)
