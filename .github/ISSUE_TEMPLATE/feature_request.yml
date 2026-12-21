@@ -1,0 +1,40 @@
+name: Feature request
+description: Propose a focused improvement to NOCA Run Evidence.
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Proposals should preserve the project's assurance boundaries.
+        A valid signature does not establish event truth, source authenticity,
+        collector identity, trusted time, or completeness beyond declared scope.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Describe the engineering need.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Explain the proposed capability and expected behaviour.
+    validations:
+      required: true
+  - type: textarea
+    id: assurance
+    attributes:
+      label: Security and assurance impact
+      description: Note effects on formats, key custody, provenance, completeness, privacy, or verification.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: List existing workarounds or alternative approaches.
+    validations:
+      required: false
