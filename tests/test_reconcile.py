@@ -1,4 +1,5 @@
 import json
+import pytest
 import hashlib
 
 from noca_evidence.collector import CaptureJournal, normalize_capture_journals
