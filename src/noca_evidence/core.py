@@ -133,4 +133,4 @@ def load_json(path: str) -> Any:
 
 
 def write_json(path: str, value: Any) -> None:
-    Path(path).write_bytes(canonical_json(value) + b"\\n")
+    Path(path).write_bytes(canonical_json(value) + b"\n")
