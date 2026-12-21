@@ -469,7 +469,7 @@ def _safe_request_path(raw_target: str) -> tuple[str, str]:
             raise ValueError("request path has excessive nested percent-encoding")
     if (
         not decoded.startswith("/")
-        or decoded.startswith("//")
+        or "//" in decoded
         or "\\" in decoded
         or "?" in decoded
         or "#" in decoded
@@ -689,7 +689,9 @@ def create_capture_proxy_server(
                 self.request_version == "HTTP/1.1"
                 and (len(host_headers) != 1 or not host_headers[0].strip())
             ):
-                self._record_not_attempted(route, request_path)
+                if not self._record_not_attempted(route, request_path):
+                    self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
+                    return
                 self._respond_json(400, {"error": "invalid_host_header"})
                 return
 
