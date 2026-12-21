@@ -96,6 +96,8 @@ def reconcile_evidence(
     request_records: list[dict[str, Any]] = []
     noca_events: list[dict[str, Any]] = []
     capture_groups: list[dict[str, Any]] = []
+    artifact_observations: list[dict[str, Any]] = []
+    artifact_handoff_checks: list[dict[str, Any]] = []
     current_group: dict[str, Any] | None = None
     findings: list[dict[str, Any]] = []
 
@@ -121,6 +123,12 @@ def reconcile_evidence(
         elif event_type == "noca_event":
             if payload is not None:
                 noca_events.append(payload)
+        elif event_type == "artifact_observed":
+            if payload is not None:
+                artifact_observations.append(payload)
+        elif event_type == "artifact_handoff_check":
+            if payload is not None:
+                artifact_handoff_checks.append(payload)
         elif event_type == "host_capture_journal_header":
             if current_group is not None:
                 capture_groups.append(current_group)
@@ -160,6 +168,10 @@ def reconcile_evidence(
     source_header = source_headers[0] if source_headers else None
     task_id = source_header.get("task_id") if source_header else None
     task_snapshot = source_header.get("task_snapshot") if source_header else None
+    if not isinstance(task_id, str) or not task_id:
+        if source_header is not None:
+            finding("INVALID_NOCA_TASK_ID", "error",
+                    "The NOCA export header contains no valid task ID.")
     if task_id is not None:
         expected_run_id = f"noca-task:{task_id}"
         if run_id != expected_run_id:
@@ -185,15 +197,27 @@ def reconcile_evidence(
         request_by_id[request_id] = record
 
     queued_ids: Counter[str] = Counter()
+    queued_kinds: dict[str, str] = {}
     response_ids: Counter[str] = Counter()
     transition_ids: dict[str, Counter[str]] = defaultdict(Counter)
     progress_events: list[dict[str, Any]] = []
     event_request_ids: set[str] = set()
     model_request_started = 0
+    model_request_steps: Counter[tuple[str, int]] = Counter()
     noca_correlation_ids: set[str] = set()
+    last_noca_seq = 0
 
     for source_event in noca_events:
         kind = source_event.get("kind")
+        source_seq = source_event.get("noca_seq")
+        if isinstance(source_seq, bool) or not isinstance(source_seq, int) or source_seq <= last_noca_seq:
+            finding("NON_MONOTONIC_NOCA_EVENT_SEQUENCE", "error",
+                    "NOCA event sequence values are missing, invalid or non-monotonic.")
+        else:
+            last_noca_seq = source_seq
+        if task_id is not None and source_event.get("task_id") != task_id:
+            finding("NOCA_EVENT_TASK_ID_MISMATCH", "error",
+                    "A NOCA event belongs to a different task than the export header.")
         data = source_event.get("data")
         if not isinstance(data, dict):
             data = {}
@@ -202,6 +226,9 @@ def reconcile_evidence(
             event_request_ids.add(request_id)
         if kind == "request_queued" and isinstance(request_id, str):
             queued_ids[request_id] += 1
+            request_kind = data.get("kind")
+            if isinstance(request_kind, str):
+                queued_kinds[request_id] = request_kind
         elif kind == "response_recorded" and isinstance(request_id, str):
             response_ids[request_id] += 1
         elif kind in _REQUEST_TRANSITIONS and isinstance(request_id, str):
@@ -210,6 +237,10 @@ def reconcile_evidence(
             progress_events.append(data)
         elif kind == "model_request_started":
             model_request_started += 1
+            step_id = data.get("step_id")
+            substep = data.get("substep")
+            if isinstance(step_id, str) and step_id and isinstance(substep, int) and not isinstance(substep, bool):
+                model_request_steps[(step_id, substep)] += 1
 
         # Only explicit, bounded identifiers are considered link candidates.
         for key in ("correlation_id", "request_id", "request_id_ref"):
@@ -237,7 +268,35 @@ def reconcile_evidence(
 
         response = record.get("response")
         status = record.get("status")
+        record_kind = record.get("kind")
+        if queued_kinds.get(request_id) and queued_kinds[request_id] != record_kind:
+            finding(
+                "REQUEST_KIND_MISMATCH", "error",
+                "The request queue event kind differs from the persisted request row.",
+                request_id_hash=_opaque_id(request_id),
+            )
+        if status in ("answered", "consumed") and response is None:
+            finding(
+                "REQUEST_STATUS_WITHOUT_RESPONSE", "error",
+                "A request is marked answered or consumed but has no persisted response.",
+                request_id_hash=_opaque_id(request_id),
+                request_status=status,
+            )
         if response is not None:
+            if status in ("pending", "applied"):
+                finding(
+                    "REQUEST_RESPONSE_STATUS_MISMATCH", "error",
+                    "A request has a persisted response but remains pending or is marked applied.",
+                    request_id_hash=_opaque_id(request_id),
+                    request_status=status,
+                )
+            if response_ids[request_id] > 1:
+                finding(
+                    "DUPLICATE_RESPONSE_RECORDED_EVENT", "error",
+                    "A request has more than one response_recorded event.",
+                    request_id_hash=_opaque_id(request_id),
+                    event_count=response_ids[request_id],
+                )
             if response_ids[request_id] == 0:
                 finding(
                     "REQUEST_RESPONSE_WITHOUT_EVENT", "error",
@@ -289,6 +348,29 @@ def reconcile_evidence(
                 request_id_hash=_opaque_id(request_id),
                 request_status=status,
             )
+
+    if isinstance(task_snapshot, dict):
+        used_requests = task_snapshot.get("used_requests")
+        if isinstance(used_requests, int) and not isinstance(used_requests, bool):
+            if used_requests != model_request_started:
+                finding(
+                    "MODEL_REQUEST_ACCOUNTING_MISMATCH", "error",
+                    "The task's reserved model request count differs from model_request_started events.",
+                    task_used_requests=used_requests,
+                    model_request_started_events=model_request_started,
+                )
+
+    duplicate_model_steps = [
+        {"step_id_hash": _opaque_id(step_id), "substep": substep, "count": count}
+        for (step_id, substep), count in model_request_steps.items()
+        if count > 1
+    ]
+    for duplicate in duplicate_model_steps:
+        finding(
+            "DUPLICATE_MODEL_REQUEST_SUBSTEP", "error",
+            "A step/substep pair has more than one model_request_started event.",
+            **duplicate,
+        )
 
     for request_id in queued_ids:
         if request_id not in request_by_id:
@@ -403,6 +485,96 @@ def reconcile_evidence(
             if isinstance(correlation_id, str) and correlation_id:
                 capture_correlation_ids.add(correlation_id)
 
+    artifact_observation_by_id: dict[str, dict[str, Any]] = {}
+    artifact_statuses: Counter[str] = Counter()
+    for observation in artifact_observations:
+        artifact_id = observation.get("artifact_id")
+        digest = observation.get("digest")
+        size = observation.get("size_bytes")
+        if not isinstance(artifact_id, str) or not artifact_id:
+            finding("INVALID_ARTIFACT_ID", "error",
+                    "An artifact observation has no valid artifact ID.")
+            continue
+        if artifact_id in artifact_observation_by_id:
+            finding(
+                "DUPLICATE_ARTIFACT_OBSERVATION", "error",
+                "An artifact ID has more than one pre-handoff observation.",
+                artifact_id_hash=_opaque_id(artifact_id),
+            )
+            continue
+        if observation.get("stage") != "pre_handoff" or observation.get("digest_algorithm") != "sha256":
+            finding(
+                "INVALID_ARTIFACT_OBSERVATION_STAGE", "error",
+                "An artifact observation has an unsupported stage or digest algorithm.",
+                artifact_id_hash=_opaque_id(artifact_id),
+            )
+        if not isinstance(digest, str) or len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
+            finding(
+                "INVALID_ARTIFACT_DIGEST", "error",
+                "An artifact observation does not contain a lowercase SHA-256 digest.",
+                artifact_id_hash=_opaque_id(artifact_id),
+            )
+        if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+            finding(
+                "INVALID_ARTIFACT_SIZE", "error",
+                "An artifact observation does not contain a valid byte count.",
+                artifact_id_hash=_opaque_id(artifact_id),
+            )
+        artifact_observation_by_id[artifact_id] = observation
+
+    handoff_by_id: dict[str, dict[str, Any]] = {}
+    for handoff in artifact_handoff_checks:
+        artifact_id = handoff.get("artifact_id")
+        status_value = handoff.get("status")
+        if not isinstance(artifact_id, str) or not artifact_id:
+            finding("INVALID_ARTIFACT_HANDOFF_ID", "error",
+                    "An artifact handoff check has no valid artifact ID.")
+            continue
+        if artifact_id in handoff_by_id:
+            finding(
+                "DUPLICATE_ARTIFACT_HANDOFF_CHECK", "error",
+                "An artifact has more than one handoff check in the same package.",
+                artifact_id_hash=_opaque_id(artifact_id),
+            )
+            continue
+        handoff_by_id[artifact_id] = handoff
+        artifact_statuses[str(status_value)] += 1
+        observation = artifact_observation_by_id.get(artifact_id)
+        if observation is None:
+            if status_value != "unknown":
+                finding(
+                    "HANDOFF_WITHOUT_OBSERVATION", "error",
+                    "An artifact handoff result has no matching pre-handoff observation.",
+                    artifact_id_hash=_opaque_id(artifact_id),
+                )
+            continue
+        baseline = observation.get("digest")
+        if handoff.get("baseline_digest") != baseline:
+            finding(
+                "ARTIFACT_BASELINE_MISMATCH", "error",
+                "The handoff check baseline differs from the signed pre-handoff digest.",
+                artifact_id_hash=_opaque_id(artifact_id),
+            )
+        observed_digest = handoff.get("observed_digest")
+        if status_value == "unchanged" and observed_digest != baseline:
+            finding(
+                "ARTIFACT_UNCHANGED_DIGEST_MISMATCH", "error",
+                "An artifact is labelled unchanged although its digest differs from baseline.",
+                artifact_id_hash=_opaque_id(artifact_id),
+            )
+        if status_value == "changed" and observed_digest == baseline:
+            finding(
+                "ARTIFACT_CHANGED_DIGEST_MISMATCH", "error",
+                "An artifact is labelled changed although its digest equals baseline.",
+                artifact_id_hash=_opaque_id(artifact_id),
+            )
+        if status_value not in ("unchanged", "changed", "missing", "unknown"):
+            finding(
+                "UNKNOWN_ARTIFACT_HANDOFF_STATUS", "error",
+                "An artifact handoff check has an unsupported status.",
+                artifact_id_hash=_opaque_id(artifact_id),
+            )
+
     shared_ids = sorted(noca_correlation_ids & capture_correlation_ids)
     if not capture_groups:
         finding(
@@ -458,6 +630,9 @@ def reconcile_evidence(
             "request_queue_events": sum(queued_ids.values()),
             "response_recorded_events": sum(response_ids.values()),
             "model_request_started_events": model_request_started,
+            "reserved_model_request_count": (
+                task_snapshot.get("used_requests") if isinstance(task_snapshot, dict) else None
+            ),
             "task_status_at_export": (
                 task_snapshot.get("status") if isinstance(task_snapshot, dict) else None
             ),
@@ -478,6 +653,12 @@ def reconcile_evidence(
             "collector_authenticity": "not_established",
             "network_path_coverage": "not_established",
         },
+        "artifacts": {
+            "pre_handoff_observations": len(artifact_observations),
+            "handoff_checks": len(artifact_handoff_checks),
+            "handoff_statuses": dict(sorted(artifact_statuses.items())),
+            "provenance_authenticity": "not_established",
+        },
         "linkage": {
             "shared_identifier_count": len(shared_ids),
             "shared_identifier_sha256": [_opaque_id(value) for value in shared_ids],
@@ -491,7 +672,10 @@ def reconcile_evidence(
             "host_network_path": "not_established",
             "collector_authenticity": "not_established",
             "human_operator_identity": "not_established",
-            "artifact_handoff": "not_established",
+            "artifact_observation": "present" if artifact_observations else "unknown",
+            "artifact_handoff": (
+                "checks_present" if artifact_handoff_checks else "unknown"
+            ),
         },
         "findings": findings,
         "limitations": [
@@ -501,5 +685,6 @@ def reconcile_evidence(
             "Shared identifiers are metadata and do not prove causality or action completion.",
             "Unsynchronised host clocks are not merged into a global causal timeline.",
             "Persisted approval decisions do not independently identify the human operator.",
+            "Artifact digests bind observed file bytes and later handoff bytes, not the identity or authenticity of the process producing them.",
         ],
     }
