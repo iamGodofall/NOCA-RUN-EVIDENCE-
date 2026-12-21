@@ -251,3 +251,23 @@ def test_writer_is_poisoned_after_fsync_failure(tmp_path, monkeypatch):
         journal.append_exchange(**kwargs)
     with pytest.raises(RuntimeError, match="poisoned"):
         journal.append_exchange(**kwargs)
+
+
+def test_capture_event_schema_requires_paired_digest_and_size(tmp_path):
+    from noca_evidence.collector import _validate_capture_event
+
+    journal = CaptureJournal(tmp_path / "capture.jsonl", collector_id="collector-schema-test")
+    record = journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="controller",
+        method="GET",
+        path="/",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    event = dict(record["event"])
+    event["response_bytes"] = None
+    with pytest.raises(ValueError, match="both be null or both be present"):
+        _validate_capture_event(event)
