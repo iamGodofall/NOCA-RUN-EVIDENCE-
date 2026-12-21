@@ -2,6 +2,7 @@
 
 ## 0.6.1 (unreleased)
 
+- Bound host-capture byte counters and elapsed-time fields to the signed 64-bit integer range accepted by the independent Go verifier, including streaming digest accumulation.
 - Align Python and Go embedded-capture observation counts when malformed observation payloads are rejected, while excluding malformed records from canonical-byte accounting.
 - Accept the current flat Native task-events response as well as the earlier wrapped envelope, and preserve complete source event objects including optional workflow context.
 - Expand Native/Codex SQLite exports to include the task snapshot, every step revision, all request records, and approval payloads and decisions within the same read-only transaction.
