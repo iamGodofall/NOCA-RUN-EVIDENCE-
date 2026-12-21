@@ -607,6 +607,9 @@ def test_proxy_check_config_rejects_invalid_listener_tls_material(tmp_path):
     certificate.write_text("not a certificate", encoding="utf-8")
     private_key.write_text("not a private key", encoding="utf-8")
     os.chmod(private_key, 0o600)
+    if os.name == "nt":
+        from noca_evidence.windows_acl import restrict_private_file
+        restrict_private_file(private_key)
     config.write_text(json.dumps({
         "listen_host": "0.0.0.0",
         "listen_port": 8443,
