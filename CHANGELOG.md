@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Add a dependency-free Go verifier for evidence format `noca-evidence/0.1`, independently checking strict JSON, canonical bytes, the SHA-256 chain, Ed25519 manifest signature, and public-key fingerprint.
+- Add a Python-signed golden cross-language fixture covering Unicode, large integers, nested values, negative zero, exponent thresholds, and float formatting.
+- Add Go tests for canonical float vectors, duplicate keys, invalid Unicode surrogate pairs, successful cross-language verification, and tamper rejection.
+- Add a 64 MiB bounded input read and strict UTF-8/duplicate-key handling to the Go verifier.
+- Preserve NOCA Lite session request and error counts in signed source metadata.
+
 ## 0.4.0
 
 - Add a read-only adapter for NOCA Lite session history in the separate version-1 `lite.sqlite3` store.
