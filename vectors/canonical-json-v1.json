@@ -1,0 +1,30 @@
+{
+  "profile": "noca-python-json-v1",
+  "note": "Python deterministic JSON profile; not RFC 8785/JCS.",
+  "vectors": [
+    {
+      "name": "sorted_keys_and_nested",
+      "value": {"z": [1, true, null], "a": {"café": "☕", "number": 1.25}},
+      "canonical_utf8": "{\"a\":{\"café\":\"☕\",\"number\":1.25},\"z\":[1,true,null]}",
+      "sha256": "8ddc7ddf0a07ebd233b92003418fb651bd5076e3551b116132b19a6caec74bb0"
+    },
+    {
+      "name": "unicode_and_escaping",
+      "value": {"line": "first\nsecond", "quote": "say \"hello\"", "slash": "/", "unicode": "Soshanguve — 東京"},
+      "canonical_utf8": "{\"line\":\"first\\nsecond\",\"quote\":\"say \\\"hello\\\"\",\"slash\":\"/\",\"unicode\":\"Soshanguve — 東京\"}",
+      "sha256": "057a94e8fbcf3b2b55491c76c2cd1f84a2d45f39bacc6ea68773d04eb0c643bf"
+    },
+    {
+      "name": "integer_and_float_profile",
+      "value": {"negative_zero": -0.0, "large_integer": 9007199254740993, "small_float": 1e-7, "whole_float": 2.0},
+      "canonical_utf8": "{\"large_integer\":9007199254740993,\"negative_zero\":-0.0,\"small_float\":1e-07,\"whole_float\":2.0}",
+      "sha256": "1d7ecfe75313f31916f6b203fdb230bebb0f8c4f850eda61d94c4f180092933d"
+    },
+    {
+      "name": "empty_containers",
+      "value": {"array": [], "object": {}, "null": null},
+      "canonical_utf8": "{\"array\":[],\"null\":null,\"object\":{}}",
+      "sha256": "446bca5d1aae3f0d9a5542bfa7a3ce554e6937da3027e0700418d5cb87f0d499"
+    }
+  ]
+}
