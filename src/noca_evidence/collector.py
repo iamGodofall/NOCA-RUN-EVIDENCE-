@@ -391,7 +391,7 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
     # permits an arbitrary number. Preserve the source value and truncate only
     # the validation copy to the precision supported by datetime.
     parseable_timestamp = timestamp
-    fraction = re.search(r"\\.([0-9]+)", parseable_timestamp)
+    fraction = re.search(r"\.([0-9]+)", parseable_timestamp)
     if fraction and len(fraction.group(1)) > 6:
         parseable_timestamp = (
             parseable_timestamp[:fraction.start(1)]
