@@ -67,3 +67,115 @@ func TestUppercaseSignatureHexRejected(t *testing.T) {
  result := verify(p, filepath.Join("testdata", "python-public.pem"), "")
  if result["valid"] != false { t.Fatalf("uppercase signature accepted: %#v", result) }
 }
+
+
+func loadHostCaptureFixture(t *testing.T) map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "host-capture-record.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := decodeStrict(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, ok := obj(value)
+	if !ok {
+		t.Fatal("host capture fixture must be an object")
+	}
+	return record
+}
+
+func makeHostCapturePackageEvents(record map[string]any) []any {
+	collectorID, _ := str(record["collector_id"])
+	recordHash, _ := str(record["record_hash"])
+	header := map[string]any{
+		"event_type": "host_capture_journal_header",
+		"payload": map[string]any{
+			"journal_format": hostCaptureFormat,
+			"collector_id": collectorID,
+			"record_count": json.Number("1"),
+			"journal_final_hash": recordHash,
+			"journal_integrity": "verified",
+			"collector_authenticity": "not_established",
+			"payload_retention": "digest_only",
+		},
+	}
+	observation := map[string]any{
+		"event_type": "host_capture_observation",
+		"payload": map[string]any{"collector_record": record},
+	}
+	return []any{
+		map[string]any{"event": header},
+		map[string]any{"event": observation},
+	}
+}
+
+func TestPythonGeneratedHostCaptureJournalVerifiesInGo(t *testing.T) {
+	record := loadHostCaptureFixture(t)
+	status, errorsOut := verifyEmbeddedHostCapture(makeHostCapturePackageEvents(record))
+	if status != "verified" {
+		t.Fatalf("expected verified host capture chain, status=%s errors=%v", status, errorsOut)
+	}
+	if len(errorsOut) != 0 {
+		t.Fatalf("unexpected host capture errors: %v", errorsOut)
+	}
+}
+
+func TestHostCaptureTamperingRejectedByGo(t *testing.T) {
+	record := loadHostCaptureFixture(t)
+	event, ok := obj(record["event"])
+	if !ok {
+		t.Fatal("fixture event must be an object")
+	}
+	event["response_bytes"] = json.Number("999")
+	status, errorsOut := verifyEmbeddedHostCapture(makeHostCapturePackageEvents(record))
+	if status != "invalid" || len(errorsOut) == 0 {
+		t.Fatalf("tampered host capture was accepted: status=%s errors=%v", status, errorsOut)
+	}
+}
+
+func TestHostCaptureSemanticContradictionRejectedAfterRehash(t *testing.T) {
+	record := loadHostCaptureFixture(t)
+	event, ok := obj(record["event"])
+	if !ok {
+		t.Fatal("fixture event must be an object")
+	}
+	event["outcome"] = "transport_error"
+	event["http_status"] = nil
+	collectorID, _ := str(record["collector_id"])
+	sequence := record["sequence"]
+	previous, _ := str(record["previous_hash"])
+	body := map[string]any{
+		"format": hostCaptureFormat,
+		"collector_id": collectorID,
+		"sequence": sequence,
+		"previous_hash": previous,
+		"event": event,
+	}
+	canonicalBody, err := canonical(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record["record_hash"] = sha(append([]byte(hostCaptureEventDomain), canonicalBody...))
+	status, errorsOut := verifyEmbeddedHostCapture(makeHostCapturePackageEvents(record))
+	if status != "invalid" || !strings.Contains(strings.Join(errorsOut, " "), "transport_error") {
+		t.Fatalf("semantically invalid but rehashed event was accepted: status=%s errors=%v", status, errorsOut)
+	}
+}
+
+func TestOrphanedHostCaptureObservationRejected(t *testing.T) {
+	record := loadHostCaptureFixture(t)
+	events := makeHostCapturePackageEvents(record)
+	status, errorsOut := verifyEmbeddedHostCapture(events[1:])
+	if status != "invalid" || !strings.Contains(strings.Join(errorsOut, " "), "without a header") {
+		t.Fatalf("orphaned host capture observation was accepted: status=%s errors=%v", status, errorsOut)
+	}
+}
+
+func TestPackagesWithoutHostCaptureRemainSupported(t *testing.T) {
+	status, errorsOut := verifyEmbeddedHostCapture([]any{})
+	if status != "not_present" || len(errorsOut) != 0 {
+		t.Fatalf("ordinary evidence package status=%s errors=%v", status, errorsOut)
+	}
+}
