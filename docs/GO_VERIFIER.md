@@ -48,6 +48,7 @@ Capture byte counts and elapsed-time nanoseconds are restricted to non-negative 
 
 Malformed embedded observations count toward the aggregate 25,000-record ceiling in both implementations, including observations whose payload is not an object. Valid observations are still checked against their zero-based sequence before the count advances. This prevents malformed records from bypassing the resource limit without shifting valid sequence validation.
 Python now emits each aggregate record, aggregate byte, and per-journal byte limit diagnostic once, matching the Go verifier's bounded reporting and avoiding error-list growth proportional to every excess record or byte.
+Python and Go also count every embedded journal header toward the same 32-group ceiling, including malformed header payloads, and report the excess-group limit once.
 
 ## Assurance boundaries
 
