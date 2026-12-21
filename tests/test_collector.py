@@ -291,3 +291,27 @@ def test_capture_export_accepts_external_run_id(tmp_path):
     )
     run_id, events, _ = normalize_capture_journal(journal_path, run_id="noca-task-abc123")
     assert run_id == "noca-task-abc123"
+
+
+def test_capture_journal_rejects_non_lf_record_separators(tmp_path):
+    path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(path, collector_id="collector-framing-test")
+    common = dict(
+        capture_type="controller_exchange",
+        boundary="controller",
+        method="GET",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    journal.append_exchange(path="/one", **common)
+    journal.append_exchange(path="/two", **common)
+    first, second = path.read_bytes().splitlines(keepends=True)
+
+    # CR is a line boundary to bytes.splitlines(), but it is not the journal's
+    # declared LF record delimiter. Accepting it creates ambiguous framing.
+    path.write_bytes(first.rstrip(b"\\n") + b"\\r" + second)
+    result = verify_capture_journal(path)
+    assert result["valid"] is False
+    assert any("LF-only line endings" in error for error in result["errors"])
