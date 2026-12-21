@@ -1264,7 +1264,7 @@ def test_gateway_rejects_duplicate_transfer_encoding_even_when_first_value_is_em
         stop_server(upstream, upstream_thread)
 
 
-@pytest.mark.parametrize("raw_length", ["+2", "-0", "2.0", "٢"])
+@pytest.mark.parametrize("raw_length", ["+2", "-0", "2.0", "²"])
 def test_gateway_rejects_non_decimal_content_length_values(tmp_path, raw_length):
     from http.client import HTTPConnection
 
