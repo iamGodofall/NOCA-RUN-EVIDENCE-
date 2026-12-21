@@ -601,3 +601,52 @@ def test_committed_controller_gateway_example_validates_with_fixture_credentials
     assert all(route.forward_authorization is False for route in config.routes)
     assert all(route.require_bearer_file == token_file.resolve() for route in config.routes)
     assert all(route.upstream_bearer_file == token_file.resolve() for route in config.routes)
+
+
+def test_truncated_upstream_response_is_recorded_incomplete_and_never_released(tmp_path):
+    class TruncatedHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *_args):
+            return
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            self.rfile.read(length)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", "10")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(b"part")
+            self.wfile.flush()
+            self.close_connection = True
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), TruncatedHandler)
+    upstream_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+    upstream_thread.start()
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "truncated-response.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-truncated-response-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request = Request(
+        base + "/v1/chat/completions",
+        data=b'{"command":"test"}',
+        method="POST",
+    )
+    try:
+        with pytest.raises(HTTPError) as error:
+            urlopen(request, timeout=3)
+        assert error.value.code == 502
+        body = json.loads(error.value.read())
+        assert body["error"] == "upstream_response_incomplete"
+        assert body["outcome"] == "response_incomplete"
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["outcome"] == "response_incomplete"
+        assert record["event"]["http_status"] == 200
+        assert record["event"]["response_bytes"] == 4
+        assert record["event"]["response_sha256"] == hashlib.sha256(b"part").hexdigest()
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
