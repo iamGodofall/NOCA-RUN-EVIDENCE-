@@ -6,21 +6,24 @@ equivalent to a live NOCA installation test.
 
 ## Latest engineering-branch validation
 
-Commit `3299aaa44859a9ee6b6b449836736a09570d6cde` passed GitHub Actions run
-[50785001021](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50785001021).
+Source and workflow commit `669d7e19f31f567aac2a0cb6a52c83a4c492bdd3`
+passed [GitHub Actions run 50786913551](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50786913551).
 
 - Ubuntu Python 3.11, 3.12, 3.13, 3.14 and 3.15: 305 tests passed on each version.
 - Native Windows with Python 3.15: 302 tests passed, 3 platform-specific skips.
 - Native macOS with Python 3.15: 305 tests passed.
-- Go 1.27.5: compiler, vet, unit tests and native executable checks passed on Linux, Windows and macOS.
-- Native Go CLI smoke test on each operating system: accepted the checked-in Python-signed golden package, rejected a wrong independently supplied fingerprint, and rejected a modified package.
+- Go 1.27.5: compiler, vet, unit tests, native builds and CLI checks passed on Linux, Windows and macOS.
+- The Go CLI accepted the Python-signed golden package and rejected an incorrect trusted-key fingerprint and a modified package on all three operating systems.
+- `govulncheck` 1.11.0 reported no reachable Go vulnerabilities.
+- `pip-audit` 2.10.1 scanned 31 installed third-party distributions and reported no known vulnerabilities.
+- CodeQL security-extended analysis completed and uploaded results for Python and Go.
 - Distribution: source archive and wheel built, Twine metadata validation passed, wheel installed in a clean environment, five standalone Go binaries cross-compiled, CycloneDX 1.6 SBOM generated and validated, and all eight SHA-256 manifest entries independently checked.
 
 The retained validation artifact is `noca-run-evidence-distribution-validation`,
-artifact ID `17430792468`, size 17,551,432 bytes, with GitHub artifact digest
-`sha256:c6e5fc135485706d7c184b30c708e88d45f14e7b432257647771fed0933d5e30`.
+artifact ID `17431638736`, size 17,551,871 bytes, with GitHub artifact digest
+`sha256:e3715c64d99cc9c1a16e90085dbc710f7774d34b9bf4aef736c24efd2c9b8434`.
 The downloaded ZIP digest was independently recalculated and matched GitHub.
-The artifact expires on 2027-03-21.
+All eight entries in `SHA256SUMS` passed. The artifact expires on 2027-03-21.
 
 The PR attestation job was skipped because the run was triggered by a pull
 request. Signed SLSA provenance and SBOM attestation are configured for
@@ -44,9 +47,10 @@ cross-compiled and format-checked, not executed by the current native CI jobs.
 
 - CodeQL security-extended analysis runs for Python and Go on pull requests,
   pushes to `main`, and weekly scheduled scans. The Go analysis uses
-  autobuild with Go 1.27.5.
-- `pip-audit` 2.10.1 audits the installed Python project environment.
-  A clean audit is required before distribution packaging.
+  an explicit instrumented `go build ./...` from the nested `go-verifier/` module with Go 1.27.5.
+- `pip-audit` 2.10.1 audits the installed third-party Python dependencies.
+  It excludes the local project distribution itself and requires a clean audit
+  before distribution packaging.
 - `govulncheck` 1.11.0 scans reachable vulnerabilities in the Go verifier
   and its standard-library dependencies.
 - Dependabot checks pip, Go modules and GitHub Actions weekly. Non-major
