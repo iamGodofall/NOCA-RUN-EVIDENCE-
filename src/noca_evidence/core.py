@@ -1,6 +1,9 @@
 """Evidence package creation and strict verification."""
 import json
+import math
 import re
+import sys
+import threading
 from pathlib import Path
 from typing import Any
 from cryptography.exceptions import InvalidSignature
@@ -10,6 +13,8 @@ from .signing import load_private, load_public, fingerprint, sign_manifest
 
 MAX_JSON_INPUT_BYTES = 64 * 1024 * 1024  # 64 MiB; bounded before JSON parsing.
 MAX_JSON_NESTING = 1000
+_JSON_PARSE_LOCK = threading.RLock()
+_JSON_PARSE_RECURSION_LIMIT = 5000
 
 TOP_LEVEL_KEYS = {"format", "run_id", "hash_algorithm", "signature_algorithm",
                   "event_count", "genesis_hash", "final_hash", "events",
@@ -200,24 +205,74 @@ def _check_json_nesting(text: str, max_depth: int = MAX_JSON_NESTING) -> None:
         elif char in "]}":
             depth -= 1
 
-def load_json(path: str) -> Any:
-    """Load strict JSON while bounding input bytes before parsing.
+def parse_json_text(value: str) -> Any:
+    """Parse untrusted JSON with duplicate-key, numeric, Unicode and depth checks."""
+    if not isinstance(value, str):
+        raise ValueError("JSON text must be a string")
+    try:
+        encoded = value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError as exc:
+        raise ValueError(f"JSON text contains invalid Unicode: {exc}") from exc
+    if len(encoded) > MAX_JSON_INPUT_BYTES:
+        raise ValueError(
+            f"JSON input exceeds the {MAX_JSON_INPUT_BYTES}-byte limit"
+        )
+    _check_json_nesting(value)
 
-    The limit is intentionally fixed for this CLI release. It bounds the raw
-    input buffer, not total parser memory or CPU; callers should still apply
-    operating-system resource limits when processing hostile files.
-    """
-    def reject_constant(value):
-        raise ValueError(f"invalid JSON numeric constant: {value}")
+    def reject_constant(constant: str):
+        raise ValueError(f"invalid JSON numeric constant: {constant}")
+
+    def parse_finite_float(token: str) -> float:
+        number = float(token)
+        if not math.isfinite(number):
+            raise ValueError("JSON floating-point value is outside the finite range")
+        return number
 
     def reject_duplicate_keys(pairs):
         result = {}
-        for key, value in pairs:
+        for key, item in pairs:
             if key in result:
                 raise ValueError(f"duplicate JSON object key: {key}")
-            result[key] = value
+            result[key] = item
         return result
 
+    def validate_unicode(parsed):
+        pending = [parsed]
+        while pending:
+            item = pending.pop()
+            if isinstance(item, str):
+                try:
+                    item.encode("utf-8", errors="strict")
+                except UnicodeEncodeError as exc:
+                    raise ValueError("JSON contains an invalid Unicode surrogate") from exc
+            elif isinstance(item, dict):
+                pending.extend(item.keys())
+                pending.extend(item.values())
+            elif isinstance(item, list):
+                pending.extend(item)
+
+    try:
+        with _JSON_PARSE_LOCK:
+            previous_limit = sys.getrecursionlimit()
+            try:
+                if previous_limit < _JSON_PARSE_RECURSION_LIMIT:
+                    sys.setrecursionlimit(_JSON_PARSE_RECURSION_LIMIT)
+                parsed = json.loads(
+                    value,
+                    parse_constant=reject_constant,
+                    parse_float=parse_finite_float,
+                    object_pairs_hook=reject_duplicate_keys,
+                )
+            finally:
+                if previous_limit < _JSON_PARSE_RECURSION_LIMIT:
+                    sys.setrecursionlimit(previous_limit)
+        validate_unicode(parsed)
+        return parsed
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError(f"invalid or excessively nested JSON text: {exc}") from exc
+
+def load_json(path: str) -> Any:
+    """Load strict UTF-8 JSON with bounded input bytes before parsing."""
     with Path(path).open("rb") as source:
         raw = source.read(MAX_JSON_INPUT_BYTES + 1)
     if len(raw) > MAX_JSON_INPUT_BYTES:
@@ -226,15 +281,9 @@ def load_json(path: str) -> Any:
         )
     try:
         decoded = raw.decode("utf-8", errors="strict")
-        _check_json_nesting(decoded)
-        return json.loads(
-            decoded,
-            parse_constant=reject_constant,
-            object_pairs_hook=reject_duplicate_keys,
-        )
-    except (UnicodeDecodeError, RecursionError) as exc:
+    except UnicodeDecodeError as exc:
         raise ValueError(f"invalid or excessively nested JSON input: {exc}") from exc
-
+    return parse_json_text(decoded)
 
 def write_json(path: str, value: Any) -> None:
     Path(path).write_bytes(canonical_json(value) + b"\n")
