@@ -384,3 +384,73 @@ def test_write_json_rejects_oversized_output(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="JSON output exceeds"):
         core.write_json(str(output), {"payload": "x" * 256})
     assert not output.exists()
+
+
+def test_generated_private_key_is_owner_only(tmp_path):
+    import os
+    from noca_evidence.signing import generate_keypair
+
+    private = tmp_path / "private.pem"
+    public = tmp_path / "public.pem"
+    generate_keypair(str(private), str(public))
+    assert private.is_file()
+    if os.name != "nt":
+        assert private.stat().st_mode & 0o077 == 0
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX permission bits are not equivalent to Windows ACLs")
+def test_private_key_loader_rejects_group_or_other_permissions(keys):
+    import os
+    from noca_evidence.signing import load_private
+
+    private, _ = keys
+    os.chmod(private, 0o644)
+    with pytest.raises(ValueError, match="permissions must not grant group or other access"):
+        load_private(private)
+
+
+def test_private_key_loader_rejects_symbolic_links(keys, tmp_path):
+    from noca_evidence.signing import load_private
+
+    private, _ = keys
+    link = tmp_path / "private-link.pem"
+    try:
+        link.symlink_to(private)
+    except (OSError, NotImplementedError):
+        pytest.skip("symbolic link creation is unavailable")
+    with pytest.raises(ValueError, match="symbolic link"):
+        load_private(str(link))
+
+
+def test_key_loader_rejects_oversized_key_files(tmp_path):
+    from noca_evidence.signing import load_public
+
+    oversized = tmp_path / "oversized-public.pem"
+    oversized.write_bytes(b"x" * (64 * 1024 + 1))
+    with pytest.raises(ValueError, match="exceeds the 65536-byte limit"):
+        load_public(str(oversized))
+
+
+def test_keypair_creation_removes_new_private_key_when_public_path_exists(tmp_path):
+    from noca_evidence.signing import generate_keypair
+
+    private = tmp_path / "private.pem"
+    public = tmp_path / "public.pem"
+    public.write_text("existing public material", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        generate_keypair(str(private), str(public))
+    assert not private.exists()
+    assert public.read_text(encoding="utf-8") == "existing public material"
+
+
+def test_write_json_is_atomic_owner_only_and_replaces_existing_file(tmp_path):
+    import os
+    from noca_evidence.core import write_json, load_json
+
+    output = tmp_path / "evidence.json"
+    output.write_text("partial previous contents", encoding="utf-8")
+    write_json(str(output), {"events": [{"event_type": "run_started", "payload": {}}]})
+    assert load_json(str(output))["events"][0]["event_type"] == "run_started"
+    if os.name != "nt":
+        assert output.stat().st_mode & 0o077 == 0
+    assert not list(tmp_path.glob(".evidence.json.*.tmp"))
