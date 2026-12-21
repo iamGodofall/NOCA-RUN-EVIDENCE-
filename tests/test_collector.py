@@ -917,6 +917,33 @@ def test_capture_event_rejects_non_rfc3339_timestamp_forms(tmp_path, timestamp):
     with pytest.raises(ValueError, match="RFC 3339"):
         _validate_capture_event(event)
 
+def test_embedded_capture_observation_after_malformed_header_is_orphaned(tmp_path):
+    from noca_evidence.collector import (
+        normalize_capture_journal,
+        verify_embedded_capture_events,
+    )
+
+    path = tmp_path / "malformed-header.jsonl"
+    journal = CaptureJournal(path, collector_id="malformed-header-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="computer-controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    _, events, _ = normalize_capture_journal(path)
+    events[0]["payload"] = "malformed"
+
+    status, errors = verify_embedded_capture_events(events)
+
+    assert status == "invalid"
+    assert any("without a group header" in error for error in errors)
+
+
 def test_capture_journal_reports_missing_file_as_invalid_result(tmp_path):
     path = tmp_path / "missing.jsonl"
 
