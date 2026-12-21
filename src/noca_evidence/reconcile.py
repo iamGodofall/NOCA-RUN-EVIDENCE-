@@ -217,6 +217,9 @@ def reconcile_evidence(
             if isinstance(value, str) and value and len(value) <= 256:
                 noca_correlation_ids.add(value)
 
+    noca_correlation_ids.update(request_by_id)
+    noca_correlation_ids.update(event_request_ids)
+
     for request_id, record in request_by_id.items():
         if queued_ids[request_id] == 0:
             finding(
