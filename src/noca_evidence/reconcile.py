@@ -92,6 +92,8 @@ def reconcile_evidence(
     events = package["events"]
     run_id = package.get("run_id")
     source_headers: list[dict[str, Any]] = []
+    lite_headers: list[dict[str, Any]] = []
+    lite_request_records: list[dict[str, Any]] = []
     step_records: list[dict[str, Any]] = []
     request_records: list[dict[str, Any]] = []
     noca_events: list[dict[str, Any]] = []
@@ -116,6 +118,12 @@ def reconcile_evidence(
         if event_type == "noca_export_header":
             if payload is not None:
                 source_headers.append(payload)
+        elif event_type == "noca_lite_export_header":
+            if payload is not None:
+                lite_headers.append(payload)
+        elif event_type == "noca_lite_request":
+            if payload is not None:
+                lite_request_records.append(payload)
         elif event_type == "noca_step_revision":
             if payload is not None:
                 step_records.append(payload)
@@ -173,9 +181,18 @@ def reconcile_evidence(
     if len(source_headers) > 1:
         finding("MULTIPLE_NOCA_EXPORT_HEADERS", "error",
                 "More than one NOCA task export header exists in one package.")
+    if len(lite_headers) > 1:
+        finding("MULTIPLE_NOCA_LITE_EXPORT_HEADERS", "error",
+                "More than one NOCA Lite export header exists in one package.")
+    if source_headers and lite_headers:
+        finding("MIXED_NOCA_SOURCE_TYPES", "error",
+                "Native/Codex task evidence and Lite session evidence must not share one package.")
     source_header = source_headers[0] if source_headers else None
+    lite_header = lite_headers[0] if lite_headers else None
     task_id = source_header.get("task_id") if source_header else None
     task_snapshot = source_header.get("task_snapshot") if source_header else None
+    session_id = lite_header.get("session_id") if lite_header else None
+
     if not isinstance(task_id, str) or not task_id:
         if source_header is not None:
             finding("INVALID_NOCA_TASK_ID", "error",
@@ -189,6 +206,60 @@ def reconcile_evidence(
                 expected_run_id=expected_run_id,
                 package_run_id=run_id,
             )
+
+    if lite_header is not None:
+        if not isinstance(session_id, str) or not session_id:
+            finding("INVALID_NOCA_LITE_SESSION_ID", "error",
+                    "The NOCA Lite export header contains no valid session ID.")
+        else:
+            expected_run_id = f"noca-lite:{session_id}"
+            if run_id != expected_run_id:
+                finding(
+                    "LITE_SESSION_RUN_ID_MISMATCH", "error",
+                    "Package run_id does not match the session ID in the NOCA Lite export header.",
+                    expected_run_id=expected_run_id,
+                    package_run_id=run_id,
+                )
+
+    if lite_header is None and lite_request_records:
+        finding("LITE_REQUESTS_WITHOUT_HEADER", "error",
+                "NOCA Lite request records exist without a session export header.")
+
+    lite_last_seq = 0
+    lite_error_count = 0
+    for lite_request in lite_request_records:
+        if session_id is not None and lite_request.get("session_id") != session_id:
+            finding("LITE_REQUEST_SESSION_ID_MISMATCH", "error",
+                    "A Lite request belongs to a different session.")
+        seq = lite_request.get("noca_request_seq")
+        if isinstance(seq, bool) or not isinstance(seq, int) or seq <= lite_last_seq:
+            finding("NON_MONOTONIC_LITE_REQUEST_SEQUENCE", "error",
+                    "Lite request sequence values are missing, invalid or non-monotonic.")
+        else:
+            lite_last_seq = seq
+        if lite_request.get("response_body_available") is not False:
+            finding("LITE_RESPONSE_BODY_CLAIM_MISMATCH", "error",
+                    "Lite export must explicitly state that response bodies are unavailable.")
+        if lite_request.get("response_bodies_in_source_store") is not False:
+            finding("LITE_SOURCE_RESPONSE_BODY_CLAIM_MISMATCH", "error",
+                    "Lite source-store response body availability claim is inconsistent.")
+        status_code = lite_request.get("status_code")
+        error = lite_request.get("error")
+        if error is not None or (
+            isinstance(status_code, int) and not isinstance(status_code, bool) and status_code >= 400
+        ):
+            lite_error_count += 1
+
+    if lite_header is not None:
+        if lite_header.get("request_count") != len(lite_request_records):
+            finding("LITE_REQUEST_COUNT_MISMATCH", "error",
+                    "Lite export header request_count differs from the embedded request rows.")
+        if lite_header.get("error_count") != lite_error_count:
+            finding("LITE_ERROR_COUNT_MISMATCH", "error",
+                    "Lite export header error_count differs from the embedded request rows.")
+        if lite_header.get("response_bodies_in_source_store") is not False:
+            finding("LITE_HEADER_RESPONSE_BODY_CLAIM_MISMATCH", "error",
+                    "Lite export header incorrectly claims response-body availability.")
 
     request_by_id: dict[str, dict[str, Any]] = {}
     for record in request_records:
@@ -679,6 +750,13 @@ def reconcile_evidence(
         if source_header
         else "not_available"
     )
+    lite_session_completeness = (
+        "snapshot_scoped"
+        if lite_header and lite_header.get("completeness_claimed") is True
+        else "export_scope_only"
+        if lite_header
+        else "not_available"
+    )
 
     return {
         "format": FORMAT,
@@ -705,6 +783,14 @@ def reconcile_evidence(
             "task_revision_at_export": (
                 task_snapshot.get("revision") if isinstance(task_snapshot, dict) else None
             ),
+        },
+        "lite_session": {
+            "session_id": session_id,
+            "status_at_export": lite_header.get("session_status_at_export") if lite_header else None,
+            "database_snapshot_completeness": lite_session_completeness,
+            "request_records": len(lite_request_records),
+            "error_records": lite_error_count,
+            "response_bodies_available": False if lite_header else None,
         },
         "capture": {
             "journal_groups": len(capture_groups),
@@ -733,6 +819,7 @@ def reconcile_evidence(
         },
         "coverage": {
             "task_database": task_completeness,
+            "lite_session_database": lite_session_completeness,
             "model_traffic": "observations_present" if capture_types.get("model_exchange") else "unknown",
             "controller_traffic": "observations_present" if capture_types.get("controller_exchange") else "unknown",
             "host_network_path": "not_established",
