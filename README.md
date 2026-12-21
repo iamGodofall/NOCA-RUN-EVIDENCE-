@@ -221,6 +221,29 @@ Current limitations include:
 
 Do not treat this experimental tool as a production compliance, forensic, or non-repudiation system without independent review and stronger trust infrastructure.
 
+## Verify build provenance and SBOM attestations
+
+Successful pushes to `main` and version-tag builds publish signed GitHub artifact attestations. Build provenance covers the wheel, source archive, checksum manifest, CycloneDX SBOM and standalone verifier binaries. The CycloneDX SBOM attestation describes the Python wheel and source archive. Pull-request runs do not produce release attestations.
+
+After downloading the distribution artifact and extracting it, verify the wheel's SLSA provenance:
+
+```bash
+gh attestation verify dist/noca_run_evidence-0.6.0-py3-none-any.whl \
+  --repo iamGodofall/NOCA-RUN-EVIDENCE- \
+  --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml
+```
+
+Verify the CycloneDX SBOM attestation for the same wheel:
+
+```bash
+gh attestation verify dist/noca_run_evidence-0.6.0-py3-none-any.whl \
+  --repo iamGodofall/NOCA-RUN-EVIDENCE- \
+  --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml \
+  --predicate-type https://cyclonedx.org/bom
+```
+
+These commands require the GitHub CLI and an online connection to GitHub. See the [GitHub CLI attestation verification manual](https://cli.github.com/manual/gh_attestation_verify). Build attestations establish the published workflow identity and artifact provenance. They do not prove the truth or authenticity of NOCA events contained in a signed evidence package.
+
 ## Development and tests
 
 ```bash
