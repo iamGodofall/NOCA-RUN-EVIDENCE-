@@ -168,7 +168,7 @@ func TestOrphanedHostCaptureObservationRejected(t *testing.T) {
 	record := loadHostCaptureFixture(t)
 	events := makeHostCapturePackageEvents(record)
 	status, errorsOut := verifyEmbeddedHostCapture(events[1:])
-	if status != "invalid" || !strings.Contains(strings.Join(errorsOut, " "), "without a header") {
+	if status != "invalid" || !strings.Contains(strings.Join(errorsOut, " "), "without a group header") {
 		t.Fatalf("orphaned host capture observation was accepted: status=%s errors=%v", status, errorsOut)
 	}
 }
