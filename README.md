@@ -171,6 +171,54 @@ exclusive network-path coverage. See
 [HOST_CAPTURE_JOURNAL.md](docs/HOST_CAPTURE_JOURNAL.md) for deployment details,
 trade-offs and assurance limits.
 
+## Full evidence assembly and reconciliation
+
+Native/Codex task snapshots and host journals are combined with one command:
+
+~~~bash
+noca-evidence create-noca-evidence \
+  --state-dir /path/to/noca/state \
+  --task-id YOUR_NOCA_TASK_ID \
+  --capture-journal model-router.jsonl target-vm.jsonl \
+  --output task-evidence.json \
+  --private-key signing-key.pem
+~~~
+
+Lite sessions use their separate Lite store and a parallel command:
+
+~~~bash
+noca-evidence create-noca-lite-evidence \
+  --state-dir /path/to/noca/state \
+  --session-id YOUR_NOCA_LITE_SESSION_ID \
+  --capture-journal model-router.jsonl target-vm.jsonl \
+  --output lite-session-evidence.json \
+  --private-key signing-key.pem
+~~~
+
+Reconcile a signed package after verifying its signature and independently
+trusted public-key fingerprint:
+
+~~~bash
+noca-evidence reconcile \
+  --input task-evidence.json \
+  --public-key evidence-public-key.pem \
+  --expected-fingerprint TRUSTED_PUBLIC_KEY_SHA256 \
+  --output reconciliation.json
+~~~
+
+Exit codes are machine-readable: 0 correlated, 2 signature/chain failure,
+3 semantic inconsistency, 4 incomplete host response, 5 unknown linkage.
+“Correlated” means an explicit shared identifier agrees. It is not proof of
+causality, source authenticity or complete network-path coverage.
+
+The reconciler cross-checks request lifecycle events, approval decisions,
+step revisions, reserved model-request accounting, multiple host collector
+chains and artifact observation-to-handoff digests. Lite mode is checked
+against its own session/request schema and explicitly reports missing
+response bodies. See
+[RECONCILIATION.md](docs/RECONCILIATION.md) for precise status meanings,
+checks and assurance limits.
+
 ## NOCA adapters
 
 ### Import a task-event snapshot
