@@ -8,20 +8,20 @@ While the task still exists in its sandbox, export its event snapshot:
 
     noca task events cua-1 --task-id example > events.json
 
-The current documented host command exposes `--limit`; its task-event protocol returns a JSON envelope containing `command`, `task_id`, `ok`, and `data.events`. Import the saved response:
+The current Native implementation emits a flat JSON object containing top-level `task_id` and `events`. Earlier or alternate builds may emit the wrapped `command`, `task_id`, `ok`, and `data.events` envelope. The adapter accepts both formats and preserves full source event objects. Import the saved response:
 
     noca-evidence create-noca \
       --input events.json \
       --output example-evidence.json \
       --private-key signing-key.pem
 
-The adapter preserves the returned event sequence (`seq`), kind and data. It checks task identity and strictly increasing source sequence numbers across supplied files. The current CLI does not expose a public continuation cursor, so repeated `--limit` calls are not a documented pagination workflow; prefer the single unbounded whole-log response. Sequence gaps are valid because the source sequence is database-global. The adapter records `completeness_claimed=false`: a returned snapshot does not prove that all task events were exported.
+The adapter preserves the returned event sequence (`seq`), kind, data, and the full source event object, including optional `type` and `workflow_context`. It checks task identity and strictly increasing source sequence numbers across supplied files. The current CLI does not expose a public continuation cursor, so repeated `--limit` calls are not a documented pagination workflow; prefer the single unbounded whole-log response. Sequence gaps are valid because the source sequence is database-global. The adapter records `completeness_claimed=false`: a returned snapshot does not prove that all task events were exported.
 
 The current CLI reference states that omitting `--limit` returns the whole task event log; supplying `--limit N` returns only the most recent N events. Prefer the unbounded command above when capturing a complete task-log snapshot. This is still a point-in-time CLI response, not an authenticated export checkpoint: the response does not itself prove source authenticity, and there is no documented public continuation cursor or external JSONL sink/webhook. If you use `--limit`, record that the capture is intentionally bounded and do not call it a complete history. NVIDIA/NOCA issue [#73](https://github.com/NVIDIA/NOCA/issues/73), opened December 20, 2026, specifically proposes a stable event export or hook for external audit consumers, including approval decisions and completion evidence. Until a stable interface exists, preserve the raw response and record the exact collection scope.
 
 ## 2. Experimental fallback: direct SQLite snapshot
 
-The current native agent stores task state under the sandbox state directory, normally `/app/.noca_runs/tasks.sqlite3`. If an operator can securely copy that database before sandbox teardown, the adapter can read the supported schema version 1 in a read-only SQLite transaction:
+The current native agent stores task state under the sandbox state directory, normally `/app/.noca_runs/tasks.sqlite3`. If an operator can securely copy that database before sandbox teardown, the adapter reads schema version 1 in a read-only SQLite transaction. The export includes the task row, all step revisions, all request payloads and responses (including approval decisions), and all matching events:
 
     noca-evidence create-noca-db \
       --state-dir ./copied-agent-state \
@@ -29,7 +29,7 @@ The current native agent stores task state under the sandbox state directory, no
       --output example-evidence.json \
       --private-key signing-key.pem
 
-This path depends on NOCA's internal SQLite schema and is therefore a compatibility-sensitive fallback, not a stable public integration. Note that current NOCA Lite sessions use a separate `lite.sqlite3` database; this adapter supports the native task `tasks.sqlite3` schema only and does not capture Lite request history. NVIDIA/NOCA issue #73 explicitly describes the fragility of requiring external tools to read internal SQLite before sandbox cleanup. Its completeness statement is limited to matching rows visible in one database snapshot; it does not prove the database was authentic or unmodified before collection.
+This path depends on NOCA's internal SQLite schema and is therefore a compatibility-sensitive fallback, not a stable public integration. Note that current NOCA Lite sessions use a separate `lite.sqlite3` database; this adapter supports the native task `tasks.sqlite3` schema only and does not capture Lite request history. NVIDIA/NOCA issue #73 explicitly describes the fragility of requiring external tools to read internal SQLite before sandbox cleanup. Its completeness statement is limited to matching rows visible in one database snapshot; it does not prove the database was authentic or unmodified before collection. Task queries, plans, step results, request payloads and responses are included in the signed package. Protect the output as sensitive operational data.
 
 ## 3. Verify independently
 
