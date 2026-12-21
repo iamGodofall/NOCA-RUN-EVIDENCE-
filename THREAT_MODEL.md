@@ -25,7 +25,7 @@
 
 ## Key custody
 
-The private key must be held by a trusted signing component outside the untrusted agent process and sandbox. Production deployments should use hardware-backed key storage or a dedicated signing service with narrowly scoped authorization. This v0.2.2 implementation uses an unencrypted PEM key for local development only; it is not a production key-management system.
+The private key must be held by a trusted signing component outside the untrusted agent process and sandbox. Production deployments should use hardware-backed key storage or a dedicated signing service with narrowly scoped authorization. This v0.2.6 implementation uses an unencrypted PEM key for local development only; it is not a production key-management system.
 
 ## Verification rule
 
