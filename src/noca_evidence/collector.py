@@ -577,7 +577,7 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
                 errors.append(f"host capture observation {event_index} record is not an object")
                 continue
             try:
-                encoded_record = canonical_json(collector_record) + b"\\n"
+                encoded_record = canonical_json(collector_record) + b"\n"
             except (TypeError, ValueError, RecursionError) as exc:
                 errors.append(f"host capture observation {event_index} cannot be canonicalised: {exc}")
                 continue
