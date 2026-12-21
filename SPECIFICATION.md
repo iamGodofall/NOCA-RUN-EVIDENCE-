@@ -32,7 +32,7 @@ The Ed25519 signature is over the canonical JSON bytes of this manifest. The pac
 
 ## Trust model
 
-The verifier must receive a trusted public key independently of the evidence package. A public key included in a package does not establish trust by itself. The fingerprint is SHA-256 over the raw 32-byte Ed25519 public key.
+The verifier must receive a trusted public key independently of the evidence package. A public key included in a package does not establish trust by itself. The fingerprint is SHA-256 over the raw 32-byte Ed25519 public key. Implementations should support an independently supplied expected fingerprint and reject a verification key whose computed fingerprint differs. The package's own fingerprint field is only a consistency check; it is not a trust anchor.
 
 ## Limitations
 
