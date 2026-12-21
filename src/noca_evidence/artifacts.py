@@ -30,6 +30,8 @@ def _validate_artifact_id(artifact_id: str) -> str:
 
 def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
     target = Path(path)
+    if target.is_symlink():
+        raise ValueError("artifact path is a symbolic link")
     digest = hashlib.sha256()
     byte_count = 0
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -57,6 +59,8 @@ def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
             raise
         except OSError:
             raise ValueError("artifact path changed or became unavailable during hashing") from None
+        if stat.S_ISLNK(path_after.st_mode):
+            raise ValueError("artifact path was replaced by a symbolic link")
         if not stat.S_ISREG(path_after.st_mode):
             raise ValueError("artifact path was replaced by a non-regular file")
 

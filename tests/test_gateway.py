@@ -973,6 +973,10 @@ def test_loopback_health_reports_bounded_capacity_without_journaling(tmp_path):
         stop_server(upstream, upstream_thread)
 
 
+@pytest.mark.skipif(
+    __import__("os").name == "nt",
+    reason="POSIX mode bits are not equivalent to Windows ACLs",
+)
 def test_listener_private_key_rejects_group_or_other_permissions(tmp_path):
     import os
 
