@@ -157,8 +157,7 @@ exclude headers, payloads, token values, full exception text and full paths.
 Limitations: Host administrators, privileged processes, debuggers, memory
 dumps and the operating system remain able to access process memory or
 credential files. On Windows, private key and credential files are checked against a protected
-DACL. The current policy requires the file owner to be the current process
-user, rejects inherited/inheritable and unsupported access entries, and permits
+DACL. The current policy requires the file owner to match the process token's default owner SID, rejects inherited/inheritable and unsupported access entries, and permits
 explicit grants only to the owner-rights SID and LocalSystem. This is a
 host-local file ACL control, not protection from an administrator, SYSTEM,
 malware running as the same user, or a compromised process.

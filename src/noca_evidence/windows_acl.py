@@ -17,7 +17,7 @@ _OWNER_SECURITY_INFORMATION = 0x00000001
 _DACL_SECURITY_INFORMATION = 0x00000004
 _PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000
 _TOKEN_QUERY = 0x0008
-_TOKEN_INFORMATION_CLASS_USER = 1
+_TOKEN_INFORMATION_CLASS_OWNER = 4
 _FILE_READ_ATTRIBUTES = 0x0080
 _READ_CONTROL = 0x00020000
 _WRITE_DAC = 0x00040000
@@ -52,12 +52,8 @@ class _SECURITY_ATTRIBUTES(ctypes.Structure):
     ]
 
 
-class _SID_AND_ATTRIBUTES(ctypes.Structure):
-    _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", wintypes.DWORD)]
-
-
-class _TOKEN_USER_STRUCT(ctypes.Structure):
-    _fields_ = [("User", _SID_AND_ATTRIBUTES)]
+class _TOKEN_OWNER_STRUCT(ctypes.Structure):
+    _fields_ = [("Owner", ctypes.c_void_p)]
 
 
 class _ACE_HEADER(ctypes.Structure):
@@ -205,27 +201,31 @@ def _apis():
     return advapi, kernel
 
 
-def _current_user_sid(advapi, kernel):
+def _current_token_owner_sid(advapi, kernel):
+    """Return TOKEN_OWNER, the SID Windows assigns as the default file owner."""
     token = wintypes.HANDLE()
     if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token)):
-        raise ValueError("current Windows user identity could not be read")
+        raise ValueError("current Windows token owner could not be read")
     try:
         needed = wintypes.DWORD()
-        advapi.GetTokenInformation(token, _TOKEN_INFORMATION_CLASS_USER, None, 0, ctypes.byref(needed))
-        if needed.value < ctypes.sizeof(_TOKEN_USER_STRUCT):
-            raise ValueError("current Windows user identity could not be read")
+        advapi.GetTokenInformation(
+            token, _TOKEN_INFORMATION_CLASS_OWNER, None, 0, ctypes.byref(needed)
+        )
+        if needed.value < ctypes.sizeof(_TOKEN_OWNER_STRUCT):
+            raise ValueError("current Windows token owner could not be read")
         buffer = ctypes.create_string_buffer(needed.value)
         if not advapi.GetTokenInformation(
-            token, _TOKEN_INFORMATION_CLASS_USER, buffer, needed.value, ctypes.byref(needed)
+            token, _TOKEN_INFORMATION_CLASS_OWNER, buffer, needed.value, ctypes.byref(needed)
         ):
-            raise ValueError("current Windows user identity could not be read")
-        user = ctypes.cast(buffer, ctypes.POINTER(_TOKEN_USER_STRUCT)).contents.User.Sid
-        if not user or not advapi.IsValidSid(user):
-            raise ValueError("current Windows user identity is invalid")
-        return buffer, user
+            raise ValueError("current Windows token owner could not be read")
+        owner_sid = ctypes.cast(
+            buffer, ctypes.POINTER(_TOKEN_OWNER_STRUCT)
+        ).contents.Owner
+        if not owner_sid or not advapi.IsValidSid(owner_sid):
+            raise ValueError("current Windows token owner SID is invalid")
+        return buffer, ctypes.c_void_p(owner_sid)
     finally:
         kernel.CloseHandle(token)
-
 
 def _sid_from_string(advapi, value: str):
     sid = ctypes.c_void_p()
@@ -255,7 +255,7 @@ def _validate_handle(handle) -> None:
     advapi, kernel = _apis()
     owner = ctypes.c_void_p()
     descriptor = ctypes.c_void_p()
-    user_sid_buffer = None
+    token_owner_buffer = None
     system_sid = None
     owner_rights_sid = None
     status = advapi.GetSecurityInfo(
@@ -281,9 +281,9 @@ def _validate_handle(handle) -> None:
         if not control.value & _SE_DACL_PROTECTED:
             raise ValueError("private file DACL must be protected from inherited grants")
 
-        user_sid_buffer, user_sid = _current_user_sid(advapi, kernel)
-        if not advapi.EqualSid(owner, user_sid):
-            raise ValueError("private file owner must be the current Windows user")
+        token_owner_buffer, token_owner_sid = _current_token_owner_sid(advapi, kernel)
+        if not advapi.EqualSid(owner, token_owner_sid):
+            raise ValueError("private file owner must match the process token's default owner SID")
 
         present = wintypes.BOOL()
         dacl = ctypes.c_void_p()
@@ -327,12 +327,11 @@ def _validate_handle(handle) -> None:
             if not advapi.IsValidSid(ace_sid):
                 raise ValueError("private file DACL contains an invalid security principal")
 
-            is_user = bool(advapi.EqualSid(ace_sid, user_sid))
             is_system = bool(advapi.EqualSid(ace_sid, system_sid))
             is_owner_rights = bool(advapi.EqualSid(ace_sid, owner_rights_sid))
-            if not (is_user or is_system or is_owner_rights):
+            if not (is_system or is_owner_rights):
                 raise ValueError("private file ACL must grant access only to its owner and SYSTEM")
-            if (is_user or is_owner_rights) and mask & (_FILE_READ_DATA | _GENERIC_READ):
+            if is_owner_rights and mask & (_FILE_READ_DATA | _GENERIC_READ):
                 owner_read_access = True
 
         if not owner_read_access:
@@ -344,8 +343,8 @@ def _validate_handle(handle) -> None:
             kernel.LocalFree(system_sid)
         if descriptor:
             kernel.LocalFree(descriptor)
-        # Keep the token-user SID buffer alive until after EqualSid has finished.
-        _ = user_sid_buffer
+        # Keep the token-owner SID buffer alive until after EqualSid has finished.
+        _ = token_owner_buffer
 
 
 def _apply_owner_system_dacl(handle) -> None:
