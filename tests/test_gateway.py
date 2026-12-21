@@ -1527,3 +1527,46 @@ def test_connection_header_cannot_nominate_identity_header_for_upstream_forwardi
         conn.close()
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
+
+
+
+def test_short_upstream_body_with_content_length_is_incomplete_and_never_delivered(tmp_path):
+    class TruncatedHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *_args):
+            return
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", "10")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(b"part")
+            self.wfile.flush()
+            self.close_connection = True
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), TruncatedHandler)
+    upstream_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+    upstream_thread.start()
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "truncated-response.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-truncated-response")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    try:
+        with pytest.raises(HTTPError) as error:
+            urlopen(base + "/v1/truncated", timeout=3)
+        assert error.value.code == 502
+        payload = json.loads(error.value.read())
+        assert payload["error"] == "upstream_response_incomplete"
+        assert payload["outcome"] == "response_incomplete"
+        record = json.loads(journal_path.read_text(encoding="utf-8").splitlines()[0])
+        event = record["event"]
+        assert event["outcome"] == "response_incomplete"
+        assert event["response_bytes"] == 4
+        assert event["response_sha256"] == hashlib.sha256(b"part").hexdigest()
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
