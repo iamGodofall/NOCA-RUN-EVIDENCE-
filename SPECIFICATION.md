@@ -14,7 +14,7 @@ The encoder accepts only JSON-native values: null, booleans, integers, finite fl
 
 ### Published interoperability vectors
 
-`vectors/canonical-json-v1.json` publishes representative input values, their exact canonical UTF-8 strings, and SHA-256 digests. The test suite checks each fixture against the current encoder. These vectors are conformance fixtures for this Python profile; passing them does not establish complete cross-language equivalence, especially for unlisted floating-point edge cases. Implementations should not claim interoperability based only on these examples.
+`vectors/canonical-json-v1.json` publishes representative input values, their exact canonical UTF-8 strings, and SHA-256 digests. `vectors/hash-chain-v0.1.json` publishes a complete two-event chain, including genesis/event preimages and expected digests. The test suite checks these fixtures against the current implementation. These vectors are conformance fixtures for this Python profile; passing them does not establish complete cross-language equivalence, especially for unlisted floating-point edge cases. Implementations should not claim interoperability based only on these examples.
 
 ## Hash construction
 
