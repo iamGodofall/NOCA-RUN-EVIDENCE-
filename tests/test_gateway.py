@@ -584,6 +584,7 @@ def test_committed_controller_gateway_example_validates_with_fixture_credentials
     token_file = tmp_path / "capture-token"
     for path in (certificate, private_key, ca_bundle):
         path.write_text("test-only-fixture\n", encoding="utf-8")
+    os.chmod(private_key, 0o600)
     token_file.write_text("test-token\n", encoding="utf-8")
     os.chmod(token_file, 0o400)
     raw["tls_certificate"] = str(certificate)
@@ -930,3 +931,94 @@ def test_loopback_health_reports_bounded_capacity_without_journaling(tmp_path):
     finally:
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
+
+
+def test_listener_private_key_rejects_group_or_other_permissions(tmp_path):
+    import os
+
+    certificate = tmp_path / "listener-cert.pem"
+    private_key = tmp_path / "listener-key.pem"
+    certificate.write_text("not-parsed-during-config-load", encoding="utf-8")
+    private_key.write_text("not-parsed-during-config-load", encoding="utf-8")
+    os.chmod(private_key, 0o644)
+    with pytest.raises(ValueError, match="tls_private_key permissions"):
+        CaptureProxyConfig.from_dict({
+            "listen_host": "0.0.0.0",
+            "listen_port": 8443,
+            "tls_certificate": str(certificate),
+            "tls_private_key": str(private_key),
+            "routes": [{
+                "name": "computer",
+                "prefix": "/computer",
+                "upstream_url": "https://127.0.0.1:8000",
+                "capture_type": "controller_exchange",
+                "require_bearer_env": "CAPTURE_TOKEN",
+            }],
+        })
+
+
+def test_listener_tls_files_reject_symlinks(tmp_path):
+    certificate = tmp_path / "certificate.pem"
+    key = tmp_path / "key.pem"
+    certificate.write_text("certificate", encoding="utf-8")
+    key.write_text("private key", encoding="utf-8")
+    import os
+    os.chmod(key, 0o600)
+    cert_link = tmp_path / "certificate-link.pem"
+    cert_link.symlink_to(certificate)
+    with pytest.raises(ValueError, match="tls_certificate must be a regular non-symlink"):
+        CaptureProxyConfig.from_dict({
+            "listen_host": "127.0.0.1",
+            "listen_port": 8443,
+            "tls_certificate": str(cert_link),
+            "tls_private_key": str(key),
+            "routes": [{
+                "name": "computer",
+                "prefix": "/computer",
+                "upstream_url": "https://127.0.0.1:8000",
+                "capture_type": "controller_exchange",
+            }],
+        })
+
+
+def test_check_config_rejects_invalid_listener_certificate_material(tmp_path):
+    import os
+
+    certificate = tmp_path / "bad-cert.pem"
+    private_key = tmp_path / "bad-key.pem"
+    certificate.write_text("not a PEM certificate", encoding="utf-8")
+    private_key.write_text("not a PEM private key", encoding="utf-8")
+    os.chmod(private_key, 0o600)
+    config = CaptureProxyConfig.from_dict({
+        "listen_host": "0.0.0.0",
+        "listen_port": 8443,
+        "tls_certificate": str(certificate),
+        "tls_private_key": str(private_key),
+        "routes": [{
+            "name": "computer",
+            "prefix": "/computer",
+            "upstream_url": "https://127.0.0.1:8000",
+            "capture_type": "controller_exchange",
+            "require_bearer_env": "CAPTURE_TOKEN",
+        }],
+    })
+    with pytest.raises(ValueError, match="listener certificate and private key could not be loaded"):
+        config.validate_runtime()
+
+
+def test_check_config_rejects_invalid_upstream_ca_bundle(tmp_path):
+    ca_file = tmp_path / "invalid-ca.pem"
+    ca_file.write_text("not a certificate bundle", encoding="utf-8")
+    config = CaptureProxyConfig.from_dict({
+        "listen_host": "127.0.0.1",
+        "listen_port": 0,
+        "routes": [{
+            "name": "model-provider",
+            "prefix": "/v1",
+            "upstream_url": "https://provider.example.test",
+            "capture_type": "model_exchange",
+            "tls_ca_file": str(ca_file),
+        }],
+    })
+    with pytest.raises(ValueError, match="upstream CA bundle for route model-provider could not be loaded"):
+        config.validate_runtime()
