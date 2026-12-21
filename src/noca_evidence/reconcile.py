@@ -35,7 +35,13 @@ def _event_parts(item: Any) -> tuple[str | None, dict[str, Any] | None, int | No
 
 
 def _opaque_id(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+    """Return a stable digest even for malformed Unicode in signed input.
+
+    JSON permits escaped lone surrogates. Reconciliation must report malformed
+    evidence rather than crash while trying to redact one of its identifiers.
+    surrogatepass preserves the original code point sequence in the digest input.
+    """
+    return hashlib.sha256(value.encode("utf-8", errors="surrogatepass")).hexdigest()
 
 
 def reconcile_evidence(
