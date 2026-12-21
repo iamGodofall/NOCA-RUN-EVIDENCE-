@@ -114,3 +114,29 @@ def test_lite_evidence_is_signed_and_source_metadata_is_reported(tmp_path):
     assert result["source_metadata"]["request_count"] == 1
     assert result["source_metadata"]["error_count"] == 0
     assert result["source_authenticity"] == "not_established"
+
+
+def test_lite_error_count_includes_http_failures_and_transport_errors(tmp_path):
+    make_lite_db(tmp_path)
+    with sqlite3.connect(tmp_path / "lite.sqlite3") as db:
+        db.execute(
+            """INSERT INTO requests(
+                session_id, started_at, duration_ms, service, method, path,
+                params, body, status_code, error, artifact
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            ("session-1", "2026-12-21T00:00:20+00:00", 30, "browser",
+             "GET", "/health", "[]", None, 503, None, None),
+        )
+        db.execute(
+            """INSERT INTO requests(
+                session_id, started_at, duration_ms, service, method, path,
+                params, body, status_code, error, artifact
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            ("session-1", "2026-12-21T00:00:30+00:00", 5, "terminal",
+             "POST", "/command/execute", "[]", None, None, "service_timeout", None),
+        )
+    _, events, info = normalize_noca_lite_sqlite(str(tmp_path), "session-1")
+    assert info["request_count"] == 3
+    assert info["error_count"] == 2
+    assert events[0]["payload"]["request_count"] == 3
+    assert events[0]["payload"]["error_count"] == 2
