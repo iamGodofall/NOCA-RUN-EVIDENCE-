@@ -1,3 +1,3 @@
 module github.com/iamGodofall/NOCA-RUN-EVIDENCE-/go-verifier
 
-go 1.20
+go 1.27
