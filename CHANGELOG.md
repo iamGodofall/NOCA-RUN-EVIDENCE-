@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Add a read-only adapter for NOCA Lite session history in the separate version-1 `lite.sqlite3` store.
+- Preserve session lifecycle metadata and ordered controller request records, including redacted/truncated request bodies and artifact references.
+- Explicitly record that response bodies are not persisted by NOCA Lite and cannot be recovered by this adapter.
+- Scope completeness to request rows for one selected session visible in a single SQLite read transaction; source authenticity remains unestablished.
+- Add `create-noca-lite`, signed source metadata verification/inspection, and synthetic adapter plus CLI regression tests.
+
 ## 0.3.0
 
 - Add signed artifact byte-digest observations and handoff rechecks, reporting unchanged, changed, missing, or unknown.
