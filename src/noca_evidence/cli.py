@@ -81,6 +81,14 @@ def main() -> None:
     artifact_handoff.add_argument("--private-key", required=True)
     artifact_handoff.add_argument("--expected-fingerprint", default=None)
     artifact_handoff.add_argument("--output", required=True)
+    reconcile = sub.add_parser(
+        "reconcile",
+        help="Compare NOCA task records with independently captured host observations",
+    )
+    reconcile.add_argument("--input", required=True)
+    reconcile.add_argument("--public-key", required=True)
+    reconcile.add_argument("--expected-fingerprint", default=None)
+    reconcile.add_argument("--output", default=None, help="Optional JSON report output path")
     inspect = sub.add_parser("inspect")
     inspect.add_argument("--input", required=True)
     args = parser.parse_args()
@@ -189,6 +197,20 @@ def main() -> None:
                                      expected_fingerprint=args.expected_fingerprint)
             print(json.dumps(result, indent=2))
             if not result["valid"]:
+                sys.exit(2)
+        elif args.command == "reconcile":
+            from .reconcile import reconcile_evidence
+            package = load_json(args.input)
+            verification = verify_evidence(
+                package,
+                args.public_key,
+                expected_fingerprint=args.expected_fingerprint,
+            )
+            report = reconcile_evidence(package, verification)
+            if args.output:
+                write_json(args.output, report)
+            print(json.dumps(report, indent=2))
+            if not verification["valid"]:
                 sys.exit(2)
         elif args.command == "inspect":
             package = load_json(args.input)
