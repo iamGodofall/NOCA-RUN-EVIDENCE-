@@ -4,6 +4,12 @@ Last reviewed: 2026-12-21. This matrix separates source-level compatibility,
 synthetic tests and live deployment validation. Passing unit tests are not
 equivalent to a live NOCA installation test.
 
+## Latest engineering-branch validation
+
+Commit `97da972f35a8ed0ec6fa9db2d7bd26044f9567b7` passed GitHub Actions run [50765777761](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50765777761): 305 pytest tests on each supported Python version (3.10, 3.11, 3.12 and 3.13), Go vet/tests/standalone build, and the dependent distribution build, Twine metadata check, checksum generation, clean wheel installation and CLI/schema-resource smoke checks. The retained validation artifact is `noca-run-evidence-distribution-validation` with SHA-256 digest `28a6e462be4a84630c83c207e64cb8738c4dae1e89b6d46673b4792479cb3662`.
+
+This validates the repository's automated synthetic and mock-service suite and the built Python distributions. It does not complete the live deployment gates listed below. The branch is not certified for production use.
+
 ## NVIDIA NOCA source snapshot
 
 | Item | Observed source version | Companion status |
