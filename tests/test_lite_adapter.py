@@ -164,3 +164,10 @@ def test_lite_import_handles_a_session_with_no_requests(tmp_path):
     assert result["valid"], result["errors"]
     assert result["source_metadata"]["request_count"] == 0
     assert result["source_metadata"]["error_count"] == 0
+
+
+def test_lite_import_rejects_excessively_nested_request_params(tmp_path):
+    nested = "[" * 1001 + "0" + "]" * 1001
+    make_lite_db(tmp_path, params=nested)
+    with pytest.raises(ValueError, match="excessively nested JSON"):
+        normalize_noca_lite_sqlite(str(tmp_path), "session-1")
