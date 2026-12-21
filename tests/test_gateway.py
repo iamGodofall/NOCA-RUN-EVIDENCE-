@@ -119,9 +119,16 @@ def test_proxy_forwards_and_records_digests_without_payloads_or_credentials(tmp_
         method="POST",
     )
     try:
-        with urlopen(request, timeout=3) as response:
-            assert response.status == 201
-            assert response.read() == b'{"answer":"private response"}'
+        try:
+            with urlopen(request, timeout=3) as response:
+                assert response.status == 201
+                assert response.read() == b'{"answer":"private response"}'
+        except HTTPError as exc:
+            pytest.fail(
+                f"proxy returned {exc.code}; redacted diagnostics={proxy.diagnostics}; "
+                f"response={exc.read()!r}"
+            )
+        assert proxy.diagnostics == []
         observed = upstream.observed[0]
         assert observed["path"] == "/v1/chat/completions?api_key=never-store-this"
         assert observed["body"] == request_body
