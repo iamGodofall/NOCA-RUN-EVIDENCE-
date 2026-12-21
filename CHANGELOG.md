@@ -6,6 +6,9 @@
 - Expand Native/Codex SQLite exports to include the task snapshot, every step revision, all request records, and approval payloads and decisions within the same read-only transaction.
 - Reject transport-error records containing response bytes and not-attempted records containing transmitted request or response bytes, during both journal creation and verification.
 - Add GitHub Actions quality checks for the supported Python matrix and independent Go verifier.
+- Repair invalid string-escape literals in the independent Go canonical JSON verifier so the Go build, tests and vet run.
+- Add a runtime-independent JSON container-depth limit to the Python file loader.
+- Keep per-request Lite records explicit about the absence of response bodies in the upstream store.
 - Add a streaming body-digest accumulator so host integrations can hash request/response chunks as they pass through without buffering or retaining complete payloads.
 - Allow capture-journal exchanges to accept finished digest-and-length values while preserving strict schema validation.
 - Add regression coverage for chunked digest equivalence, post-finalization update rejection, and digest-only journal export.
