@@ -265,6 +265,7 @@ class CaptureProxyConfig:
     max_response_bytes: int
     timeout_seconds: float
     max_concurrent_requests: int
+    max_total_buffer_bytes: int
     routes: tuple[ProxyRoute, ...]
 
     @classmethod
@@ -274,7 +275,7 @@ class CaptureProxyConfig:
         allowed = {
             "listen_host", "listen_port", "tls_certificate", "tls_private_key",
             "max_request_bytes", "max_response_bytes", "timeout_seconds",
-            "max_concurrent_requests", "routes",
+            "max_concurrent_requests", "max_total_buffer_bytes", "routes",
         }
         extra = set(value) - allowed
         if extra:
@@ -317,15 +318,30 @@ class CaptureProxyConfig:
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 3600:
             raise ValueError("timeout_seconds must be greater than 0 and no more than 3600")
         concurrent = _positive_int(value.get("max_concurrent_requests", 2), "max_concurrent_requests", maximum=64)
+        request_limit = _positive_int(value.get("max_request_bytes", 32 * 1024 * 1024), "max_request_bytes")
+        response_limit = _positive_int(value.get("max_response_bytes", 64 * 1024 * 1024), "max_response_bytes")
+        buffer_budget = _positive_int(
+            value.get("max_total_buffer_bytes", 1024 * 1024 * 1024),
+            "max_total_buffer_bytes",
+            maximum=2 * 1024 * 1024 * 1024,
+        )
+        # Reserve a conservative 2x allowance for immutable copies while
+        # converting bounded bytearrays into bytes objects for HTTP delivery.
+        worst_case_buffer = 2 * concurrent * (request_limit + response_limit)
+        if worst_case_buffer > buffer_budget:
+            raise ValueError(
+                "configured request/response limits and concurrency exceed max_total_buffer_bytes"
+            )
         return cls(
             listen_host=host,
             listen_port=port,
             tls_certificate=cert,
             tls_private_key=key,
-            max_request_bytes=_positive_int(value.get("max_request_bytes", 32 * 1024 * 1024), "max_request_bytes"),
-            max_response_bytes=_positive_int(value.get("max_response_bytes", 64 * 1024 * 1024), "max_response_bytes"),
+            max_request_bytes=request_limit,
+            max_response_bytes=response_limit,
             timeout_seconds=float(timeout),
             max_concurrent_requests=concurrent,
+            max_total_buffer_bytes=buffer_budget,
             routes=tuple(sorted(routes, key=lambda route: len(route.prefix), reverse=True)),
         )
 
@@ -366,7 +382,19 @@ def _safe_request_path(raw_target: str) -> tuple[str, str]:
     if _CONTROL.search(raw_target) or "\\" in raw_target:
         raise ValueError("request path contains a forbidden character")
     parsed = urlsplit(raw_target)
-    decoded = unquote(parsed.path)
+    decoded = parsed.path
+    for _ in range(5):
+        next_decoded = unquote(decoded)
+        if next_decoded == decoded:
+            break
+        decoded = next_decoded
+        if "\\" in decoded or _CONTROL.search(decoded):
+            raise ValueError("decoded request path is invalid")
+        if any(part in (".", "..") for part in decoded.split("/")):
+            raise ValueError("request path contains a dot segment")
+    else:
+        if unquote(decoded) != decoded:
+            raise ValueError("request path has excessive nested percent-encoding")
     if not decoded.startswith("/") or "\\" in decoded or _CONTROL.search(decoded):
         raise ValueError("decoded request path is invalid")
     if any(part in (".", "..") for part in decoded.split("/")):
@@ -525,6 +553,13 @@ def create_capture_proxy_server(
                 return
 
             if request_path == "/health":
+                try:
+                    remote_is_loopback = ipaddress.ip_address(self.client_address[0]).is_loopback
+                except ValueError:
+                    remote_is_loopback = False
+                if not remote_is_loopback:
+                    self._respond_json(404, {"error": "route_not_found"})
+                    return
                 self._respond_json(200, {
                     "status": "ok",
                     "routes": [route.name for route in config.routes],
@@ -633,6 +668,7 @@ def create_capture_proxy_server(
                         collected.extend(chunk)
                         remaining -= len(chunk)
                     request_body = bytes(collected)
+                    collected.clear()
                 elif lengths:
                     request_body = b""
 
@@ -749,6 +785,7 @@ def create_capture_proxy_server(
                     response_incomplete = True
                 response_digest = response_accumulator.finish()
                 response_payload = bytes(response_buffer) if not response_incomplete else None
+                response_buffer.clear()
             except (OSError, http.client.HTTPException, ssl.SSLError, socket.timeout, TimeoutError, ConnectionError) as exc:
                 frame = traceback.extract_tb(exc.__traceback__)[-1]
                 server.diagnostics.append({
@@ -838,6 +875,14 @@ def create_capture_proxy_server(
                 self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
                 return
 
+            if status_code == 101 or (300 <= status_code < 400 and status_code != 304):
+                self._respond_json(502, {
+                    "error": "upstream_protocol_upgrade_blocked" if status_code == 101 else "upstream_redirect_blocked",
+                    "upstream_status": status_code,
+                    "outcome": "response_received",
+                })
+                return
+
             if response_incomplete:
                 self._respond_json(502, {
                     "error": (
@@ -866,7 +911,12 @@ def create_capture_proxy_server(
                     or key.lower().startswith("x-")
                 ) and key.lower() != "location":
                     self.send_header(key, value)
-            self.send_header("Content-Length", str(len(response_payload or b"")))
+            delivered_length = (
+                expected_response_bytes
+                if self.command == "HEAD" and expected_response_bytes is not None
+                else len(response_payload or b"")
+            )
+            self.send_header("Content-Length", str(delivered_length))
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
@@ -907,5 +957,6 @@ def serve_capture_proxy(
         }))
         server.serve_forever(poll_interval=0.2)
     finally:
-        server.shutdown()
+        # serve_forever runs on this thread. Calling shutdown() here after
+        # Ctrl+C would wait on the same thread and deadlock.
         server.server_close()
