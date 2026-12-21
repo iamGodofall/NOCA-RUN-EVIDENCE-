@@ -925,3 +925,21 @@ def reconcile_evidence(
             "Artifact digests bind observed file bytes and later handoff bytes, not the identity or authenticity of the process producing them.",
         ],
     }
+
+
+
+def verify_and_reconcile_evidence(
+    package: dict[str, Any],
+    public_key_path: str,
+    expected_fingerprint: str | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Verify and reconcile one package without accepting a caller-built receipt."""
+    from .core import verify_evidence
+
+    verification = verify_evidence(
+        package,
+        public_key_path,
+        expected_fingerprint=expected_fingerprint,
+    )
+    report = reconcile_evidence(package, verification)
+    return verification, report
