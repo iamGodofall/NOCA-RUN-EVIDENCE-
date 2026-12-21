@@ -62,9 +62,15 @@ def verify_evidence(package: dict, public_key_path: str) -> dict:
         if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
             errors.append(f"invalid manifest {digest_field}")
     run_id = manifest.get("run_id")
-    if not isinstance(run_id, str) or not run_id:
+    if not isinstance(run_id, str) or not run_id.strip():
         errors.append("invalid run_id")
         run_id = ""
+    else:
+        try:
+            run_id.encode("utf-8", errors="strict")
+        except UnicodeEncodeError:
+            errors.append("invalid run_id encoding")
+            run_id = ""
     events = package.get("events")
     if not isinstance(events, list):
         errors.append("events must be an array")
