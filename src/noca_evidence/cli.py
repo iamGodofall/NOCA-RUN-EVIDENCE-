@@ -253,14 +253,13 @@ def main() -> None:
             if not result["valid"]:
                 sys.exit(2)
         elif args.command == "reconcile":
-            from .reconcile import reconcile_evidence
+            from .reconcile import verify_and_reconcile_evidence
             package = load_json(args.input)
-            verification = verify_evidence(
+            verification, report = verify_and_reconcile_evidence(
                 package,
                 args.public_key,
                 expected_fingerprint=args.expected_fingerprint,
             )
-            report = reconcile_evidence(package, verification)
             if args.output:
                 write_json(args.output, report)
             print(json.dumps(report, indent=2))
