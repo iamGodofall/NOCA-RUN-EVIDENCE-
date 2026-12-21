@@ -49,6 +49,18 @@ def main() -> None:
     create_noca_lite.add_argument("--session-id", required=True)
     create_noca_lite.add_argument("--output", required=True)
     create_noca_lite.add_argument("--private-key", required=True)
+    create_noca_lite_full = sub.add_parser(
+        "create-noca-lite-evidence",
+        help="Combine a NOCA Lite session snapshot with independent host capture journals",
+    )
+    create_noca_lite_full.add_argument("--state-dir", required=True)
+    create_noca_lite_full.add_argument("--session-id", required=True)
+    create_noca_lite_full.add_argument(
+        "--capture-journal", required=True, nargs="+",
+        help="One or more digest-only host capture journals",
+    )
+    create_noca_lite_full.add_argument("--output", required=True)
+    create_noca_lite_full.add_argument("--private-key", required=True)
     create_capture = sub.add_parser("create-capture", help="Verify a host capture journal and package it as signed evidence")
     create_capture.add_argument("--input", required=True, nargs="+", help="One or more digest-only host capture JSONL journals")
     create_capture.add_argument("--output", required=True)
@@ -173,6 +185,24 @@ def main() -> None:
             package = create_evidence(events, run_id, args.private_key)
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
+        elif args.command == "create-noca-lite-evidence":
+            run_id, events, session_info = normalize_noca_lite_sqlite(args.state_dir, args.session_id)
+            capture_run_id, capture_events, capture_info = normalize_capture_journals(
+                args.capture_journal, run_id=run_id
+            )
+            if capture_run_id != run_id:
+                raise ValueError("host capture journals did not bind to the requested NOCA Lite session ID")
+            events.extend(capture_events)
+            package = create_evidence(events, run_id, args.private_key)
+            write_json(args.output, package)
+            print(json.dumps({
+                "created": True,
+                "output": args.output,
+                "run_id": run_id,
+                "session": session_info,
+                "capture": capture_info,
+                "combined_event_count": len(events),
+            }))
         elif args.command == "create-capture":
             run_id, events, source_info = normalize_capture_journals(args.input, run_id=args.run_id)
             package = create_evidence(events, run_id, args.private_key)
