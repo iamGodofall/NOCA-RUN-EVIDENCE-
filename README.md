@@ -4,7 +4,7 @@
 
 NOCA Run Evidence combines imported NOCA task/session records, independently captured host-side HTTP observations, approval records available in the source store, and artifact byte-digest checks into portable signed evidence packages. It provides offline Python and Go verification plus semantic reconciliation across the evidence sources.
 
-> **Project status:** experimental development branch. Package metadata remains at 0.6.0 while the unreleased 0.6.1 work is being validated. The project is independent and is not an official NVIDIA product, integration or endorsement. Synthetic fixtures and mock-service tests pass across the supported Python matrix and the Go verifier. Live NOCA and target-VM compatibility has not yet been verified.
+> **Project status:** experimental development branch. Package metadata remains at 0.6.0 while the unreleased 0.6.1 work is being validated. The project is independent and is not an official NVIDIA product, integration or endorsement. Synthetic fixtures and mock-service tests are included in the validation suite. The current engineering branch is undergoing cross-version release validation. Live NOCA and target-VM compatibility has not yet been verified.
 
 ## Why this exists
 
