@@ -1,0 +1,59 @@
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+def run_cli(*args):
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(ROOT / "src")
+    return subprocess.run([sys.executable, "-m", "noca_evidence.cli", *map(str, args)],
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=20)
+
+def test_create_noca_and_verify_cli_round_trip(tmp_path):
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    source = ROOT / "examples" / "noca-events-response.json"
+    output = tmp_path / "evidence.json"
+    keygen = run_cli("keygen", "--private-key", private, "--public-key", public)
+    assert keygen.returncode == 0, keygen.stderr
+    created = run_cli("create-noca", "--input", source, "--output", output, "--private-key", private)
+    assert created.returncode == 0, created.stderr
+    assert json.loads(created.stdout)["completeness_claimed"] is False
+    verified = run_cli("verify", "--input", output, "--public-key", public)
+    assert verified.returncode == 0, verified.stdout + verified.stderr
+    assert json.loads(verified.stdout)["valid"] is True
+
+def test_verify_cli_returns_nonzero_for_tampered_evidence(tmp_path):
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    source = ROOT / "examples" / "noca-events-response.json"
+    output, tampered = tmp_path / "evidence.json", tmp_path / "tampered.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    assert run_cli("create-noca", "--input", source, "--output", output, "--private-key", private).returncode == 0
+    package = json.loads(output.read_text())
+    package["events"][1]["event"]["payload"]["data"]["mode"] = "changed"
+    tampered.write_text(json.dumps(package))
+    result = run_cli("verify", "--input", tampered, "--public-key", public)
+    assert result.returncode == 2
+    assert json.loads(result.stdout)["valid"] is False
+
+def test_create_noca_db_cli_round_trip(tmp_path):
+    import sqlite3
+    state = tmp_path / "state"
+    state.mkdir()
+    with sqlite3.connect(state / "tasks.sqlite3") as db:
+        db.execute("PRAGMA user_version=1")
+        db.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, query TEXT NOT NULL, status TEXT NOT NULL, revision INTEGER NOT NULL)")
+        db.execute("CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL)")
+        db.execute("INSERT INTO tasks(id,query,status,revision) VALUES('task-cli','inspect events','succeeded',3)")
+        db.execute("INSERT INTO events(task_id,kind,payload) VALUES('task-cli','created','{\"mode\":\"sequential\"}')")
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    output = tmp_path / "sqlite-evidence.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    created = run_cli("create-noca-db", "--state-dir", state, "--task-id", "task-cli",
+                      "--output", output, "--private-key", private)
+    assert created.returncode == 0, created.stderr
+    assert json.loads(created.stdout)["completeness_claimed"] is True
+    verified = run_cli("verify", "--input", output, "--public-key", public)
+    assert verified.returncode == 0, verified.stdout + verified.stderr
