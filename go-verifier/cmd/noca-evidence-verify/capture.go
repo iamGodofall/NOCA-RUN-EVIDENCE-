@@ -215,6 +215,7 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 	var previousHash string
 	var recordCount int64
 	var observationCount int64
+	sawObservation := false
 	errorsOut := []string{}
 
 	for index, raw := range events {
@@ -269,6 +270,7 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 			}
 			previousHash = sha([]byte(hostCaptureGenesisDomain + collectorID))
 		case "host_capture_observation":
+			sawObservation = true
 			if header == nil {
 				errorsOut = append(errorsOut, "host capture observation appears without a header")
 			}
@@ -292,7 +294,7 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 	}
 
 	hasHeader := header != nil
-	if !hasHeader && observationCount == 0 {
+	if !hasHeader && !sawObservation {
 		return "not_present", nil
 	}
 	if !hasHeader {
