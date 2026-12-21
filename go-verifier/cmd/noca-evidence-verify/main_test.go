@@ -14,12 +14,23 @@ func TestPythonFloatCanonicalizationVectors(t *testing.T) {
   "1000000000000000.0":"1000000000000000.0", "1e+16":"1e+16",
   "1.2345678901234567":"1.2345678901234567", "1e-07":"1e-07",
   "1.2e+20":"1.2e+20", "1000000.0":"1000000.0",
+  "1e-324":"0.0", "-1e-324":"-0.0", "1e-4000":"0.0",
+  "5e-324":"5e-324", "-5e-324":"-5e-324",
  }
  for input,want := range cases {
   got,err:=canonical(json.Number(input)); if err!=nil {t.Fatalf("%s: %v",input,err)}
   if string(got)!=want {t.Errorf("%s: got %s want %s",input,got,want)}
  }
 }
+
+func TestFloatCanonicalizationRejectsOverflowAndNonFinite(t *testing.T) {
+ for _, input := range []string{"1e309", "-1e309", "NaN", "Infinity", "-Infinity"} {
+  if _, err := canonical(json.Number(input)); err == nil {
+   t.Errorf("expected non-finite or out-of-range number rejection: %s", input)
+  }
+ }
+}
+
 func TestDuplicateKeysAndUnpairedSurrogatesRejected(t *testing.T) {
  for _,raw:=range []string{"{\"x\":1,\"x\":2}","\"\\ud800\"","\"\\udc00\""} {
   if _,err:=decodeStrict([]byte(raw));err==nil {t.Errorf("expected rejection: %s",raw)}
