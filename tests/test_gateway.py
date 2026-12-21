@@ -578,12 +578,43 @@ def test_committed_controller_gateway_example_validates_with_fixture_credentials
 
     example = Path(__file__).resolve().parents[1] / "examples" / "capture-proxy-controllers.json"
     raw = json.loads(example.read_text(encoding="utf-8"))
+    from datetime import datetime, timedelta, timezone
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
     certificate = tmp_path / "listener-cert.pem"
     private_key = tmp_path / "listener-key.pem"
     ca_bundle = tmp_path / "controller-ca.pem"
     token_file = tmp_path / "capture-token"
-    for path in (certificate, private_key, ca_bundle):
-        path.write_text("test-only-fixture\n", encoding="utf-8")
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "target-vm.test")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now(timezone.utc) - timedelta(minutes=1))
+        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=30))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .add_extension(
+            x509.SubjectAlternativeName([x509.DNSName("target-vm.test")]),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    certificate_bytes = cert.public_bytes(serialization.Encoding.PEM)
+    key_bytes = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption(),
+    )
+    certificate.write_bytes(certificate_bytes)
+    ca_bundle.write_bytes(certificate_bytes)
+    private_key.write_bytes(key_bytes)
     os.chmod(private_key, 0o600)
     token_file.write_text("test-token\n", encoding="utf-8")
     os.chmod(token_file, 0o400)
@@ -611,6 +642,7 @@ def test_committed_controller_gateway_example_validates_with_fixture_credentials
     assert all(route.forward_authorization is False for route in config.routes)
     assert all(route.require_bearer_file == token_file.resolve() for route in config.routes)
     assert all(route.upstream_bearer_file == token_file.resolve() for route in config.routes)
+    config.validate_runtime()
 
 
 def test_truncated_upstream_response_is_recorded_incomplete_and_never_released(tmp_path):
