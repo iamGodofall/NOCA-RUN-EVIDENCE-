@@ -1,0 +1,694 @@
+"""Fail-closed HTTP reverse proxy with digest-only NOCA capture.
+
+The proxy buffers bounded request and response entities in memory so the
+capture record is fsynced before a response is released to the caller. It
+preserves response bytes and SSE framing, but does not preserve time-to-first-
+byte streaming. No payload or HTTP header is written to the journal.
+"""
+from __future__ import annotations
+
+import hmac
+import http.client
+import ipaddress
+import json
+import os
+import re
+import socket
+import ssl
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlsplit
+
+from .collector import BodyDigest, CaptureJournal, StreamingBodyDigest
+
+
+_DEFAULT_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
+_HOP_BY_HOP = frozenset({
+    "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+    "te", "trailer", "transfer-encoding", "upgrade",
+})
+_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _env_name(value: Any, field: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not _ENV_NAME.fullmatch(value):
+        raise ValueError(f"{field} must name an environment variable")
+    return value
+
+
+def _positive_int(value: Any, field: str, *, minimum: int = 1, maximum: int = 1024 * 1024 * 1024) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise ValueError(f"{field} must be an integer from {minimum} to {maximum}")
+    return value
+
+
+def _safe_prefix(value: Any) -> str:
+    if not isinstance(value, str) or not value.startswith("/") or value == "/" or value.endswith("/"):
+        raise ValueError("route prefix must be an absolute non-root path without a trailing slash")
+    if "?" in value or "#" in value or "\\" in value or _CONTROL.search(value):
+        raise ValueError("route prefix contains a forbidden character")
+    if any(segment in (".", "..") for segment in value.split("/")):
+        raise ValueError("route prefix must not contain dot segments")
+    return value
+
+
+@dataclass(frozen=True)
+class ProxyRoute:
+    name: str
+    prefix: str
+    upstream_url: str
+    capture_type: str
+    strip_prefix: bool
+    allowed_methods: frozenset[str]
+    target_label: str | None
+    tls_ca_file: Path | None
+    tls_server_name: str | None
+    connect_host: str | None
+    require_bearer_env: str | None
+    upstream_bearer_env: str | None
+    forward_authorization: bool
+
+    @classmethod
+    def from_dict(cls, value: Any) -> "ProxyRoute":
+        if not isinstance(value, dict):
+            raise ValueError("each proxy route must be an object")
+        allowed = {
+            "name", "prefix", "upstream_url", "capture_type", "strip_prefix",
+            "allowed_methods", "target_label", "tls_ca_file", "tls_server_name",
+            "connect_host", "require_bearer_env", "upstream_bearer_env",
+            "forward_authorization",
+        }
+        extra = set(value) - allowed
+        missing = {"name", "prefix", "upstream_url", "capture_type"} - set(value)
+        if extra:
+            raise ValueError("unknown proxy route fields: " + ", ".join(sorted(extra)))
+        if missing:
+            raise ValueError("missing proxy route fields: " + ", ".join(sorted(missing)))
+
+        name = value["name"]
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", name):
+            raise ValueError("route name must use 1-40 lowercase letters, digits, underscores or hyphens")
+        prefix = _safe_prefix(value["prefix"])
+        upstream_url = value["upstream_url"]
+        if not isinstance(upstream_url, str) or len(upstream_url) > 2048:
+            raise ValueError("upstream_url must be a non-empty HTTP(S) URL")
+        parsed = urlsplit(upstream_url)
+        if (
+            parsed.scheme not in ("http", "https") or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None
+            or parsed.query or parsed.fragment
+        ):
+            raise ValueError("upstream_url must be absolute HTTP(S), without credentials, query or fragment")
+        try:
+            _ = parsed.port
+        except ValueError:
+            raise ValueError("upstream_url has an invalid port") from None
+        if parsed.scheme == "http":
+            try:
+                if not ipaddress.ip_address(parsed.hostname).is_loopback:
+                    raise ValueError("plain HTTP upstreams are restricted to loopback addresses")
+            except ValueError as exc:
+                if "plain HTTP upstreams" in str(exc):
+                    raise
+                if parsed.hostname.lower() != "localhost":
+                    raise ValueError("plain HTTP upstreams are restricted to loopback addresses") from None
+
+        capture_type = value["capture_type"]
+        if capture_type not in ("controller_exchange", "model_exchange"):
+            raise ValueError("capture_type must be controller_exchange or model_exchange")
+        strip_prefix = value.get("strip_prefix", True)
+        if not isinstance(strip_prefix, bool):
+            raise ValueError("strip_prefix must be a boolean")
+        methods_value = value.get("allowed_methods", sorted(_DEFAULT_METHODS))
+        if (
+            not isinstance(methods_value, list) or not methods_value
+            or any(not isinstance(x, str) or x not in _DEFAULT_METHODS for x in methods_value)
+            or len(set(methods_value)) != len(methods_value)
+        ):
+            raise ValueError("allowed_methods must be a non-empty list of supported HTTP methods")
+        target_label = value.get("target_label")
+        if target_label is not None and (
+            not isinstance(target_label, str) or not target_label or len(target_label) > 128
+            or _CONTROL.search(target_label)
+        ):
+            raise ValueError("target_label must be a non-empty safe string of at most 128 characters")
+
+        tls_ca_file = value.get("tls_ca_file")
+        if tls_ca_file is not None:
+            if not isinstance(tls_ca_file, str) or not tls_ca_file:
+                raise ValueError("tls_ca_file must be a path string")
+            tls_ca_file = Path(tls_ca_file).expanduser()
+            if not tls_ca_file.is_file():
+                raise ValueError(f"upstream TLS CA file does not exist: {tls_ca_file}")
+
+        tls_server_name = value.get("tls_server_name")
+        if tls_server_name is not None:
+            if not isinstance(tls_server_name, str) or not tls_server_name or _CONTROL.search(tls_server_name):
+                raise ValueError("tls_server_name must be a safe DNS name or IP address")
+            if parsed.scheme != "https":
+                raise ValueError("tls_server_name is only valid for HTTPS upstreams")
+
+        connect_host = value.get("connect_host")
+        if connect_host is not None:
+            if not isinstance(connect_host, str):
+                raise ValueError("connect_host must be a loopback IP address")
+            try:
+                if not ipaddress.ip_address(connect_host).is_loopback:
+                    raise ValueError("connect_host is restricted to loopback addresses")
+            except ValueError:
+                raise ValueError("connect_host must be a loopback IP address") from None
+            if parsed.scheme != "https" or tls_server_name is None:
+                raise ValueError("connect_host requires HTTPS and an explicit tls_server_name")
+
+        require_bearer_env = _env_name(value.get("require_bearer_env"), "require_bearer_env")
+        upstream_bearer_env = _env_name(value.get("upstream_bearer_env"), "upstream_bearer_env")
+        forward_authorization = value.get("forward_authorization", True)
+        if not isinstance(forward_authorization, bool):
+            raise ValueError("forward_authorization must be a boolean")
+        if upstream_bearer_env and forward_authorization:
+            raise ValueError("set forward_authorization=false when upstream_bearer_env is configured")
+
+        return cls(
+            name=name,
+            prefix=prefix,
+            upstream_url=upstream_url.rstrip("/"),
+            capture_type=capture_type,
+            strip_prefix=strip_prefix,
+            allowed_methods=frozenset(methods_value),
+            target_label=target_label,
+            tls_ca_file=tls_ca_file,
+            tls_server_name=tls_server_name,
+            connect_host=connect_host,
+            require_bearer_env=require_bearer_env,
+            upstream_bearer_env=upstream_bearer_env,
+            forward_authorization=forward_authorization,
+        )
+
+
+@dataclass(frozen=True)
+class CaptureProxyConfig:
+    listen_host: str
+    listen_port: int
+    tls_certificate: Path | None
+    tls_private_key: Path | None
+    max_request_bytes: int
+    max_response_bytes: int
+    timeout_seconds: float
+    max_concurrent_requests: int
+    routes: tuple[ProxyRoute, ...]
+
+    @classmethod
+    def from_dict(cls, value: Any) -> "CaptureProxyConfig":
+        if not isinstance(value, dict):
+            raise ValueError("proxy configuration must be an object")
+        allowed = {
+            "listen_host", "listen_port", "tls_certificate", "tls_private_key",
+            "max_request_bytes", "max_response_bytes", "timeout_seconds",
+            "max_concurrent_requests", "routes",
+        }
+        extra = set(value) - allowed
+        if extra:
+            raise ValueError("unknown proxy configuration fields: " + ", ".join(sorted(extra)))
+        host = value.get("listen_host", "127.0.0.1")
+        if not isinstance(host, str) or not host or _CONTROL.search(host):
+            raise ValueError("listen_host must be a valid host string")
+        port = _positive_int(value.get("listen_port", 8091), "listen_port", minimum=0, maximum=65535)
+        cert = value.get("tls_certificate")
+        key = value.get("tls_private_key")
+        if (cert is None) != (key is None):
+            raise ValueError("tls_certificate and tls_private_key must be supplied together")
+        if cert is not None:
+            if not isinstance(cert, str) or not isinstance(key, str):
+                raise ValueError("TLS certificate and key must be path strings")
+            cert, key = Path(cert).expanduser(), Path(key).expanduser()
+            if not cert.is_file() or not key.is_file():
+                raise ValueError("TLS certificate or private key file does not exist")
+
+        try:
+            address = ipaddress.ip_address(host)
+            loopback = address.is_loopback
+        except ValueError:
+            loopback = host.lower() == "localhost"
+        raw_routes = value.get("routes")
+        if not isinstance(raw_routes, list) or not raw_routes:
+            raise ValueError("routes must be a non-empty array")
+        routes = tuple(ProxyRoute.from_dict(item) for item in raw_routes)
+        prefixes = [route.prefix for route in routes]
+        names = [route.name for route in routes]
+        if len(set(prefixes)) != len(prefixes) or len(set(names)) != len(names):
+            raise ValueError("proxy route names and prefixes must be unique")
+        if not loopback and (cert is None or any(route.require_bearer_env is None for route in routes)):
+            raise ValueError("non-loopback listeners require TLS and bearer authentication on every route")
+
+        timeout = value.get("timeout_seconds", 180.0)
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 3600:
+            raise ValueError("timeout_seconds must be greater than 0 and no more than 3600")
+        concurrent = _positive_int(value.get("max_concurrent_requests", 2), "max_concurrent_requests", maximum=64)
+        return cls(
+            listen_host=host,
+            listen_port=port,
+            tls_certificate=cert,
+            tls_private_key=key,
+            max_request_bytes=_positive_int(value.get("max_request_bytes", 32 * 1024 * 1024), "max_request_bytes"),
+            max_response_bytes=_positive_int(value.get("max_response_bytes", 64 * 1024 * 1024), "max_response_bytes"),
+            timeout_seconds=float(timeout),
+            max_concurrent_requests=concurrent,
+            routes=tuple(sorted(routes, key=lambda route: len(route.prefix), reverse=True)),
+        )
+
+    @classmethod
+    def load(cls, path: str | os.PathLike[str]) -> "CaptureProxyConfig":
+        from .core import load_json
+        raw = load_json(str(path))
+        return cls.from_dict(raw)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        *,
+        context: ssl.SSLContext,
+        timeout: float,
+        connect_host: str | None = None,
+        server_hostname: str | None = None,
+    ):
+        super().__init__(host, port=port, context=context, timeout=timeout)
+        self._connect_host = connect_host or host
+        self._server_hostname_override = server_hostname
+
+    def connect(self) -> None:
+        sock = self._create_connection(
+            (self._connect_host, self.port), self.timeout, self.source_address
+        )
+        self.sock = self._context.wrap_socket(
+            sock, server_hostname=self._server_hostname_override or self.host
+        )
+
+
+def _safe_request_path(raw_target: str) -> tuple[str, str]:
+    if not isinstance(raw_target, str) or not raw_target.startswith("/") or raw_target.startswith("//"):
+        raise ValueError("origin-form request target required")
+    if _CONTROL.search(raw_target) or "\\" in raw_target:
+        raise ValueError("request path contains a forbidden character")
+    parsed = urlsplit(raw_target)
+    decoded = unquote(parsed.path)
+    if not decoded.startswith("/") or "\\" in decoded or _CONTROL.search(decoded):
+        raise ValueError("decoded request path is invalid")
+    if any(part in (".", "..") for part in decoded.split("/")):
+        raise ValueError("request path contains a dot segment")
+    return parsed.path, parsed.query
+
+
+def _route_for(config: CaptureProxyConfig, request_path: str) -> ProxyRoute | None:
+    for route in config.routes:
+        if request_path == route.prefix or request_path.startswith(route.prefix + "/"):
+            return route
+    return None
+
+
+def _upstream_target(route: ProxyRoute, request_path: str, query: str) -> tuple[str, str, int | None, bool]:
+    parsed = urlsplit(route.upstream_url)
+    route_path = request_path[len(route.prefix):] if route.strip_prefix else request_path
+    if not route_path:
+        route_path = "/"
+    base_path = parsed.path.rstrip("/")
+    path = (base_path + route_path) or "/"
+    if not path.startswith("/"):
+        path = "/" + path
+    if query:
+        path += "?" + query
+    return parsed.hostname or "", parsed.port, parsed.port, parsed.scheme == "https", path
+
+
+def _bearer_matches(header: str | None, environment_name: str) -> bool:
+    expected = os.environ.get(environment_name, "")
+    if not expected or "\r" in expected or "\n" in expected:
+        return False
+    if not header or not header.startswith("Bearer "):
+        return False
+    supplied = header[7:]
+    return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
+
+
+class _ThreadingHTTPServer(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False
+
+
+def create_capture_proxy_server(
+    config: CaptureProxyConfig,
+    journal: CaptureJournal,
+) -> _ThreadingHTTPServer:
+    """Create, but do not start, the HTTP server. Exposed for deterministic tests."""
+    semaphore = threading.BoundedSemaphore(config.max_concurrent_requests)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "NOCA-Run-Evidence-Proxy"
+        sys_version = ""
+
+        def log_message(self, fmt: str, *args: Any) -> None:
+            # Never emit URLs, query strings, headers, request bodies or errors.
+            return
+
+        def handle_expect_100(self) -> bool:
+            self.send_error(417, "Expect: 100-continue is not supported by this capture gateway")
+            return False
+
+        def do_GET(self) -> None:
+            self._proxy()
+
+        def do_HEAD(self) -> None:
+            self._proxy()
+
+        def do_POST(self) -> None:
+            self._proxy()
+
+        def do_PUT(self) -> None:
+            self._proxy()
+
+        def do_PATCH(self) -> None:
+            self._proxy()
+
+        def do_DELETE(self) -> None:
+            self._proxy()
+
+        def do_OPTIONS(self) -> None:
+            self._proxy()
+
+        def _respond_json(self, status: int, payload: dict[str, Any]) -> None:
+            body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            if self.command != "HEAD":
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+        def _record_not_attempted(self, route: ProxyRoute, request_path: str) -> None:
+            try:
+                journal.append_exchange(
+                    capture_type=route.capture_type,
+                    boundary=route.name,
+                    method=self.command,
+                    path=request_path,
+                    request_body=None,
+                    response_body=None,
+                    outcome="not_attempted",
+                    target_label=route.target_label,
+                    correlation_id=self.headers.get("X-Request-ID"),
+                )
+            except Exception:
+                # A journal failure is never hidden, even for a rejected request.
+                return
+
+        def _proxy(self) -> None:
+            try:
+                request_path, query = _safe_request_path(self.path)
+            except ValueError:
+                self._respond_json(400, {"error": "invalid_request_target"})
+                return
+
+            if request_path == "/health":
+                self._respond_json(200, {
+                    "status": "ok",
+                    "routes": [route.name for route in config.routes],
+                    "capture": "digest_only",
+                    "response_delivery": "buffered_before_release",
+                })
+                return
+
+            route = _route_for(config, request_path)
+            if route is None:
+                self._respond_json(404, {"error": "route_not_found"})
+                return
+            if self.command not in route.allowed_methods:
+                self._record_not_attempted(route, request_path)
+                self._respond_json(405, {"error": "method_not_allowed"})
+                return
+
+            if route.require_bearer_env and not _bearer_matches(
+                self.headers.get("Authorization"), route.require_bearer_env
+            ):
+                self._record_not_attempted(route, request_path)
+                self._respond_json(401, {"error": "unauthorized"})
+                return
+
+            transfer_encoding = self.headers.get("Transfer-Encoding")
+            if transfer_encoding:
+                self._record_not_attempted(route, request_path)
+                self._respond_json(501, {"error": "transfer_encoding_not_supported"})
+                return
+            lengths = self.headers.get_all("Content-Length") or []
+            if len(lengths) > 1:
+                self._record_not_attempted(route, request_path)
+                self._respond_json(400, {"error": "ambiguous_content_length"})
+                return
+            if lengths:
+                try:
+                    body_length = int(lengths[0])
+                except ValueError:
+                    body_length = -1
+            else:
+                body_length = 0
+            if body_length < 0:
+                self._record_not_attempted(route, request_path)
+                self._respond_json(400, {"error": "invalid_content_length"})
+                return
+            if body_length > config.max_request_bytes:
+                self._record_not_attempted(route, request_path)
+                self._respond_json(413, {"error": "request_body_too_large"})
+                return
+            if not semaphore.acquire(timeout=0.1):
+                self._record_not_attempted(route, request_path)
+                self._respond_json(503, {"error": "capture_gateway_busy"})
+                return
+
+            started_ns = time.monotonic_ns()
+            request_body: bytes | None = None
+            response_digest: BodyDigest | None = None
+            status_code: int | None = None
+            response_headers: list[tuple[str, str]] = []
+            response_payload: bytes | None = None
+            response_too_large = False
+            upstream_error = False
+            connection: http.client.HTTPConnection | None = None
+            try:
+                if body_length:
+                    collected = bytearray()
+                    remaining = body_length
+                    while remaining:
+                        chunk = self.rfile.read(min(64 * 1024, remaining))
+                        if not chunk:
+                            raise ConnectionError("incomplete request body")
+                        collected.extend(chunk)
+                        remaining -= len(chunk)
+                    request_body = bytes(collected)
+                elif lengths:
+                    request_body = b""
+
+                host, port, _, is_https, target = _upstream_target(route, request_path, query)
+                parsed_upstream = urlsplit(route.upstream_url)
+                effective_port = port or (443 if is_https else 80)
+                if is_https:
+                    tls_context = ssl.create_default_context(
+                        cafile=str(route.tls_ca_file) if route.tls_ca_file else None
+                    )
+                    tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+                    connection = _PinnedHTTPSConnection(
+                        host,
+                        effective_port,
+                        context=tls_context,
+                        timeout=config.timeout_seconds,
+                        connect_host=route.connect_host,
+                        server_hostname=route.tls_server_name,
+                    )
+                else:
+                    connection_host = route.connect_host or host
+                    connection = http.client.HTTPConnection(
+                        connection_host, effective_port, timeout=config.timeout_seconds
+                    )
+
+                incoming_connection_tokens = {
+                    token.strip().lower()
+                    for token in (self.headers.get("Connection") or "").split(",")
+                    if token.strip()
+                }
+                blocked = _HOP_BY_HOP | incoming_connection_tokens | {"host", "content-length"}
+                if not route.forward_authorization:
+                    blocked.add("authorization")
+                outbound_headers: dict[str, str] = {}
+                for key, value in self.headers.items():
+                    if key.lower() not in blocked:
+                        outbound_headers[key] = value
+                outbound_headers["Host"] = parsed_upstream.netloc
+                outbound_headers["Connection"] = "close"
+                if request_body is not None:
+                    outbound_headers["Content-Length"] = str(len(request_body))
+                upstream_bearer = (
+                    os.environ.get(route.upstream_bearer_env, "")
+                    if route.upstream_bearer_env else None
+                )
+                if route.upstream_bearer_env:
+                    if not upstream_bearer or "\r" in upstream_bearer or "\n" in upstream_bearer:
+                        raise RuntimeError("configured upstream credential is unavailable")
+                    outbound_headers["Authorization"] = "Bearer " + upstream_bearer
+
+                connection.request(
+                    self.command,
+                    target,
+                    body=request_body,
+                    headers=outbound_headers,
+                )
+                upstream = connection.getresponse()
+                status_code = upstream.status
+                response_headers = [
+                    (key, value)
+                    for key, value in upstream.getheaders()
+                    if key.lower() not in _HOP_BY_HOP
+                    and key.lower() not in {
+                        token.strip().lower()
+                        for token in (upstream.getheader("Connection") or "").split(",")
+                        if token.strip()
+                    }
+                    and key.lower() != "content-length"
+                ]
+                response_has_body = self.command != "HEAD" and status_code not in (204, 304)
+                response_accumulator = StreamingBodyDigest()
+                response_buffer = bytearray()
+                while response_has_body:
+                    chunk = upstream.read(64 * 1024)
+                    if not chunk:
+                        break
+                    response_accumulator.update(chunk)
+                    if not response_too_large:
+                        if len(response_buffer) + len(chunk) <= config.max_response_bytes:
+                            response_buffer.extend(chunk)
+                        else:
+                            response_too_large = True
+                            response_buffer.clear()
+                response_digest = response_accumulator.finish()
+                response_payload = bytes(response_buffer) if not response_too_large else None
+            except (OSError, http.client.HTTPException, ssl.SSLError, socket.timeout, TimeoutError, ConnectionError):
+                upstream_error = True
+            except Exception:
+                # Configuration and journal-adjacent errors must fail closed.
+                upstream_error = True
+            finally:
+                if connection is not None:
+                    try:
+                        connection.close()
+                    except OSError:
+                        pass
+                semaphore.release()
+
+            elapsed_ns = time.monotonic_ns() - started_ns
+            try:
+                if upstream_error or status_code is None or response_digest is None:
+                    journal.append_exchange(
+                        capture_type=route.capture_type,
+                        boundary=route.name,
+                        method=self.command,
+                        path=request_path,
+                        request_body=request_body,
+                        response_body=None,
+                        outcome="transport_error",
+                        target_label=route.target_label,
+                        correlation_id=self.headers.get("X-Request-ID"),
+                        elapsed_ns=elapsed_ns,
+                    )
+                    self._respond_json(502, {"error": "upstream_exchange_failed", "outcome": "unknown"})
+                    return
+
+                journal.append_exchange(
+                    capture_type=route.capture_type,
+                    boundary=route.name,
+                    method=self.command,
+                    path=request_path,
+                    request_body=request_body,
+                    response_body=response_digest,
+                    outcome="response_received",
+                    status_code=status_code,
+                    target_label=route.target_label,
+                    correlation_id=self.headers.get("X-Request-ID"),
+                    elapsed_ns=elapsed_ns,
+                )
+            except Exception:
+                self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
+                return
+
+            if response_too_large:
+                self._respond_json(502, {
+                    "error": "upstream_response_exceeds_capture_limit",
+                    "upstream_status": status_code,
+                    "response_bytes": response_digest.byte_count if response_digest else None,
+                    "outcome": "response_received",
+                })
+                return
+
+            self.send_response(status_code)
+            for key, value in response_headers:
+                # Header values from an upstream are untrusted. Reject control
+                # characters rather than allowing response splitting.
+                if _CONTROL.search(key) or _CONTROL.search(value):
+                    continue
+                if key.lower() in ("content-type", "content-encoding", "content-disposition",
+                                   "cache-control", "etag", "last-modified", "accept-ranges",
+                                   "content-range", "vary", "set-cookie"):
+                    self.send_header(key, value)
+            self.send_header("Content-Length", str(len(response_payload or b"")))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            if self.command != "HEAD" and response_payload:
+                try:
+                    self.wfile.write(response_payload)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+    server = _ThreadingHTTPServer((config.listen_host, config.listen_port), Handler)
+    if config.tls_certificate and config.tls_private_key:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(str(config.tls_certificate), str(config.tls_private_key))
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+    return server
+
+
+def serve_capture_proxy(
+    config: CaptureProxyConfig,
+    journal_path: str | os.PathLike[str],
+    *,
+    collector_id: str | None = None,
+) -> None:
+    """Run the configured capture gateway until interrupted."""
+    journal = CaptureJournal(journal_path, collector_id=collector_id)
+    server = create_capture_proxy_server(config, journal)
+    try:
+        print(json.dumps({
+            "ready": True,
+            "listen_host": config.listen_host,
+            "listen_port": server.server_address[1],
+            "tls": config.tls_certificate is not None,
+            "route_names": [route.name for route in config.routes],
+            "journal": str(journal.path),
+            "collector_id": journal.collector_id,
+        }))
+        server.serve_forever(poll_interval=0.2)
+    finally:
+        server.shutdown()
+        server.server_close()
