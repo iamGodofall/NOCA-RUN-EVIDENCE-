@@ -4,7 +4,7 @@
 
 NOCA Run Evidence packages exported agent events into a tamper-evident record using a SHA-256 hash chain and an Ed25519 signature. It includes adapters for NOCA's documented event CLI output and SQLite task store.
 
-> **Project status:** experimental companion tooling, version 0.2.4. This is an independent community project—not an official NVIDIA product, integration, or endorsement. The adapters have been tested against synthetic fixtures matching the documented interfaces; live-installation compatibility has not yet been verified.
+> **Project status:** experimental companion tooling, version 0.2.5. This is an independent community project—not an official NVIDIA product, integration, or endorsement. The adapters have been tested against synthetic fixtures matching the documented interfaces; live-installation compatibility has not yet been verified.
 
 ## Why this exists
 
@@ -98,9 +98,13 @@ A verifier needs the evidence package and a trusted public key:
 
 ```bash
 noca-evidence verify --input noca-run-evidence.json --public-key verify-key.pem
+
+# Stronger: pin the key to a fingerprint obtained independently
+noca-evidence verify --input noca-run-evidence.json --public-key verify-key.pem \
+  --expected-fingerprint YOUR_64_CHARACTER_LOWERCASE_SHA256_FINGERPRINT
 ```
 
-A successful result establishes cryptographic integrity relative to the supplied key and the package's defined canonicalisation rules. **The verifier does not independently establish who owns that key.** Public-key distribution, identity binding, revocation, trusted timestamps, and trusted capture remain separate system responsibilities.
+A successful result establishes cryptographic integrity relative to the supplied key and the package's defined canonicalisation rules. The optional `--expected-fingerprint` check additionally requires the loaded key to match a fingerprint obtained independently from a trusted channel (for example, an organisation's published key directory). The fingerprint embedded in the package is not an independent trust anchor. Key ownership, identity binding, revocation, trusted timestamps, and trusted capture remain separate system responsibilities.
 
 ## Security and limitations
 
@@ -111,7 +115,7 @@ Current limitations include:
 - no live NOCA installation validation yet;
 - no trusted capture agent or hardware-backed signing;
 - no trusted timestamp or external transparency log;
-- no key rotation/revocation protocol;
+- no key rotation/revocation protocol; fingerprint pinning is a manual trust check, not lifecycle management;
 - no proof that the source agent's events are truthful;
 - no claim that this is an official NVIDIA-supported integration;
 - the current canonicalisation profile is project-defined and is not RFC 8785/JCS.
