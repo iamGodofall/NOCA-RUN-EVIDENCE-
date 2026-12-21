@@ -14,6 +14,7 @@ const (
 	maxHostCaptureJournalBytes int64 = 16 << 20
 	maxHostCaptureTotalBytes int64 = 24 << 20
 	maxHostCaptureRecords int64 = 25_000
+	maxHostCaptureJournals int64 = 32
 )
 
 var lowerSHA256 = regexp.MustCompile("^[0-9a-f]{64}$")
@@ -227,6 +228,7 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 	sawCapture := false
 	var totalCaptureBytes int64
 	var totalCaptureRecords int64
+	var captureGroupCount int64
 	groupLimitReported := false
 	totalBytesLimitReported := false
 	totalRecordsLimitReported := false
@@ -266,6 +268,13 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 		case "host_capture_journal_header":
 			sawCapture = true
 			finishGroup()
+			captureGroupCount++
+			if captureGroupCount > maxHostCaptureJournals {
+				errorsOut = append(errorsOut, fmt.Sprintf(
+					"embedded capture journals exceed the %d-collector limit",
+					maxHostCaptureJournals,
+				))
+			}
 
 			group := &captureGroup{}
 			current = group
