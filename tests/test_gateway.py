@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 import pytest
 
 from noca_evidence.collector import CaptureJournal, verify_capture_journal
-from noca_evidence.gateway import CaptureProxyConfig, create_capture_proxy_server
+from noca_evidence.gateway import CaptureProxyConfig, create_capture_proxy_server, serve_capture_proxy
 
 
 def start_upstream(responder):
@@ -1054,3 +1054,67 @@ def test_check_config_rejects_invalid_upstream_ca_bundle(tmp_path):
     })
     with pytest.raises(ValueError, match="upstream CA bundle for route model-provider could not be loaded"):
         config.validate_runtime()
+
+
+def test_gateway_bind_failure_removes_only_the_empty_journal_created_by_startup(tmp_path):
+    import socket
+
+    blocker = socket.socket()
+    blocker.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    blocker.bind(("127.0.0.1", 0))
+    blocker.listen(1)
+    occupied_port = blocker.getsockname()[1]
+    config = CaptureProxyConfig.from_dict({
+        "listen_host": "127.0.0.1",
+        "listen_port": occupied_port,
+        "routes": [{
+            "name": "model-provider",
+            "prefix": "/v1",
+            "upstream_url": "http://127.0.0.1:9000",
+            "capture_type": "model_exchange",
+        }],
+    })
+    journal_path = tmp_path / "startup-failure.jsonl"
+    try:
+        with pytest.raises(OSError):
+            serve_capture_proxy(
+                config,
+                journal_path,
+                collector_id="startup-failure-collector",
+            )
+        assert not journal_path.exists()
+    finally:
+        blocker.close()
+
+
+def test_gateway_startup_failure_never_removes_nonempty_existing_journal(tmp_path):
+    import socket
+
+    blocker = socket.socket()
+    blocker.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    blocker.bind(("127.0.0.1", 0))
+    blocker.listen(1)
+    occupied_port = blocker.getsockname()[1]
+    config = CaptureProxyConfig.from_dict({
+        "listen_host": "127.0.0.1",
+        "listen_port": occupied_port,
+        "routes": [{
+            "name": "model-provider",
+            "prefix": "/v1",
+            "upstream_url": "http://127.0.0.1:9000",
+            "capture_type": "model_exchange",
+        }],
+    })
+    journal_path = tmp_path / "existing-nonempty.jsonl"
+    original = b"preserve existing evidence\n"
+    journal_path.write_bytes(original)
+    try:
+        with pytest.raises(FileExistsError):
+            serve_capture_proxy(
+                config,
+                journal_path,
+                collector_id="existing-evidence-collector",
+            )
+        assert journal_path.read_bytes() == original
+    finally:
+        blocker.close()
