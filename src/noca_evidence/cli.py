@@ -32,6 +32,18 @@ def main() -> None:
     create_noca_db.add_argument("--task-id", required=True)
     create_noca_db.add_argument("--output", required=True)
     create_noca_db.add_argument("--private-key", required=True)
+    create_noca_full = sub.add_parser(
+        "create-noca-evidence",
+        help="Combine a Native/Codex task snapshot with independently captured host journals",
+    )
+    create_noca_full.add_argument("--state-dir", required=True)
+    create_noca_full.add_argument("--task-id", required=True)
+    create_noca_full.add_argument(
+        "--capture-journal", required=True, nargs="+",
+        help="One or more host capture JSONL journals from model/router and target hosts",
+    )
+    create_noca_full.add_argument("--output", required=True)
+    create_noca_full.add_argument("--private-key", required=True)
     create_noca_lite = sub.add_parser("create-noca-lite", help="Import a NOCA Lite session from lite.sqlite3")
     create_noca_lite.add_argument("--state-dir", required=True, help="NOCA agent state directory containing lite.sqlite3")
     create_noca_lite.add_argument("--session-id", required=True)
@@ -104,6 +116,24 @@ def main() -> None:
             package = create_evidence(events, run_id, args.private_key)
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
+        elif args.command == "create-noca-evidence":
+            run_id, events, task_info = normalize_noca_sqlite(args.state_dir, args.task_id)
+            capture_run_id, capture_events, capture_info = normalize_capture_journals(
+                args.capture_journal, run_id=run_id
+            )
+            if capture_run_id != run_id:
+                raise ValueError("host capture journals did not bind to the requested NOCA task ID")
+            events.extend(capture_events)
+            package = create_evidence(events, run_id, args.private_key)
+            write_json(args.output, package)
+            print(json.dumps({
+                "created": True,
+                "output": args.output,
+                "run_id": run_id,
+                "task": task_info,
+                "capture": capture_info,
+                "combined_event_count": len(events),
+            }))
         elif args.command == "artifact-capture":
             if args.input:
                 if not args.public_key:
