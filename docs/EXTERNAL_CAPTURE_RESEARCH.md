@@ -70,4 +70,4 @@ A proxy must not weaken NOCA's security boundary. It must preserve TLS verificat
 
 ## Current status
 
-The repository currently provides signed post-export evidence, NOCA CLI/SQLite/Lite import adapters, artifact observations and handoff checks, and an independent Go verifier for format v0.1. It does **not** yet provide the external model/controller/approval capture seams described here. Live NOCA integration has not been verified.
+The repository now also provides a first digest-only host capture journal core and a `create-capture` path that verifies its journal chain and packages the records in the existing signed evidence format. It still does **not** provide a live HTTP proxy, enforce that traffic traverses the collector, capture host approval decisions, or reconcile external observations against NOCA task history. Live NOCA integration has not been verified.
