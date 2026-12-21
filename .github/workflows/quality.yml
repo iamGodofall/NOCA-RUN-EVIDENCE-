@@ -203,6 +203,63 @@ jobs:
           darwin amd64 darwin-amd64
           darwin arm64 darwin-arm64
           TARGETS
+      - name: Verify Python wheel to independent Go verifier end to end
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          cli="/tmp/noca-evidence-wheel-test/bin/noca-evidence"
+          verifier="dist/noca-evidence-verify-linux-amd64"
+
+          "$cli" keygen --private-key "$work/signing-key.pem" --public-key "$work/verify-key.pem"
+          "$cli" create \
+            --input examples/sample-run.json \
+            --output "$work/evidence.json" \
+            --private-key "$work/signing-key.pem"
+          fingerprint="$("$cli" fingerprint --public-key "$work/verify-key.pem" | python -c 'import json,sys; print(json.load(sys.stdin)["public_key_fingerprint"])')"
+
+          "$cli" verify \
+            --input "$work/evidence.json" \
+            --public-key "$work/verify-key.pem" \
+            --expected-fingerprint "$fingerprint" \
+            > "$work/python-verification.json"
+          "$verifier" \
+            --input "$work/evidence.json" \
+            --public-key "$work/verify-key.pem" \
+            --expected-fingerprint "$fingerprint" \
+            > "$work/go-verification.json"
+
+          python - "$work/python-verification.json" "$work/go-verification.json" <<'PY'
+          import json
+          import sys
+
+          for path in sys.argv[1:]:
+              result = json.loads(open(path, encoding="utf-8").read())
+              if result.get("valid") is not True:
+                  raise SystemExit(f"Verifier did not accept the Python-created fixture: {result}")
+          PY
+
+          python - "$work/evidence.json" "$work/tampered.json" <<'PY'
+          import json
+          import sys
+
+          source, destination = sys.argv[1:]
+          package = json.loads(open(source, encoding="utf-8").read())
+          package["events"][1]["event"]["payload"]["tamper_probe"] = "modified-after-signing"
+          with open(destination, "w", encoding="utf-8") as output:
+              json.dump(package, output)
+          PY
+
+          if "$cli" verify --input "$work/tampered.json" --public-key "$work/verify-key.pem" >/dev/null 2>&1; then
+            echo "Python verifier accepted a tampered package" >&2
+            exit 1
+          fi
+          if "$verifier" --input "$work/tampered.json" --public-key "$work/verify-key.pem" >/dev/null 2>&1; then
+            echo "Go verifier accepted a tampered package" >&2
+            exit 1
+          fi
+          echo "PASS: installed Python wheel and standalone Go verifier accepted the same signed fixture and both rejected tampering."
       - name: Generate CycloneDX SBOM from the installed wheel environment
         run: |
           cyclonedx-py environment /tmp/noca-evidence-wheel-test/bin/python \
