@@ -2,15 +2,18 @@
 
 ## Supported development toolchains
 
-Use Python 3.11 through 3.15. Python 3.10 reached end of life on
-2026-10-01 and is outside the supported runtime range. The independent Go
-verifier is built and tested with Go 1.27.5.
+Use a supported Python release from 3.11 through 3.15. Python 3.10 reached
+upstream end of life on 2026-10-01 and is not part of the supported runtime
+range. The independent Go verifier is built and tested with Go 1.27.5.
+
+
+Thank you for helping improve NOCA Run Evidence.
 
 ## Before changing code
 
-Read the README, SPECIFICATION, THREAT_MODEL and relevant adapter notes.
+Read the README, SPECIFICATION, THREAT_MODEL, and relevant adapter notes.
 Keep the assurance boundary explicit. A valid evidence signature does not
-prove event truth, source authenticity, collector identity or trusted time.
+prove event truth, source authenticity, collector identity, or trusted time.
 
 ## Compatibility rules
 
@@ -36,17 +39,23 @@ Install the development dependencies and run:
     go vet ./...
 
 Use synthetic fixtures. Do not add customer transcripts, access tokens,
-private keys, screenshots, credentials or other sensitive payloads.
+private keys, screenshots, credentials, or other sensitive payloads.
 
 ## Pull requests
 
 Describe the threat or correctness issue, the behavioral change, compatibility
-impact and test coverage. Include negative tests for malformed inputs and
+impact, and test coverage. Include negative tests for malformed inputs and
 tampering. Keep unrelated formatting or refactors out of security-sensitive
 changes.
 
 ## Evidence claims
 
-Documentation and release notes must distinguish integrity, provenance,
-authenticity, completeness and attestation. Do not use these terms
-interchangeably.
+Documentation and release notes must distinguish:
+
+- Integrity: bytes and records match the signed package.
+- Provenance: declared source and collection method.
+- Authenticity: independent trust in the source or collector identity.
+- Completeness: coverage within a declared snapshot or export scope.
+- Attestation: a trusted authority's assertion about an observed fact.
+
+Do not use these terms interchangeably.
