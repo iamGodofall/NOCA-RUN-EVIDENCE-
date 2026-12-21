@@ -174,6 +174,41 @@ func TestOrphanedHostCaptureObservationRejected(t *testing.T) {
 	}
 }
 
+func TestMalformedHostCaptureObservationsCountTowardDeclaredRecords(t *testing.T) {
+    cases := []struct {
+        name string
+        payload any
+        expected string
+    }{
+        {"invalid_payload", "malformed", "has an invalid payload"},
+        {"non_object_record", map[string]any{"collector_record": []any{}}, "record is not an object"},
+    }
+    for _, testCase := range cases {
+        t.Run(testCase.name, func(t *testing.T) {
+            record := loadHostCaptureFixture(t)
+            events := makeHostCapturePackageEvents(record)
+            observation, ok := obj(events[1])
+            if !ok {
+                t.Fatal("observation wrapper must be an object")
+            }
+            observationEvent, ok := obj(observation["event"])
+            if !ok {
+                t.Fatal("observation event must be an object")
+            }
+            observationEvent["payload"] = testCase.payload
+
+            status, errorsOut := verifyEmbeddedHostCapture(events)
+            joined := strings.Join(errorsOut, " ")
+            if status != "invalid" || !strings.Contains(joined, testCase.expected) {
+                t.Fatalf("malformed observation not rejected as expected: status=%s errors=%v", status, errorsOut)
+            }
+            if strings.Contains(joined, "record_count does not match observations") {
+                t.Fatalf("malformed observation was omitted from observation count: %v", errorsOut)
+            }
+        })
+    }
+}
+
 func TestMalformedHostCaptureHeaderDoesNotStartGroup(t *testing.T) {
 	record := loadHostCaptureFixture(t)
 	events := makeHostCapturePackageEvents(record)
