@@ -1,4 +1,5 @@
 import json
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -141,3 +142,40 @@ def test_append_artifact_observation_to_existing_signed_run(tmp_path, keys):
     assert result["valid"], result["errors"]
     assert result["event_count"] == 2
     assert updated["events"][-1]["event"]["event_type"] == "artifact_observed"
+
+
+def test_artifact_observation_rejects_symlink_paths(tmp_path):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"trusted content")
+    link = tmp_path / "link.bin"
+    link.symlink_to(source)
+    with pytest.raises(ValueError, match="symbolic link"):
+        make_artifact_observation(link, "artifact-symlink")
+
+
+@pytest.mark.parametrize("artifact_id", ["", " " , "bad\nidentifier", "x" * 257])
+def test_artifact_id_is_bounded_and_control_free(tmp_path, artifact_id):
+    artifact = tmp_path / "artifact.bin"
+    artifact.write_bytes(b"bytes")
+    with pytest.raises(ValueError, match="at most 256 characters"):
+        make_artifact_observation(artifact, artifact_id)
+
+
+def test_missing_artifact_remains_distinct_from_unknown_snapshot_failure(tmp_path):
+    artifact = tmp_path / "missing.bin"
+    baseline = hashlib.sha256(b"original").hexdigest()
+    assert compare_artifact(artifact, baseline)["status"] == "missing"
+
+
+@pytest.mark.parametrize("artifact_id", ["", " ", "bad\nidentifier", "x" * 257, "\ud800"])
+def test_handoff_check_rejects_invalid_artifact_ids_before_signing(tmp_path, keys, artifact_id):
+    private, public = keys
+    artifact = tmp_path / "deliverable.bin"
+    artifact.write_bytes(b"verified bytes")
+    package = create_evidence(
+        [make_artifact_observation(artifact, "valid-id")], "artifact-run", private
+    )
+    with pytest.raises(ValueError, match="artifact_id"):
+        append_artifact_handoff_check(
+            package, artifact, artifact_id, public, private
+        )
