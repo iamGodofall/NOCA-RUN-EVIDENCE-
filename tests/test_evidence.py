@@ -188,3 +188,13 @@ def test_malformed_manifest_metadata_is_rejected(keys, events, field, value, err
     result = verify_evidence(package, public)
     assert result["valid"] is False
     assert any(error_fragment in error for error in result["errors"])
+
+
+def test_verifier_rejects_invalid_unicode_run_id_without_crashing(keys, events):
+    private, public = keys
+    package = create_evidence(events, "test-run", private)
+    package["manifest"]["run_id"] = "\ud800"
+    package["run_id"] = "\ud800"
+    result = verify_evidence(package, public)
+    assert result["valid"] is False
+    assert any("invalid run_id encoding" in error for error in result["errors"])
