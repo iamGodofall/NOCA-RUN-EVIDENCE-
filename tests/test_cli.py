@@ -64,7 +64,6 @@ def test_create_noca_accepts_multiple_page_files(tmp_path):
     second = json.loads(source.read_text(encoding="utf-8"))
     first["data"]["events"] = first["data"]["events"][:1]
     second["data"]["events"] = second["data"]["events"][1:]
-    second["data"]["events"][0]["seq"] = 12
     page1, page2 = tmp_path / "page1.json", tmp_path / "page2.json"
     page1.write_text(json.dumps(first), encoding="utf-8")
     page2.write_text(json.dumps(second), encoding="utf-8")
