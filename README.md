@@ -31,6 +31,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Verification reports signed source metadata separately from source authenticity.
 - Published canonical JSON and complete hash-chain vectors with exact preimages and SHA-256 digests.
 - Signed artifact byte-digest observations and signed handoff rechecks that report unchanged, changed, missing, or unknown.
+- Digest-only host capture journal for controller/model exchange observations, with its own hash chain and signed evidence export.
 - JSON Schema and documented threat model.
 
 ## Installation
@@ -217,6 +218,7 @@ See [WHY_EVIDENCE.md](docs/WHY_EVIDENCE.md) for practical use cases and assuranc
 - [NOCA integration notes](NOCA_INTEGRATION.md)
 - [NOCA upstream watch](docs/NOCA_WATCH.md)
 - [External capture research and implementation direction](docs/EXTERNAL_CAPTURE_RESEARCH.md)
+- [Host-side capture journal: API, CLI and assurance limits](docs/HOST_CAPTURE_JOURNAL.md)
 - [Upstream research proposal](UPSTREAM_PROPOSAL.md)
 - [JSON Schema](schemas/evidence-v0.1.schema.json)
 
