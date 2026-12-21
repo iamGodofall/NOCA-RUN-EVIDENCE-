@@ -317,25 +317,30 @@ def parse_json_text(value: str) -> Any:
         raise ValueError(f"invalid or excessively nested JSON text: {exc}") from exc
 
 
-def load_json(path: str) -> Any:
-    """Load strict JSON with byte and structural-nesting limits.
+def load_json_bounded(path: str, max_bytes: int) -> tuple[Any, int]:
+    """Load strict JSON while enforcing a caller-supplied raw-byte budget.
 
-    The limits are intentionally fixed for this CLI release. They bound the
-    raw input and container depth, not total parser memory or CPU. Callers
-    processing hostile files should still apply operating-system resource
-    limits.
+    The returned byte count is the number of bytes read from the opened file.
+    The stream is bounded during the read, so a file replaced or enlarged
+    after a metadata check cannot exceed the remaining aggregate budget.
     """
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 0:
+        raise ValueError("max_bytes must be a non-negative integer")
+    limit = min(MAX_JSON_INPUT_BYTES, max_bytes)
     with Path(path).open("rb") as source:
-        raw = source.read(MAX_JSON_INPUT_BYTES + 1)
-    if len(raw) > MAX_JSON_INPUT_BYTES:
-        raise ValueError(
-            f"JSON input exceeds the {MAX_JSON_INPUT_BYTES}-byte limit"
-        )
+        raw = source.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError(f"JSON input exceeds the {limit}-byte limit")
     try:
         decoded = raw.decode("utf-8", errors="strict")
-        return parse_json_text(decoded)
+        return parse_json_text(decoded), len(raw)
     except (UnicodeDecodeError, RecursionError) as exc:
         raise ValueError(f"invalid or excessively nested JSON input: {exc}") from exc
+
+
+def load_json(path: str) -> Any:
+    """Load strict JSON with the standard standalone file-size limit."""
+    return load_json_bounded(path, MAX_JSON_INPUT_BYTES)[0]
 
 
 def write_json(path: str, value: Any) -> None:
