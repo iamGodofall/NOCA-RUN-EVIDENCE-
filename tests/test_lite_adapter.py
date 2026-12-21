@@ -140,3 +140,23 @@ def test_lite_error_count_includes_http_failures_and_transport_errors(tmp_path):
     assert info["error_count"] == 2
     assert events[0]["payload"]["request_count"] == 3
     assert events[0]["payload"]["error_count"] == 2
+
+
+def test_lite_import_handles_a_session_with_no_requests(tmp_path):
+    make_lite_db(tmp_path)
+    run_id, events, info = normalize_noca_lite_sqlite(str(tmp_path), "session-2")
+    assert run_id == "noca-lite:session-2"
+    assert info["request_count"] == 0
+    assert info["error_count"] == 0
+    assert len(events) == 1
+    assert events[0]["event_type"] == "noca_lite_export_header"
+    assert events[0]["payload"]["first_request_seq"] is None
+    assert events[0]["payload"]["last_request_seq"] is None
+
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    generate_keypair(str(private), str(public))
+    package = create_evidence(events, run_id, str(private))
+    result = verify_evidence(package, str(public))
+    assert result["valid"], result["errors"]
+    assert result["source_metadata"]["request_count"] == 0
+    assert result["source_metadata"]["error_count"] == 0
