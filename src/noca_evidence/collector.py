@@ -23,7 +23,7 @@ JOURNAL_FORMAT = "noca-host-capture/0.1"
 GENESIS_DOMAIN = b"NOCA-HOST-CAPTURE-GENESIS\x00v0.1\x00"
 EVENT_DOMAIN = b"NOCA-HOST-CAPTURE-EVENT\x00v0.1\x00"
 MAX_LINE_BYTES = 1024 * 1024
-_ALLOWED_OUTCOMES = {"response_received", "transport_error", "not_attempted"}
+_ALLOWED_OUTCOMES = {"response_received", "response_incomplete", "transport_error", "not_attempted"}
 
 
 def _utc_now() -> str:
@@ -333,11 +333,11 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
     status = event["http_status"]
     if outcome not in _ALLOWED_OUTCOMES:
         raise ValueError("capture event outcome is invalid")
-    if outcome == "response_received":
+    if outcome in {"response_received", "response_incomplete"}:
         if isinstance(status, bool) or not isinstance(status, int) or not 100 <= status <= 599:
-            raise ValueError("response_received requires a valid HTTP status")
+            raise ValueError(f"{outcome} requires a valid HTTP status")
         if event["response_sha256"] is None:
-            raise ValueError("response_received requires a response digest")
+            raise ValueError(f"{outcome} requires a response digest")
     elif status is not None:
         raise ValueError("status must be null without a received response")
     if outcome == "transport_error" and event["response_sha256"] is not None:
