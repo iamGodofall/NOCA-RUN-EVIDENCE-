@@ -21,6 +21,10 @@
 - Add deployment examples and a NOCA integration guide for Model Router, Computer, Browser and Terminal service routing. Live NOCA and OpenShell bypass rehearsals remain outstanding.
 - Bound gateway diagnostic retention, expose local capacity/rejected-connection counters, and correct bodyless and informational HTTP response handling.
 - Add Draft 2020-12 schemas for host capture records and reconciliation reports, with tests validating actual Python-generated outputs.
+- Bound standalone input, source export, SQLite row, capture-journal, aggregate-byte, collector-group and outer-event counts in Python and Go.
+- Enforce private-key file type, symlink, size and POSIX permission checks. Create keypairs exclusively with fsync and write evidence packages atomically with owner-only permissions.
+- Keep gateway concurrency slots reserved until buffered evidence is committed and response delivery finishes, so the configured concurrency budget bounds retained payload memory.
+- Reject duplicate Transfer-Encoding headers, non-decimal Content-Length values and malformed upstream response header names.
 - Add a streaming body-digest accumulator so host integrations can hash request/response chunks as they pass through without buffering or retaining complete payloads.
 - Allow capture-journal exchanges to accept finished digest-and-length values while preserving strict schema validation.
 - Add regression coverage for chunked digest equivalence, post-finalization update rejection, and digest-only journal export.
