@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from importlib.resources import files
 
 from jsonschema import Draft202012Validator, FormatChecker
 
@@ -14,7 +15,11 @@ FORMAT_CHECKER = FormatChecker()
 
 
 def load_schema(name):
-    schema = json.loads((ROOT / "schemas" / name).read_text(encoding="utf-8"))
+    source_path = ROOT / "schemas" / name
+    package_bytes = files("noca_evidence").joinpath("schemas", name).read_bytes()
+    source_bytes = source_path.read_bytes()
+    assert package_bytes == source_bytes, f"packaged schema is stale: {name}"
+    schema = json.loads(source_bytes.decode("utf-8"))
     Draft202012Validator.check_schema(schema)
     return schema
 
@@ -139,3 +144,13 @@ def test_reconciliation_schema_rejects_unknown_status():
         "coverage": {},
     }
     assert list(validator.iter_errors(report))
+
+
+def test_all_public_schemas_are_installed_as_package_resources():
+    names = {
+        "evidence-v0.1.schema.json",
+        "host-capture-v0.1.schema.json",
+        "reconciliation-v0.1.schema.json",
+    }
+    package_schema_dir = files("noca_evidence").joinpath("schemas")
+    assert {item.name for item in package_schema_dir.iterdir()} == names
