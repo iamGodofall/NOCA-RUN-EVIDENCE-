@@ -147,3 +147,54 @@ def test_inspect_cli_rejects_non_object_package(tmp_path):
     inspected = run_cli("inspect", "--input", source)
     assert inspected.returncode == 1
     assert "evidence package must be a JSON object" in inspected.stderr
+
+
+def test_artifact_capture_and_handoff_cli_round_trip(tmp_path):
+    artifact = tmp_path / "final-report.pdf"
+    artifact.write_bytes(b"final report v1")
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    initial, final = tmp_path / "initial.json", tmp_path / "final.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+
+    captured = run_cli(
+        "artifact-capture", "--path", artifact, "--artifact-id", "report-1",
+        "--run-id", "artifact-demo", "--output", initial, "--private-key", private,
+    )
+    assert captured.returncode == 0, captured.stderr
+    assert json.loads(captured.stdout)["size_bytes"] == len(b"final report v1")
+
+    artifact.write_bytes(b"final report v2")
+    checked = run_cli(
+        "artifact-handoff-check", "--input", initial, "--path", artifact,
+        "--artifact-id", "report-1", "--public-key", public,
+        "--private-key", private, "--output", final,
+    )
+    assert checked.returncode == 0, checked.stderr
+    assert json.loads(checked.stdout)["status"] == "changed"
+
+    verified = run_cli("verify", "--input", final, "--public-key", public)
+    assert verified.returncode == 0, verified.stdout + verified.stderr
+    assert json.loads(verified.stdout)["event_count"] == 2
+
+
+def test_artifact_handoff_cli_rejects_untrusted_input_package(tmp_path):
+    artifact = tmp_path / "report"
+    artifact.write_bytes(b"bytes")
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    initial, final = tmp_path / "initial.json", tmp_path / "final.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    captured = run_cli(
+        "artifact-capture", "--path", artifact, "--artifact-id", "report",
+        "--run-id", "run", "--output", initial, "--private-key", private,
+    )
+    assert captured.returncode == 0, captured.stderr
+    package = json.loads(initial.read_text())
+    package["events"][0]["event"]["payload"]["digest"] = "0" * 64
+    initial.write_text(json.dumps(package))
+    checked = run_cli(
+        "artifact-handoff-check", "--input", initial, "--path", artifact,
+        "--artifact-id", "report", "--public-key", public,
+        "--private-key", private, "--output", final,
+    )
+    assert checked.returncode == 1
+    assert "failed verification" in checked.stderr
