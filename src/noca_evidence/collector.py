@@ -18,6 +18,12 @@ from pathlib import Path
 from typing import Any
 
 from .canonical import canonical_json
+from .limits import (
+    MAX_CAPTURE_JOURNAL_BYTES,
+    MAX_CAPTURE_TOTAL_BYTES,
+    MAX_CAPTURE_RECORDS,
+    MAX_CAPTURE_JOURNALS,
+)
 
 JOURNAL_FORMAT = "noca-host-capture/0.1"
 GENESIS_DOMAIN = b"NOCA-HOST-CAPTURE-GENESIS\x00v0.1\x00"
@@ -205,18 +211,31 @@ class CaptureJournal:
             encoded = canonical_json(record) + b"\n"
             if len(encoded) > MAX_LINE_BYTES:
                 raise ValueError("capture record exceeds the one-megabyte journal line limit")
-            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0))
+            fd = os.open(
+                self.path,
+                os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0),
+            )
             try:
+                current_size = os.fstat(fd).st_size
+                if current_size + len(encoded) > MAX_CAPTURE_JOURNAL_BYTES:
+                    raise ValueError(
+                        f"capture journal exceeds the {MAX_CAPTURE_JOURNAL_BYTES}-byte limit"
+                    )
                 with os.fdopen(fd, "ab", closefd=True) as stream:
-                    written = stream.write(encoded)
-                    if written != len(encoded):
-                        raise OSError("short write while appending capture record")
-                    stream.flush()
-                    os.fsync(stream.fileno())
-            except Exception:
-                # A partial append may have occurred; never continue this writer instance.
-                self._failed = True
-                raise
+                    fd = -1
+                    try:
+                        written = stream.write(encoded)
+                        if written != len(encoded):
+                            raise OSError("short write while appending capture record")
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    except Exception:
+                        # A partial append may have occurred; never continue this writer instance.
+                        self._failed = True
+                        raise
+            finally:
+                if fd >= 0:
+                    os.close(fd)
             self._sequence += 1
             self._previous_hash = record["record_hash"]
             return record
@@ -224,8 +243,12 @@ class CaptureJournal:
 
 def _verify_capture_bytes(raw: bytes) -> dict[str, Any]:
     """Verify one immutable byte snapshot, avoiding verify/read TOCTOU gaps."""
-    if len(raw) > 256 * 1024 * 1024:
-        return {"valid": False, "errors": ["journal exceeds the 256 MiB verification limit"], "record_count": 0}
+    if len(raw) > MAX_CAPTURE_JOURNAL_BYTES:
+        return {
+            "valid": False,
+            "errors": [f"journal exceeds the {MAX_CAPTURE_JOURNAL_BYTES}-byte verification limit"],
+            "record_count": 0,
+        }
     if not raw:
         return {"valid": False, "errors": ["journal is empty"], "record_count": 0}
     errors: list[str] = []
@@ -234,8 +257,12 @@ def _verify_capture_bytes(raw: bytes) -> dict[str, Any]:
     lines = raw[:-1].split(b"\n") if raw.endswith(b"\n") else raw.split(b"\n")
     if not raw.endswith(b"\n"):
         errors.append("journal has an incomplete final line")
-    if len(lines) > 1_000_000:
-        return {"valid": False, "errors": ["journal exceeds one million records"], "record_count": len(lines)}
+    if len(lines) > MAX_CAPTURE_RECORDS:
+        return {
+            "valid": False,
+            "errors": [f"journal exceeds the {MAX_CAPTURE_RECORDS}-record limit"],
+            "record_count": len(lines),
+        }
     collector_id: str | None = None
     previous: str | None = None
     for index, line in enumerate(lines):
@@ -361,12 +388,20 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
 
 def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
     with Path(path).open("rb") as stream:
-        return stream.read(256 * 1024 * 1024 + 1)
+        raw = stream.read(MAX_CAPTURE_JOURNAL_BYTES + 1)
+    if len(raw) > MAX_CAPTURE_JOURNAL_BYTES:
+        raise ValueError(
+            f"capture journal exceeds the {MAX_CAPTURE_JOURNAL_BYTES}-byte limit"
+        )
+    return raw
 
 
 def verify_capture_journal(path: str | os.PathLike[str]) -> dict[str, Any]:
     """Verify framing, sequence and hash chain; does not authenticate the collector."""
-    return _verify_capture_bytes(_read_capture_bytes(path))
+    try:
+        return _verify_capture_bytes(_read_capture_bytes(path))
+    except ValueError as exc:
+        return {"valid": False, "errors": [str(exc)], "record_count": 0}
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -508,8 +543,8 @@ def normalize_capture_journals(
     """
     if not isinstance(paths, list) or not paths:
         raise ValueError("at least one capture journal path is required")
-    if len(paths) > 32:
-        raise ValueError("at most 32 capture journals are supported in one package")
+    if len(paths) > MAX_CAPTURE_JOURNALS:
+        raise ValueError(f"at most {MAX_CAPTURE_JOURNALS} capture journals are supported in one package")
     if len(paths) > 1:
         if run_id is None:
             raise ValueError("run_id is required when combining multiple capture journals")
@@ -518,13 +553,25 @@ def normalize_capture_journals(
     combined_events: list[dict[str, Any]] = []
     summaries: list[dict[str, Any]] = []
     collector_ids: set[str] = set()
+    total_journal_bytes = 0
+    total_capture_records = 0
 
     for index, path in enumerate(paths):
         raw = _read_capture_bytes(path)
+        total_journal_bytes += len(raw)
+        if total_journal_bytes > MAX_CAPTURE_TOTAL_BYTES:
+            raise ValueError(
+                f"combined capture journals exceed the {MAX_CAPTURE_TOTAL_BYTES}-byte aggregate limit"
+            )
         result = _verify_capture_bytes(raw)
         if not result["valid"]:
             raise ValueError(
                 f"capture journal {index} verification failed: " + "; ".join(result["errors"])
+            )
+        total_capture_records += result["record_count"]
+        if total_capture_records > MAX_CAPTURE_RECORDS:
+            raise ValueError(
+                f"combined capture journals exceed the {MAX_CAPTURE_RECORDS}-record aggregate limit"
             )
         collector_id = result.get("collector_id")
         if not isinstance(collector_id, str) or not collector_id:
