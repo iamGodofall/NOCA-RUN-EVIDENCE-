@@ -54,6 +54,10 @@ The adapter maps each source event to one signed event, preserving the source re
 - SQLite import reads schema version 1 in a read-only transaction and claims completeness only for matching task rows visible in that snapshot. It also binds stored task status and revision. These values do not prove task success or database authenticity.
 - Gaps in source seq values are allowed because NOCA uses a database-global autoincrement sequence filtered by task ID.
 
+### NOCA Lite mapping
+
+The optional Lite adapter maps one session from the version-1 lite.sqlite3 schema to a signed noca_lite_export_header followed by ordered noca_lite_request events. It preserves the session lifecycle fields and request metadata stored by NOCA: request sequence, timestamp, duration, service, method, path, parameters, redacted/truncated request body, status code, error and artifact reference. The header scopes completeness to rows for that session visible in one read transaction. The adapter does not recover response bodies (not stored in this database), copy referenced artifacts, or establish database authenticity.
+
 ## Canonicalisation interoperability note
 
 Version 0.1 uses Python's deterministic JSON encoder profile. It is not RFC 8785/JCS. Other-language producers must not assume byte-for-byte compatibility for every floating-point edge case. A future revision should normatively adopt a cross-language canonical JSON standard and publish test vectors before interoperability is claimed.
