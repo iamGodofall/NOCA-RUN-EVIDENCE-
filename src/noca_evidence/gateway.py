@@ -114,6 +114,21 @@ def _read_secret_file(path: Path) -> str:
     return value
 
 
+def _valid_tls_server_name(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        if len(value) > 253 or value.endswith(".") or not value:
+            return False
+        labels = value.split(".")
+        return all(
+            len(label) <= 63
+            and re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?", label) is not None
+            for label in labels
+        )
+
+
 def _positive_int(value: Any, field: str, *, minimum: int = 1, maximum: int = 1024 * 1024 * 1024) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
         raise ValueError(f"{field} must be an integer from {minimum} to {maximum}")
@@ -219,8 +234,13 @@ class ProxyRoute:
 
         tls_server_name = value.get("tls_server_name")
         if tls_server_name is not None:
-            if not isinstance(tls_server_name, str) or not tls_server_name or _CONTROL.search(tls_server_name):
-                raise ValueError("tls_server_name must be a safe DNS name or IP address")
+            if (
+                not isinstance(tls_server_name, str)
+                or not tls_server_name
+                or _CONTROL.search(tls_server_name)
+                or not _valid_tls_server_name(tls_server_name)
+            ):
+                raise ValueError("tls_server_name must be a valid DNS name or IP address")
             if parsed.scheme != "https":
                 raise ValueError("tls_server_name is only valid for HTTPS upstreams")
 
@@ -675,6 +695,13 @@ def create_capture_proxy_server(
                     self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
                     return
                 self._respond_json(401, {"error": "unauthorized"})
+                return
+
+            if self.headers.get_all("Expect"):
+                if not self._record_not_attempted(route, request_path):
+                    self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
+                    return
+                self._respond_json(417, {"error": "expectation_not_supported"})
                 return
 
             if (route.require_bearer_env or route.require_bearer_file) and not _bearer_matches(
