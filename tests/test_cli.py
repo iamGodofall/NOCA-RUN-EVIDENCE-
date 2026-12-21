@@ -133,7 +133,7 @@ def test_inspect_cli_shows_signed_source_scope_without_claiming_verification(tmp
     summary = json.loads(inspected.stdout)
     assert summary["verification_performed"] is False
     assert summary["integrity_status"] == "not_verified"
-    assert summary["source_summary"]["task_id"] == "task-123"
+    assert summary["source_summary"]["task_id"] == "example-task"
     assert summary["source_summary"]["completeness_claimed"] is False
 
 
