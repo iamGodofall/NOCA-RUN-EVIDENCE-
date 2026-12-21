@@ -827,3 +827,65 @@ def test_embedded_capture_verifier_enforces_maximum_collector_groups(tmp_path, m
     ])
     assert status == "invalid"
     assert any("32-group limit" in error for error in errors)
+
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "2026-12-21T12:34:56Z",
+        "2026-12-21T12:34:56.123456789+02:00",
+        "2026-12-21T12:34:56-05:30",
+    ],
+)
+def test_capture_event_accepts_rfc3339_timestamps(tmp_path, timestamp):
+    from noca_evidence.collector import _validate_capture_event
+
+    path = tmp_path / "timestamp.jsonl"
+    journal = CaptureJournal(path, collector_id="timestamp-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="browser-controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    event = json.loads(path.read_text())["event"]
+    event["observed_at"] = timestamp
+
+    _validate_capture_event(event)
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "2026-12-21 12:34:56+00:00",
+        "2026-12-21T12:34:56",
+        "2026-12-21t12:34:56z",
+        "2026-12-21T12:34:56+0000",
+        "2026-12-21T12:34:56.12345678901234567890Z",
+    ],
+)
+def test_capture_event_rejects_non_rfc3339_timestamp_forms(tmp_path, timestamp):
+    from noca_evidence.collector import _validate_capture_event
+
+    path = tmp_path / "timestamp-invalid.jsonl"
+    journal = CaptureJournal(path, collector_id="timestamp-invalid-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="browser-controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    event = json.loads(path.read_text())["event"]
+    event["observed_at"] = timestamp
+
+    with pytest.raises(ValueError, match="RFC 3339"):
+        _validate_capture_event(event)
