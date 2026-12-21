@@ -295,3 +295,28 @@ def test_reconcile_rejects_false_unchanged_artifact_handoff_claim(tmp_path):
     report = reconcile_evidence(resigned, verified)
     assert report["status"] == "inconsistent"
     assert any(item["code"] == "ARTIFACT_UNCHANGED_DIGEST_MISMATCH" for item in report["findings"])
+
+
+def test_reconcile_does_not_treat_plain_noca_request_id_as_host_correlation(tmp_path):
+    package, verification, _ = build_package(tmp_path, correlation_id="approval-1")
+    for linked in package["events"]:
+        event = linked.get("event", {})
+        if event.get("event_type") == "noca_event":
+            payload = event.get("payload", {})
+            data = payload.get("data", {})
+            if data.get("request_id") == "approval-1":
+                data.pop("correlation_id", None)
+    from noca_evidence.core import create_evidence, verify_evidence
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    events = [record["event"] for record in package["events"]]
+    resigned = create_evidence(events, package["run_id"], str(private_key))
+    verified = verify_evidence(resigned, str(public_key))
+    assert verified["valid"] is True
+    report = reconcile_evidence(resigned, verified)
+    assert report["status"] == "unknown"
+    assert report["linkage"]["shared_identifier_count"] == 0
+    assert any(
+        item["code"] == "NO_SHARED_CORRELATION_IDENTIFIERS"
+        for item in report["findings"]
+    )
