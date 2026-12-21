@@ -38,6 +38,10 @@ The Ed25519 signature is over the canonical JSON bytes of this manifest. The pac
 
 The verifier must receive a trusted public key independently of the evidence package. A public key included in a package does not establish trust by itself. The fingerprint is SHA-256 over the raw 32-byte Ed25519 public key. Implementations should support an independently supplied expected fingerprint and reject a verification key whose computed fingerprint differs. The package's own fingerprint field is only a consistency check; it is not a trust anchor.
 
+## Artifact evidence events
+
+An optional `artifact_observed` event may bind a caller-provided `artifact_id` to a SHA-256 digest, byte count, basename, and a read-consistency indicator. An `artifact_handoff_check` event may append a later byte-level comparison result: `unchanged`, `changed`, `missing`, or `unknown`. These are ordinary signed chain events; the verifier validates their integrity but does not independently access the filesystem or establish that the observation was made by NOCA. Artifact IDs should be unique within a run. A handoff check requires exactly one matching observation; zero or multiple matches produce `unknown` rather than selecting an arbitrary baseline.
+
 ## Limitations
 
 A valid package does not prove event truth, completeness, provenance, timing, or real-world occurrence. It does not prevent a compromised producer from signing fabricated events. It does not provide trusted timestamps, confidentiality, or anti-rollback storage.
