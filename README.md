@@ -22,10 +22,10 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Ed25519 signature over the evidence manifest.
 - Offline verification; no hosted service required.
 - Independent standard-library Go verifier for the v0.1 evidence format; no third-party Go modules.
-- Import from one or more operator-supplied `noca task events` JSON responses; multi-file imports require strictly increasing source sequence numbers.
+- Import from operator-supplied `noca task events` JSON responses; multiple files can be combined when their source sequence numbers are strictly increasing (this is not a claim of upstream pagination support).
 - Read-only SQLite import from NOCA native/Codex `tasks.sqlite3` and Lite `lite.sqlite3` databases.
 - Preservation of NOCA's original event sequence numbers, kinds, and payloads.
-- Explicitly scoped completeness claims for SQLite snapshots; CLI page imports do not claim completeness.
+- Explicitly scoped completeness claims for SQLite snapshots; CLI event imports do not claim authenticated completeness.
 - Strict JSON validation, a 64 MiB input-file cap, and safer private-key file creation.
 - Source-scope inspection that clearly distinguishes metadata display from cryptographic verification.
 - Verification reports signed source metadata separately from source authenticity.
@@ -91,7 +91,7 @@ The capture command verifies the existing package and requires the same signing 
 
 ## NOCA adapters
 
-### Import exported CLI event pages
+### Import a task-event snapshot
 
 Export the current task-event JSON response through NOCA's public `noca task events` command while the sandbox still exists, then pass the saved response to `create-noca`:
 
@@ -102,7 +102,7 @@ noca-evidence create-noca \
   --private-key signing-key.pem
 ```
 
-The adapter checks task identity and strictly increasing source sequence numbers. Gaps are allowed because NOCA event sequence numbers are global to the database and other tasks can occupy intervening values. The CLI response envelope does not establish that every page was exported, so this mode records `completeness_claimed=false`.
+The current NOCA CLI documentation says omitting `--limit` returns the whole task event log; `--limit N` returns only the most recent N events. There is no documented continuation cursor, so do not treat repeated bounded requests as pages. The adapter checks task identity and strictly increasing source sequence numbers. Gaps are allowed because NOCA event sequence numbers are global to the database and other tasks can occupy intervening values. Even an unbounded CLI response is not an authenticated export checkpoint, so this mode records `completeness_claimed=false`. Multiple input files are accepted for independently captured response records, not as an assertion that NOCA supports pagination.
 
 ### Experimental fallback: import directly from the SQLite task store
 
