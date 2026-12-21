@@ -98,6 +98,8 @@ def reconcile_evidence(
     capture_groups: list[dict[str, Any]] = []
     artifact_observations: list[dict[str, Any]] = []
     artifact_handoff_checks: list[dict[str, Any]] = []
+    artifact_observation_order: dict[str, int] = {}
+    artifact_handoff_order: dict[str, int] = {}
     current_group: dict[str, Any] | None = None
     findings: list[dict[str, Any]] = []
 
@@ -126,9 +128,15 @@ def reconcile_evidence(
         elif event_type == "artifact_observed":
             if payload is not None:
                 artifact_observations.append(payload)
+                artifact_id = payload.get("artifact_id")
+                if isinstance(artifact_id, str) and artifact_id not in artifact_observation_order:
+                    artifact_observation_order[artifact_id] = index
         elif event_type == "artifact_handoff_check":
             if payload is not None:
                 artifact_handoff_checks.append(payload)
+                artifact_id = payload.get("artifact_id")
+                if isinstance(artifact_id, str) and artifact_id not in artifact_handoff_order:
+                    artifact_handoff_order[artifact_id] = index
         elif event_type == "host_capture_journal_header":
             if current_group is not None:
                 capture_groups.append(current_group)
@@ -201,7 +209,6 @@ def reconcile_evidence(
     response_ids: Counter[str] = Counter()
     transition_ids: dict[str, Counter[str]] = defaultdict(Counter)
     progress_events: list[dict[str, Any]] = []
-    event_request_ids: set[str] = set()
     model_request_started = 0
     model_request_steps: Counter[tuple[str, int]] = Counter()
     noca_correlation_ids: set[str] = set()
@@ -222,8 +229,6 @@ def reconcile_evidence(
         if not isinstance(data, dict):
             data = {}
         request_id = data.get("request_id")
-        if isinstance(request_id, str) and request_id:
-            event_request_ids.add(request_id)
         if kind == "request_queued" and isinstance(request_id, str):
             queued_ids[request_id] += 1
             request_kind = data.get("kind")
@@ -243,7 +248,7 @@ def reconcile_evidence(
                 model_request_steps[(step_id, substep)] += 1
 
         # Only explicit, bounded identifiers are considered link candidates.
-        for key in ("correlation_id", "request_id", "request_id_ref"):
+        for key in ("correlation_id", "request_id_ref"):
             value = data.get(key)
             if isinstance(value, str) and value and len(value) <= 256:
                 noca_correlation_ids.add(value)
@@ -251,6 +256,12 @@ def reconcile_evidence(
     # Do not conflate NOCA request IDs with caller-supplied host correlation IDs.
     # Only an explicitly named correlation_id or request_id_ref is a link hint.
     for request_id, record in request_by_id.items():
+        if task_id is not None and record.get("task_id") != task_id:
+            finding(
+                "REQUEST_RECORD_TASK_ID_MISMATCH", "error",
+                "A persisted request record belongs to a different task.",
+                request_id_hash=_opaque_id(request_id),
+            )
         if queued_ids[request_id] == 0:
             finding(
                 "REQUEST_WITHOUT_QUEUE_EVENT", "error",
@@ -276,6 +287,12 @@ def reconcile_evidence(
             finding(
                 "APPROVAL_CLASSIFICATION_MISMATCH", "error",
                 "The exported approval flag disagrees with the request payload.",
+                request_id_hash=_opaque_id(request_id),
+            )
+        if queued_ids[request_id] > 0 and request_id not in queued_kinds:
+            finding(
+                "REQUEST_QUEUE_KIND_MISSING", "error",
+                "A request_queued event has no request kind.",
                 request_id_hash=_opaque_id(request_id),
             )
         if queued_kinds.get(request_id) and queued_kinds[request_id] != record_kind:
@@ -405,6 +422,9 @@ def reconcile_evidence(
 
     step_index: dict[tuple[int, str], dict[str, Any]] = {}
     for step in step_records:
+        if task_id is not None and step.get("task_id") != task_id:
+            finding("STEP_RECORD_TASK_ID_MISMATCH", "error",
+                    "A step revision belongs to a different task.")
         revision = step.get("revision")
         step_id = step.get("step_id")
         if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
@@ -548,6 +568,12 @@ def reconcile_evidence(
             continue
         handoff_by_id[artifact_id] = handoff
         artifact_statuses[str(status_value)] += 1
+        if handoff.get("stage") != "handoff":
+            finding(
+                "INVALID_ARTIFACT_HANDOFF_STAGE", "error",
+                "An artifact handoff record has an unsupported stage.",
+                artifact_id_hash=_opaque_id(artifact_id),
+            )
         observation = artifact_observation_by_id.get(artifact_id)
         if observation is None:
             if status_value != "unknown":
@@ -557,6 +583,12 @@ def reconcile_evidence(
                     artifact_id_hash=_opaque_id(artifact_id),
                 )
             continue
+        if artifact_observation_order.get(artifact_id, -1) >= artifact_handoff_order.get(artifact_id, -1):
+            finding(
+                "ARTIFACT_HANDOFF_PRECEDES_OBSERVATION", "error",
+                "The handoff check appears before its pre-handoff observation.",
+                artifact_id_hash=_opaque_id(artifact_id),
+            )
         baseline = observation.get("digest")
         if handoff.get("baseline_digest") != baseline:
             finding(
@@ -565,16 +597,41 @@ def reconcile_evidence(
                 artifact_id_hash=_opaque_id(artifact_id),
             )
         observed_digest = handoff.get("observed_digest")
-        if status_value == "unchanged" and observed_digest != baseline:
-            finding(
-                "ARTIFACT_UNCHANGED_DIGEST_MISMATCH", "error",
-                "An artifact is labelled unchanged although its digest differs from baseline.",
-                artifact_id_hash=_opaque_id(artifact_id),
-            )
+        observed_size = handoff.get("observed_size_bytes")
+        if status_value in ("unchanged", "changed"):
+            if (
+                not isinstance(observed_digest, str)
+                or len(observed_digest) != 64
+                or any(ch not in "0123456789abcdef" for ch in observed_digest)
+            ):
+                finding(
+                    "INVALID_ARTIFACT_HANDOFF_DIGEST", "error",
+                    "A changed/unchanged handoff result requires a lowercase SHA-256 digest.",
+                    artifact_id_hash=_opaque_id(artifact_id),
+                )
+        if status_value == "unchanged":
+            if observed_digest != baseline:
+                finding(
+                    "ARTIFACT_UNCHANGED_DIGEST_MISMATCH", "error",
+                    "An artifact is labelled unchanged although its digest differs from baseline.",
+                    artifact_id_hash=_opaque_id(artifact_id),
+                )
+            if observed_size != observation.get("size_bytes"):
+                finding(
+                    "ARTIFACT_UNCHANGED_SIZE_MISMATCH", "error",
+                    "An artifact is labelled unchanged although its byte count differs from baseline.",
+                    artifact_id_hash=_opaque_id(artifact_id),
+                )
         if status_value == "changed" and observed_digest == baseline:
             finding(
                 "ARTIFACT_CHANGED_DIGEST_MISMATCH", "error",
                 "An artifact is labelled changed although its digest equals baseline.",
+                artifact_id_hash=_opaque_id(artifact_id),
+            )
+        if status_value == "missing" and (observed_digest is not None or observed_size is not None):
+            finding(
+                "ARTIFACT_MISSING_WITH_OBSERVATION", "error",
+                "An artifact marked missing must not include observed bytes or digest.",
                 artifact_id_hash=_opaque_id(artifact_id),
             )
         if status_value not in ("unchanged", "changed", "missing", "unknown"):
