@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import pytest
 import sys
 from pathlib import Path
 
@@ -671,4 +672,35 @@ def test_create_noca_cli_preflights_event_page_count(tmp_path):
     )
     assert result.returncode == 1
     assert "page limit" in json.loads(result.stderr)["error"]
+    assert not output.exists()
+
+
+def test_create_noca_enforces_aggregate_source_limit_during_each_file_read(
+    tmp_path, monkeypatch, capsys
+):
+    import noca_evidence.cli as cli
+
+    first = tmp_path / "page-1.json"
+    second = tmp_path / "page-2.json"
+    first.write_text(json.dumps({"task_id": "bounded-task", "events": []}), encoding="utf-8")
+    second.write_text(json.dumps({"task_id": "bounded-task", "events": []}), encoding="utf-8")
+    first_size = first.stat().st_size
+    total_size = first_size + second.stat().st_size
+    monkeypatch.setattr(cli, "MAX_SOURCE_EXPORT_BYTES", total_size - 1)
+    output = tmp_path / "must-not-exist.json"
+    monkeypatch.setattr(sys, "argv", [
+        "noca-evidence", "create-noca",
+        "--input", str(first), str(second),
+        "--output", str(output),
+        "--private-key", str(tmp_path / "unused-private.pem"),
+    ])
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    assert raised.value.code == 1
+    captured = capsys.readouterr()
+    error = json.loads(captured.err)
+    assert "JSON input exceeds" in error["error"]
+    assert str(total_size - first_size - 1) in error["error"]
     assert not output.exists()
