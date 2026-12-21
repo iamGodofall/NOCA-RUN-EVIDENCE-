@@ -53,7 +53,7 @@ def _write_exclusive(path: Path, data: bytes, mode: int, *, private: bool = Fals
     try:
         if private and os.name == "nt":
             from .windows_acl import restrict_private_file_fd
-            restrict_private_file_fd(descriptor)
+            restrict_private_file_fd(descriptor, path)
         with os.fdopen(descriptor, "wb", closefd=True) as stream:
             descriptor = -1
             written = stream.write(data)

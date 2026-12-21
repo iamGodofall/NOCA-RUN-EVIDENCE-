@@ -221,12 +221,21 @@ def _sid_from_string(advapi, value: str):
     return sid
 
 
-def _check_regular_handle(kernel, handle) -> None:
+def _file_identity(kernel, handle) -> tuple[int, int, int]:
     info = _BY_HANDLE_FILE_INFORMATION()
     if not kernel.GetFileInformationByHandle(handle, ctypes.byref(info)):
         raise ValueError("Windows file identity could not be checked")
     if info.dwFileAttributes & (_FILE_ATTRIBUTE_REPARSE_POINT | _FILE_ATTRIBUTE_DIRECTORY):
         raise ValueError("private file must be a regular non-reparse file")
+    return (
+        int(info.dwVolumeSerialNumber),
+        int(info.nFileIndexHigh),
+        int(info.nFileIndexLow),
+    )
+
+
+def _check_regular_handle(kernel, handle) -> None:
+    _file_identity(kernel, handle)
 
 
 def _validate_handle(handle) -> None:
@@ -420,18 +429,39 @@ def validate_private_file(path: str | os.PathLike[str]) -> None:
         os.close(descriptor)
 
 
-def restrict_private_file_fd(descriptor: int) -> None:
-    """Apply an owner/SYSTEM-only protected DACL to the file behind an open descriptor."""
+def restrict_private_file_fd(
+    descriptor: int,
+    path: str | os.PathLike[str],
+) -> None:
+    """Restrict the path's DACL only after matching it to the creation handle."""
     if os.name != "nt":
         return
+    import msvcrt
+
+    _, kernel = _apis()
+    original_handle = wintypes.HANDLE(msvcrt.get_osfhandle(descriptor))
+    invalid_handle = ctypes.c_void_p(-1).value
+    security_handle = kernel.CreateFileW(
+        str(Path(path)),
+        _READ_CONTROL | _WRITE_DAC | _FILE_READ_ATTRIBUTES,
+        _FILE_SHARE_ALL,
+        None,
+        _OPEN_EXISTING,
+        _FILE_FLAG_OPEN_REPARSE_POINT,
+        None,
+    )
+    if security_handle == invalid_handle:
+        raise ValueError("private file ACL could not be restricted to its owner and SYSTEM")
     try:
-        import msvcrt
-        handle = wintypes.HANDLE(msvcrt.get_osfhandle(descriptor))
-        _, kernel = _apis()
-        _check_regular_handle(kernel, handle)
-        _apply_owner_system_dacl(handle)
+        original_identity = _file_identity(kernel, original_handle)
+        security_identity = _file_identity(kernel, security_handle)
+        if original_identity != security_identity:
+            raise ValueError("private file path no longer identifies the created file")
+        _apply_owner_system_dacl(security_handle)
     except (OSError, ValueError, TypeError):
         raise ValueError("private file ACL could not be restricted to its owner and SYSTEM") from None
+    finally:
+        kernel.CloseHandle(security_handle)
 
 
 def restrict_private_file(path: str | os.PathLike[str]) -> None:
