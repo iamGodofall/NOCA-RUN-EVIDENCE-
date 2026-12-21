@@ -4,8 +4,8 @@ from typing import Any
 from .canonical import canonical_json
 
 FORMAT = "noca-evidence/0.1"
-EVENT_DOMAIN = b"NOCA-EVIDENCE-EVENT\\x00v0.1\\x00"
-GENESIS_DOMAIN = b"NOCA-EVIDENCE-GENESIS\\x00v0.1\\x00"
+EVENT_DOMAIN = b"NOCA-EVIDENCE-EVENT\x00v0.1\x00"
+GENESIS_DOMAIN = b"NOCA-EVIDENCE-GENESIS\x00v0.1\x00"
 
 
 def genesis_hash(run_id: str) -> str:
