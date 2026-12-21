@@ -5,6 +5,8 @@ not authenticate the origin of the JSON or prove that every page was exported.
 """
 from typing import Any
 
+from .core import parse_json_text
+
 SOURCE = "https://github.com/NVIDIA/NOCA"
 
 
@@ -122,7 +124,6 @@ def normalize_noca_pages(raw: Any) -> tuple[str, list[dict[str, Any]], dict[str,
 
 def normalize_noca_sqlite(state_dir: str, task_id: str):
     """Read task, step, request and event records in one read-only snapshot."""
-    import json
     import sqlite3
     from contextlib import closing
     from pathlib import Path
@@ -134,22 +135,7 @@ def normalize_noca_sqlite(state_dir: str, task_id: str):
         raise ValueError(f"NOCA task database not found: {db_path}")
 
     def strict_json(value):
-        def reject_constant(constant):
-            raise ValueError(f"invalid JSON numeric constant: {constant}")
-
-        def reject_duplicates(pairs):
-            result = {}
-            for key, item in pairs:
-                if key in result:
-                    raise ValueError(f"duplicate JSON object key: {key}")
-                result[key] = item
-            return result
-
-        return json.loads(
-            value,
-            parse_constant=reject_constant,
-            object_pairs_hook=reject_duplicates,
-        )
+        return parse_json_text(value)
 
     uri = db_path.as_uri() + "?mode=ro"
     try:
