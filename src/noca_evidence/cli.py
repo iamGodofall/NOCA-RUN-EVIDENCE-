@@ -41,6 +41,7 @@ def main() -> None:
     create_capture.add_argument("--input", required=True, help="Digest-only host capture JSONL journal")
     create_capture.add_argument("--output", required=True)
     create_capture.add_argument("--private-key", required=True)
+    create_capture.add_argument("--run-id", default=None, help="Optional NOCA task/run correlation ID")
     verify = sub.add_parser("verify")
     verify.add_argument("--input", required=True)
     verify.add_argument("--public-key", required=True)
@@ -130,7 +131,7 @@ def main() -> None:
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
         elif args.command == "create-capture":
-            run_id, events, source_info = normalize_capture_journal(args.input)
+            run_id, events, source_info = normalize_capture_journal(args.input, run_id=args.run_id)
             package = create_evidence(events, run_id, args.private_key)
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
