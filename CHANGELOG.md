@@ -3,6 +3,7 @@
 ## 0.2.9
 
 - Publish canonical JSON conformance vectors covering key ordering, nested values, Unicode/escaping, numeric representation, and empty containers.
+- Publish end-to-end hash-chain vectors with exact genesis/event preimages, canonical records, and expected SHA-256 digests.
 - Add regression tests that compare exact canonical UTF-8 bytes and SHA-256 digests against the published vectors.
 - Clarify that the fixtures improve reproducibility but do not establish complete cross-language or RFC 8785/JCS compatibility.
 
