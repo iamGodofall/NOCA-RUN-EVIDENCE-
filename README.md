@@ -27,7 +27,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Native/Codex task snapshots covering task metadata, every step revision, request records, approval payloads and decisions, and ordered task events.
 - Preservation of NOCA's original event sequence numbers, kinds, payloads, and complete CLI event objects.
 - Explicitly scoped completeness claims for SQLite snapshots; CLI event imports do not claim authenticated completeness.
-- Strict JSON validation, a 64 MiB input-file cap, and safer private-key file creation.
+- Strict JSON validation, a 64 MiB input-file cap, a 1,000-level container-nesting limit, and safer private-key file creation.
 - Source-scope inspection that clearly distinguishes metadata display from cryptographic verification.
 - Verification reports signed source metadata separately from source authenticity.
 - Published canonical JSON and complete hash-chain vectors with exact preimages and SHA-256 digests.
