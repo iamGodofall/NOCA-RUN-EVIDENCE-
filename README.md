@@ -133,8 +133,11 @@ noca-evidence proxy \
 
 The gateway supports explicit route allowlists, verified upstream TLS,
 separate inbound and upstream bearer credentials, protected credential files,
-bounded request and response sizes, and a fsynced journal commit before
-releasing a complete response. It does not retry state-changing calls.
+bounded request and response sizes, aggregate memory budgets, active
+worker connections and in-flight upstream requests, and a fsynced journal
+commit before releasing a complete response. It does not retry state-changing
+calls. A loopback-only health endpoint reports rejected connection counts
+and a bounded, redacted diagnostic history.
 Responses exceeding the capture limit or interrupted upstream responses are
 recorded as response_incomplete. They are not delivered as complete
 responses. Streaming responses are buffered until capture completes, so
