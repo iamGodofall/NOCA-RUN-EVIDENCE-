@@ -1,0 +1,16 @@
+{
+  "command": "events",
+  "task_id": "task-1",
+  "ok": true,
+  "data": {
+    "events": [
+      {
+        "seq": 1,
+        "kind": "audit",
+        "data": {
+          "message": "hello"
+        }
+      }
+    ]
+  }
+}
