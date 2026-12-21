@@ -46,6 +46,23 @@ def _env_name(value: Any, field: str) -> str | None:
     return value
 
 
+def _regular_file_path(value: Any, field: str, *, private: bool = False) -> Path:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{field} must be a file path")
+    path = Path(value).expanduser()
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{field} must be a regular non-symlink file")
+    try:
+        metadata = path.stat()
+    except OSError:
+        raise ValueError(f"{field} is not accessible") from None
+    if not stat.S_ISREG(metadata.st_mode):
+        raise ValueError(f"{field} must be a regular file")
+    if private and os.name != "nt" and metadata.st_mode & 0o077:
+        raise ValueError(f"{field} permissions must not grant group or other access")
+    return path.resolve()
+
+
 def _secret_file(value: Any, field: str) -> Path | None:
     if value is None:
         return None
@@ -198,11 +215,7 @@ class ProxyRoute:
 
         tls_ca_file = value.get("tls_ca_file")
         if tls_ca_file is not None:
-            if not isinstance(tls_ca_file, str) or not tls_ca_file:
-                raise ValueError("tls_ca_file must be a path string")
-            tls_ca_file = Path(tls_ca_file).expanduser()
-            if not tls_ca_file.is_file():
-                raise ValueError(f"upstream TLS CA file does not exist: {tls_ca_file}")
+            tls_ca_file = _regular_file_path(tls_ca_file, "tls_ca_file")
 
         tls_server_name = value.get("tls_server_name")
         if tls_server_name is not None:
@@ -292,11 +305,8 @@ class CaptureProxyConfig:
         if (cert is None) != (key is None):
             raise ValueError("tls_certificate and tls_private_key must be supplied together")
         if cert is not None:
-            if not isinstance(cert, str) or not isinstance(key, str):
-                raise ValueError("TLS certificate and key must be path strings")
-            cert, key = Path(cert).expanduser(), Path(key).expanduser()
-            if not cert.is_file() or not key.is_file():
-                raise ValueError("TLS certificate or private key file does not exist")
+            cert = _regular_file_path(cert, "tls_certificate")
+            key = _regular_file_path(key, "tls_private_key", private=True)
 
         try:
             address = ipaddress.ip_address(host)
@@ -355,6 +365,29 @@ class CaptureProxyConfig:
             max_total_buffer_bytes=buffer_budget,
             routes=tuple(sorted(routes, key=lambda route: len(route.prefix), reverse=True)),
         )
+
+    def validate_runtime(self) -> None:
+        """Validate certificate material and upstream trust bundles before serving."""
+        if self.tls_certificate and self.tls_private_key:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            try:
+                context.load_cert_chain(
+                    certfile=str(self.tls_certificate),
+                    keyfile=str(self.tls_private_key),
+                )
+            except (OSError, ssl.SSLError, ValueError):
+                raise ValueError("listener certificate and private key could not be loaded or do not match") from None
+
+        for route in self.routes:
+            if urlsplit(route.upstream_url).scheme == "https":
+                try:
+                    context = ssl.create_default_context(
+                        cafile=str(route.tls_ca_file) if route.tls_ca_file else None
+                    )
+                    context.minimum_version = ssl.TLSVersion.TLSv1_2
+                except (OSError, ssl.SSLError, ValueError):
+                    raise ValueError(f"upstream CA bundle for route {route.name} could not be loaded") from None
 
     @classmethod
     def load(cls, path: str | os.PathLike[str]) -> "CaptureProxyConfig":
