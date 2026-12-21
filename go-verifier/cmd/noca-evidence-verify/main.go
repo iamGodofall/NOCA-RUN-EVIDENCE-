@@ -29,6 +29,7 @@ const genesisDomain = "NOCA-EVIDENCE-GENESIS\x00v0.1\x00"
 const maxInput = 64 << 20
 const maxPublicKeyInput = 64 << 10
 const maxEvidenceEvents = 55_000
+const maxEvidenceEvents = 55_000
 
 func readBoundedFile(path string, maximum int64) ([]byte, error) {
     file, err := os.Open(path)
@@ -220,6 +221,12 @@ func verify(path, keyPath, expectedFP string) map[string]any {
 	raw, err := readBoundedFile(path, maxInput); if err != nil { return map[string]any{"valid": false, "errors": []string{err.Error()}} }
 	parsed, err := decodeStrict(raw); if err != nil { return map[string]any{"valid": false, "errors": []string{err.Error()}} }
 	p, ok := obj(parsed); if !ok { return map[string]any{"valid": false, "errors": []string{"evidence package must be a JSON object"}} }
+	if eventItems, ok := p["events"].([]any); ok && len(eventItems) > maxEvidenceEvents {
+		return map[string]any{
+			"valid": false,
+			"errors": []string{fmt.Sprintf("evidence event count exceeds the %d-event limit", maxEvidenceEvents)},
+		}
+	}
 	top := []string{"format", "run_id", "hash_algorithm", "signature_algorithm", "event_count", "genesis_hash", "final_hash", "events", "manifest", "public_key_fingerprint", "signature"}
 	if !exactKeys(p, top...) { errorsOut = append(errorsOut, "top-level fields do not match v0.1 specification") }
 	manifest, ok := obj(p["manifest"]); if !ok { return map[string]any{"valid": false, "errors": []string{"manifest must be an object"}} }
