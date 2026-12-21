@@ -794,10 +794,13 @@ def reconcile_evidence(
                     "An artifact is labelled unchanged although its byte count differs from baseline.",
                     artifact_id_hash=_opaque_id(artifact_id),
                 )
-        if status_value == "changed" and observed_digest == baseline:
+        if status_value == "changed" and (
+            observed_digest == baseline
+            and observed_size == observation.get("size_bytes")
+        ):
             finding(
-                "ARTIFACT_CHANGED_DIGEST_MISMATCH", "error",
-                "An artifact is labelled changed although its digest equals baseline.",
+                "ARTIFACT_CHANGED_BASELINE_MATCH", "error",
+                "An artifact is labelled changed although its digest and byte count both equal baseline.",
                 artifact_id_hash=_opaque_id(artifact_id),
             )
         if status_value == "missing" and (observed_digest is not None or observed_size is not None):
