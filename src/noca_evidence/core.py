@@ -5,8 +5,6 @@ import math
 import os
 import re
 import tempfile
-import sys
-import threading
 from pathlib import Path
 from typing import Any
 from cryptography.exceptions import InvalidSignature
@@ -17,8 +15,6 @@ from .limits import MAX_EVIDENCE_FILE_BYTES, MAX_EVIDENCE_EVENTS
 
 MAX_JSON_INPUT_BYTES = MAX_EVIDENCE_FILE_BYTES
 MAX_JSON_NESTING = 1000
-_JSON_PARSE_LOCK = threading.RLock()
-_JSON_PARSE_RECURSION_LIMIT = 5000
 
 
 TOP_LEVEL_KEYS = {"format", "run_id", "hash_algorithm", "signature_algorithm",
@@ -261,6 +257,169 @@ def _check_json_nesting(text: str, max_depth: int = MAX_JSON_NESTING) -> None:
 
 
 
+def _parse_json_iterative(value: str, parse_finite_float) -> Any:
+    """Decode JSON with an explicit container stack rather than Python recursion."""
+    length = len(value)
+    position = 0
+    stack: list[dict[str, Any]] = []
+    root: Any = None
+    root_set = False
+    number_pattern = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+
+    def skip_whitespace() -> None:
+        nonlocal position
+        while position < length and value[position] in " \\t\\r\\n":
+            position += 1
+
+    def fail() -> None:
+        raise ValueError(f"invalid JSON text at character {position}")
+
+    def parse_string() -> str:
+        nonlocal position
+        start = position
+        position += 1
+        while position < length:
+            char = value[position]
+            if char == '"':
+                position += 1
+                try:
+                    result = json.loads(value[start:position])
+                except (json.JSONDecodeError, ValueError) as exc:
+                    raise ValueError(f"invalid JSON string at character {start}: {exc}") from exc
+                if not isinstance(result, str):
+                    fail()
+                return result
+            if char == "\\\\":
+                position += 2
+            else:
+                position += 1
+        fail()
+
+    def parse_value() -> tuple[Any, dict[str, Any] | None]:
+        nonlocal position
+        skip_whitespace()
+        if position >= length:
+            fail()
+        char = value[position]
+        if char == "[":
+            position += 1
+            item: list[Any] = []
+            return item, {"kind": "array", "value": item, "state": "first"}
+        if char == "{":
+            position += 1
+            item_dict: dict[str, Any] = {}
+            return item_dict, {"kind": "object", "value": item_dict, "state": "first"}
+        if char == '"':
+            return parse_string(), None
+        for literal, parsed in (("true", True), ("false", False), ("null", None)):
+            if value.startswith(literal, position):
+                position += len(literal)
+                return parsed, None
+        match = number_pattern.match(value, position)
+        if match is not None:
+            token = match.group(0)
+            position = match.end()
+            if any(marker in token for marker in ".eE"):
+                return parse_finite_float(token), None
+            return int(token), None
+        fail()
+
+    def attach(item: Any) -> None:
+        nonlocal root, root_set
+        if not stack:
+            if root_set:
+                fail()
+            root = item
+            root_set = True
+            return
+        frame = stack[-1]
+        if frame["kind"] == "array" and frame["state"] in {"first", "value"}:
+            frame["value"].append(item)
+            frame["state"] = "comma"
+            return
+        if frame["kind"] == "object" and frame["state"] == "value":
+            frame["value"][frame["key"]] = item
+            frame.pop("key")
+            frame["state"] = "comma"
+            return
+        fail()
+
+    while True:
+        if not stack:
+            if root_set:
+                break
+            item, child = parse_value()
+            attach(item)
+            if child is not None:
+                stack.append(child)
+            continue
+
+        frame = stack[-1]
+        skip_whitespace()
+        if frame["kind"] == "array":
+            state = frame["state"]
+            if state in {"first", "value"}:
+                if position < length and value[position] == "]" and state == "first":
+                    position += 1
+                    stack.pop()
+                    continue
+                item, child = parse_value()
+                attach(item)
+                if child is not None:
+                    stack.append(child)
+                continue
+            if position < length and value[position] == ",":
+                position += 1
+                frame["state"] = "value"
+                continue
+            if position < length and value[position] == "]":
+                position += 1
+                stack.pop()
+                continue
+            fail()
+
+        state = frame["state"]
+        if state in {"first", "key"}:
+            if position < length and value[position] == "}" and state == "first":
+                position += 1
+                stack.pop()
+                continue
+            if position >= length or value[position] != '"':
+                fail()
+            key = parse_string()
+            if key in frame["value"]:
+                raise ValueError(f"duplicate JSON object key: {key}")
+            frame["key"] = key
+            frame["state"] = "colon"
+            continue
+        if state == "colon":
+            if position >= length or value[position] != ":":
+                fail()
+            position += 1
+            frame["state"] = "value"
+            continue
+        if state == "value":
+            item, child = parse_value()
+            attach(item)
+            if child is not None:
+                stack.append(child)
+            continue
+        if position < length and value[position] == ",":
+            position += 1
+            frame["state"] = "key"
+            continue
+        if position < length and value[position] == "}":
+            position += 1
+            stack.pop()
+            continue
+        fail()
+
+    skip_whitespace()
+    if position != length:
+        fail()
+    return root
+
+
 def parse_json_text(value: str) -> Any:
     """Parse untrusted JSON text with duplicate-key, constant and depth checks."""
     if not isinstance(value, str):
@@ -275,22 +434,11 @@ def parse_json_text(value: str) -> Any:
         )
     _check_json_nesting(value)
 
-    def reject_constant(constant):
-        raise ValueError(f"invalid JSON numeric constant: {constant}")
-
     def parse_finite_float(token):
         number = float(token)
         if not math.isfinite(number):
             raise ValueError("JSON floating-point value is outside the finite range")
         return number
-
-    def reject_duplicate_keys(pairs):
-        result = {}
-        for key, item in pairs:
-            if key in result:
-                raise ValueError(f"duplicate JSON object key: {key}")
-            result[key] = item
-        return result
 
     def validate_unicode(value):
         pending = [value]
@@ -307,30 +455,9 @@ def parse_json_text(value: str) -> Any:
             elif isinstance(item, list):
                 pending.extend(item)
 
-    try:
-        # CPython's JSON decoder consumes interpreter recursion budget for
-        # each nested container. Raise the limit only for this bounded parse,
-        # serialize NOCA parser calls, and restore the process setting before
-        # returning. The lexical guard above remains the authoritative 1,000
-        # container limit, independent of the Python minor version.
-        with _JSON_PARSE_LOCK:
-            previous_limit = sys.getrecursionlimit()
-            try:
-                if previous_limit < _JSON_PARSE_RECURSION_LIMIT:
-                    sys.setrecursionlimit(_JSON_PARSE_RECURSION_LIMIT)
-                parsed = json.loads(
-                    value,
-                    parse_constant=reject_constant,
-                    parse_float=parse_finite_float,
-                    object_pairs_hook=reject_duplicate_keys,
-                )
-            finally:
-                if previous_limit < _JSON_PARSE_RECURSION_LIMIT:
-                    sys.setrecursionlimit(previous_limit)
-        validate_unicode(parsed)
-        return parsed
-    except (json.JSONDecodeError, RecursionError) as exc:
-        raise ValueError(f"invalid or excessively nested JSON text: {exc}") from exc
+    parsed = _parse_json_iterative(value, parse_finite_float)
+    validate_unicode(parsed)
+    return parsed
 
 
 def load_json_bounded(path: str, max_bytes: int) -> tuple[Any, int]:
