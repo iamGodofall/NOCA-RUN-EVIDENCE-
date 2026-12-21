@@ -679,7 +679,7 @@ def create_capture_proxy_server(
                     chunk = upstream.read(64 * 1024)
                     if not chunk:
                         break
-                    remaining_capture = config.max_response_bytes - response_accumulator.finish().byte_count
+                    remaining_capture = config.max_response_bytes - len(response_buffer)
                     if len(chunk) > remaining_capture:
                         if remaining_capture > 0:
                             prefix = chunk[:remaining_capture]
@@ -704,7 +704,7 @@ def create_capture_proxy_server(
                     # attribute. Include only the still-permitted prefix.
                     partial = getattr(exc, "partial", b"")
                     if isinstance(partial, bytes) and partial:
-                        remaining_capture = config.max_response_bytes - response_accumulator.finish().byte_count
+                        remaining_capture = config.max_response_bytes - len(response_buffer)
                         if remaining_capture > 0:
                             response_accumulator.update(partial[:remaining_capture])
                         if len(partial) > remaining_capture:
