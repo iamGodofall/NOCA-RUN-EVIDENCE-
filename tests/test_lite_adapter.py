@@ -144,6 +144,10 @@ def test_lite_error_count_includes_http_failures_and_transport_errors(tmp_path):
 
 def test_lite_import_handles_a_session_with_no_requests(tmp_path):
     make_lite_db(tmp_path)
+    # The shared fixture includes a second-session request for isolation tests.
+    # Remove it here so this case exercises a session with genuinely no rows.
+    with sqlite3.connect(tmp_path / "lite.sqlite3") as db:
+        db.execute("DELETE FROM requests WHERE session_id='session-2'")
     run_id, events, info = normalize_noca_lite_sqlite(str(tmp_path), "session-2")
     assert run_id == "noca-lite:session-2"
     assert info["request_count"] == 0
