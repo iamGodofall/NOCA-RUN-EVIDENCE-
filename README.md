@@ -126,7 +126,7 @@ Lite request history is stored separately from autonomous task history. Export o
 noca-evidence create-noca-lite --state-dir ./copied-agent-state --session-id SESSION_ID --output lite-session-evidence.json --private-key signing-key.pem
 ```
 
-This adapter reads the versioned `lite.sqlite3` schema in a read-only transaction and includes session metadata plus request rows. NOCA stores redacted/truncated request bodies but does not persist response bodies in this database; the evidence package cannot reconstruct them. Screenshot/artifact references are recorded as references, not copied or independently hashed. Completeness is scoped to the selected session's rows visible in one database snapshot, and source authenticity remains unestablished.
+This adapter reads the versioned `lite.sqlite3` schema in a read-only transaction and includes session metadata plus request rows. NOCA redacts request bodies by key name and truncates the stored text at 4,000 characters; a truncated body may no longer be valid JSON. Its documentation warns that configured secret values are not scrubbed from free-form request fields, so do not put secrets in terminal commands or other free-form fields. Response bodies are not persisted in this database and cannot be reconstructed. Screenshot/artifact references are recorded as references, not copied or independently hashed. Completeness is scoped to the selected session's rows visible in one database snapshot, and source authenticity remains unestablished.
 
 ## Verification model
 
