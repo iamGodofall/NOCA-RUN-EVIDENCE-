@@ -49,11 +49,12 @@ def _read_key_file(path: str | os.PathLike[str], *, private: bool) -> bytes:
 
 def _write_exclusive(path: Path, data: bytes, mode: int, *, private: bool = False) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open(path, flags, mode)
+    if private and os.name == "nt":
+        from .windows_acl import create_private_file_fd
+        descriptor = create_private_file_fd(path)
+    else:
+        descriptor = os.open(path, flags, mode)
     try:
-        if private and os.name == "nt":
-            from .windows_acl import restrict_private_file_fd
-            restrict_private_file_fd(descriptor, path)
         with os.fdopen(descriptor, "wb", closefd=True) as stream:
             descriptor = -1
             written = stream.write(data)
