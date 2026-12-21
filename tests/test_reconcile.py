@@ -7,6 +7,46 @@ from noca_evidence.reconcile import reconcile_evidence
 from noca_evidence.signing import generate_keypair
 
 
+def sign_package_without_builder_event_type_preflight(events, run_id, private_key_path):
+    """Create a signed malformed package to exercise verifier/reconciler defenses.
+
+    The production package builder must reject missing event_type values.
+    This lower-level test signer deliberately bypasses that preflight so the
+    verifier and reconciler are tested against a malformed but signed stream.
+    """
+    from noca_evidence.chain import FORMAT, event_hash, genesis_hash
+    from noca_evidence.signing import fingerprint, load_private, sign_manifest
+
+    private = load_private(str(private_key_path))
+    previous = genesis_hash(run_id)
+    linked = []
+    for sequence, event in enumerate(events):
+        digest = event_hash(run_id, sequence, previous, event)
+        linked.append({
+            "sequence": sequence,
+            "previous_hash": previous,
+            "event": event,
+            "event_hash": digest,
+        })
+        previous = digest
+    manifest = {
+        "format": FORMAT,
+        "run_id": run_id,
+        "hash_algorithm": "sha256",
+        "signature_algorithm": "ed25519",
+        "event_count": len(linked),
+        "genesis_hash": genesis_hash(run_id),
+        "final_hash": previous,
+    }
+    return {
+        **manifest,
+        "events": linked,
+        "manifest": manifest,
+        "public_key_fingerprint": fingerprint(private.public_key()),
+        "signature": sign_manifest(manifest, private),
+    }
+
+
 def make_task_events(*, include_queue=True, correlation_id=None, used_requests=1, approval_flag=True, duplicate_response=False):
     task_id = "task-reconcile-01"
     events = [
@@ -338,7 +378,12 @@ def test_reconcile_rejects_malformed_event_envelopes(tmp_path):
     events.append({"payload": {"unclassified": True}})
     private_key = tmp_path / "private.pem"
     public_key = tmp_path / "public.pem"
-    resigned = create_evidence(events, package["run_id"], str(private_key))
+    with pytest.raises(ValueError, match="event_type"):
+        create_evidence(events, package["run_id"], str(private_key))
+
+    resigned = sign_package_without_builder_event_type_preflight(
+        events, package["run_id"], private_key
+    )
     verified = verify_evidence(resigned, str(public_key))
     assert verified["valid"] is True
 
@@ -354,7 +399,9 @@ def test_reconcile_rejects_missing_payload_for_known_event_type(tmp_path):
     events.append({"event_type": "noca_event"})
     private_key = tmp_path / "private.pem"
     public_key = tmp_path / "public.pem"
-    resigned = create_evidence(events, package["run_id"], str(private_key))
+    resigned = sign_package_without_builder_event_type_preflight(
+        events, package["run_id"], private_key
+    )
     verified = verify_evidence(resigned, str(public_key))
     assert verified["valid"] is True
 
