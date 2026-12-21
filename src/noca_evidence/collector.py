@@ -169,15 +169,15 @@ class CaptureJournal:
             return record
 
 
-def verify_capture_journal(path: str | os.PathLike[str]) -> dict[str, Any]:
-    """Verify framing, sequence and hash chain; does not authenticate the collector."""
-    journal = Path(path)
-    raw = journal.read_bytes()
+def _verify_capture_bytes(raw: bytes) -> dict[str, Any]:
+    """Verify one immutable byte snapshot, avoiding verify/read TOCTOU gaps."""
+    if len(raw) > 256 * 1024 * 1024:
+        return {"valid": False, "errors": ["journal exceeds the 256 MiB verification limit"], "record_count": 0}
     if not raw:
         return {"valid": False, "errors": ["journal is empty"], "record_count": 0}
     errors: list[str] = []
     lines = raw.splitlines()
-    if raw and not raw.endswith(b"\n"):
+    if not raw.endswith(b"\\n"):
         errors.append("journal has an incomplete final line")
     if len(lines) > 1_000_000:
         return {"valid": False, "errors": ["journal exceeds one million records"], "record_count": len(lines)}
@@ -188,8 +188,12 @@ def verify_capture_journal(path: str | os.PathLike[str]) -> dict[str, Any]:
             errors.append(f"record {index} exceeds the one-megabyte line limit")
             continue
         try:
-            record = json.loads(line.decode("utf-8", errors="strict"), object_pairs_hook=_unique_object)
-        except (UnicodeDecodeError, ValueError, json.JSONDecodeError) as exc:
+            record = json.loads(
+                line.decode("utf-8", errors="strict"),
+                object_pairs_hook=_unique_object,
+                parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f"invalid JSON constant: {value}")),
+            )
+        except (UnicodeDecodeError, ValueError, RecursionError) as exc:
             errors.append(f"record {index} is invalid JSON: {exc}")
             continue
         if not isinstance(record, dict) or set(record) != {"collector_id", "sequence", "previous_hash", "event", "record_hash"}:
@@ -205,7 +209,8 @@ def verify_capture_journal(path: str | os.PathLike[str]) -> dict[str, Any]:
         if current_id != collector_id:
             errors.append(f"record {index} changes collector_id")
             continue
-        if record.get("sequence") != index or isinstance(record.get("sequence"), bool):
+        sequence = record.get("sequence")
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence != index:
             errors.append(f"record {index} has an invalid sequence")
         if record.get("previous_hash") != previous:
             errors.append(f"record {index} previous_hash mismatch")
@@ -213,7 +218,11 @@ def verify_capture_journal(path: str | os.PathLike[str]) -> dict[str, Any]:
         if not isinstance(event, dict):
             errors.append(f"record {index} event is not an object")
             continue
-        expected = _event_hash(collector_id, index, previous, event)
+        try:
+            expected = _event_hash(collector_id, index, previous, event)
+        except (TypeError, ValueError, RecursionError) as exc:
+            errors.append(f"record {index} cannot be canonically hashed: {exc}")
+            continue
         if record.get("record_hash") != expected:
             errors.append(f"record {index} hash mismatch")
         previous = expected
@@ -227,6 +236,11 @@ def verify_capture_journal(path: str | os.PathLike[str]) -> dict[str, Any]:
     }
 
 
+def verify_capture_journal(path: str | os.PathLike[str]) -> dict[str, Any]:
+    """Verify framing, sequence and hash chain; does not authenticate the collector."""
+    return _verify_capture_bytes(Path(path).read_bytes())
+
+
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
@@ -238,11 +252,12 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 def normalize_capture_journal(path: str | os.PathLike[str]) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
     """Convert a verified host journal into ordinary signed-package events."""
-    result = verify_capture_journal(path)
+    raw = Path(path).read_bytes()
+    result = _verify_capture_bytes(raw)
     if not result["valid"]:
         raise ValueError("capture journal verification failed: " + "; ".join(result["errors"]))
     records = []
-    for line in Path(path).read_bytes().splitlines():
+    for line in raw.splitlines():
         records.append(json.loads(line.decode("utf-8", errors="strict"), object_pairs_hook=_unique_object))
     collector_id = result["collector_id"]
     run_id = "host-capture-" + collector_id
