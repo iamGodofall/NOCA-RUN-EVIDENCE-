@@ -31,7 +31,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Verification reports signed source metadata separately from source authenticity.
 - Published canonical JSON and complete hash-chain vectors with exact preimages and SHA-256 digests.
 - Signed artifact byte-digest observations and signed handoff rechecks that report unchanged, changed, missing, or unknown.
-- Digest-only host capture journal for controller/model exchange observations, with its own hash chain and signed evidence export.
+- Digest-only host capture journal for controller/model exchange observations, with its own hash chain and signed evidence export. StreamingBodyDigest supports chunk-by-chunk hashing without retaining request/response bodies.
 - JSON Schema and documented threat model.
 
 ## Installation
