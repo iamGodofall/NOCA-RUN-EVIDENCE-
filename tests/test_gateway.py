@@ -774,3 +774,76 @@ def test_duplicate_authorization_headers_are_rejected_before_forwarding(tmp_path
         conn.close()
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
+
+
+def test_gateway_rejects_connection_limit_below_request_limit():
+    with pytest.raises(ValueError, match="max_active_connections must be at least"):
+        CaptureProxyConfig.from_dict({
+            "listen_host": "127.0.0.1",
+            "listen_port": 0,
+            "max_concurrent_requests": 4,
+            "max_active_connections": 2,
+            "routes": [{
+                "name": "model-provider",
+                "prefix": "/v1",
+                "upstream_url": "http://127.0.0.1:9000",
+                "capture_type": "model_exchange",
+            }],
+        })
+
+
+def test_gateway_bounds_active_connection_threads(tmp_path):
+    from urllib.error import URLError
+
+    release_upstream = threading.Event()
+    upstream_entered = threading.Event()
+
+    def responder(_request):
+        upstream_entered.set()
+        release_upstream.wait(timeout=3)
+        return 200, {}, b"ok"
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = CaptureProxyConfig.from_dict({
+        "listen_host": "127.0.0.1",
+        "listen_port": 0,
+        "max_concurrent_requests": 1,
+        "max_active_connections": 1,
+        "timeout_seconds": 2,
+        "routes": [{
+            "name": "model-provider",
+            "prefix": "/v1",
+            "upstream_url": f"http://127.0.0.1:{upstream.server_port}",
+            "capture_type": "model_exchange",
+        }],
+    })
+    journal_path = tmp_path / "connection-bound.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-connection-bound-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    first_result = {}
+
+    def first_request():
+        try:
+            with urlopen(base + "/v1/first", timeout=4) as response:
+                first_result["status"] = response.status
+                first_result["body"] = response.read()
+        except Exception as exc:
+            first_result["error"] = type(exc).__name__
+
+    first = threading.Thread(target=first_request, daemon=True)
+    first.start()
+    try:
+        assert upstream_entered.wait(timeout=2)
+        with pytest.raises(URLError):
+            urlopen(base + "/v1/second", timeout=1)
+        assert len(upstream.observed) == 1
+    finally:
+        release_upstream.set()
+        first.join(timeout=4)
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+    assert first_result == {"status": 200, "body": b"ok"}
+    records = journal_path.read_text().splitlines()
+    assert len(records) == 1
+    assert verify_capture_journal(journal_path)["valid"] is True
