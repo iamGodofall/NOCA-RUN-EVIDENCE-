@@ -21,7 +21,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - SHA-256 hash chain over ordered event records.
 - Ed25519 signature over the evidence manifest.
 - Offline verification; no hosted service required.
-- Independent standard-library Go verifier for the v0.1 evidence format; no third-party Go modules.
+- Independent standard-library Go verifier for the v0.1 evidence format; no third-party Go modules. It also independently validates the embedded host-capture hash chain and event semantics.
 - Import from operator-supplied `noca task events` JSON responses; multiple files can be combined when their source sequence numbers are strictly increasing (this is not a claim of upstream pagination support).
 - Read-only SQLite import from NOCA Native/Codex `tasks.sqlite3` and Lite `lite.sqlite3` databases.
 - Native/Codex task snapshots covering task metadata, every step revision, request records, approval payloads and decisions, and ordered task events.
@@ -34,6 +34,31 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Signed artifact byte-digest observations and signed handoff rechecks that report unchanged, changed, missing, or unknown.
 - Digest-only host capture journal for controller/model exchange observations, with its own hash chain and signed evidence export. StreamingBodyDigest supports chunk-by-chunk hashing without retaining request/response bodies.
 - JSON Schema and documented threat model.
+
+## Independent Go verification
+
+The Go verifier uses only the standard library. It verifies the signed v0.1
+evidence manifest, ordered outer hash chain, trusted public-key fingerprint,
+and any embedded `noca-host-capture/0.1` journal. The embedded journal check
+recomputes the collector-local hash chain and validates record ordering,
+digest/size pairs, timestamps, and outcome invariants independently of the
+Python implementation.
+
+```bash
+cd go-verifier
+go test ./...
+go vet ./...
+go build -o noca-evidence-verify ./cmd/noca-evidence-verify
+
+./noca-evidence-verify \
+  --input ../host-capture-evidence.json \
+  --public-key ../verify-key.pem \
+  --expected-fingerprint YOUR_TRUSTED_FINGERPRINT
+```
+
+A successful nested-journal check establishes internal consistency of the
+records. It does not establish collector identity, collector-host integrity,
+network-path coverage, or source authenticity.
 
 ## Installation
 
