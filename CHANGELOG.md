@@ -19,6 +19,8 @@
 - Extend reconciliation to Native/Codex task lifecycle, approval state, step revisions, model request accounting, Lite session request counts, artifact handoff semantics and explicit correlation identifiers. Define machine exit codes for correlated, inconsistent, incomplete and unknown outcomes.
 - Add the bounded HTTP capture gateway with allowlisted routes, verified TLS, per-route bearer authentication, protected file credentials and mock-service integration tests.
 - Add deployment examples and a NOCA integration guide for Model Router, Computer, Browser and Terminal service routing. Live NOCA and OpenShell bypass rehearsals remain outstanding.
+- Bound gateway diagnostic retention, expose local capacity/rejected-connection counters, and correct bodyless and informational HTTP response handling.
+- Add Draft 2020-12 schemas for host capture records and reconciliation reports, with tests validating actual Python-generated outputs.
 - Add a streaming body-digest accumulator so host integrations can hash request/response chunks as they pass through without buffering or retaining complete payloads.
 - Allow capture-journal exchanges to accept finished digest-and-length values while preserving strict schema validation.
 - Add regression coverage for chunked digest equivalence, post-finalization update rejection, and digest-only journal export.
