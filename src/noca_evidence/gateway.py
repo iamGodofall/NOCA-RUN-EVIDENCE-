@@ -400,7 +400,13 @@ def create_capture_proxy_server(
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 
-        def _record_not_attempted(self, route: ProxyRoute, request_path: str) -> None:
+        def _correlation_id(self) -> str | None:
+            value = self.headers.get("X-Request-ID")
+            if value and len(value) <= 256 and not _CONTROL.search(value):
+                return value
+            return None
+
+        def _record_not_attempted(self, route: ProxyRoute, request_path: str) -> bool:
             try:
                 journal.append_exchange(
                     capture_type=route.capture_type,
@@ -411,11 +417,11 @@ def create_capture_proxy_server(
                     response_body=None,
                     outcome="not_attempted",
                     target_label=route.target_label,
-                    correlation_id=self.headers.get("X-Request-ID"),
+                    correlation_id=self._correlation_id(),
                 )
+                return True
             except Exception:
-                # A journal failure is never hidden, even for a rejected request.
-                return
+                return False
 
         def _proxy(self) -> None:
             try:
@@ -438,25 +444,33 @@ def create_capture_proxy_server(
                 self._respond_json(404, {"error": "route_not_found"})
                 return
             if self.command not in route.allowed_methods:
-                self._record_not_attempted(route, request_path)
+                if not self._record_not_attempted(route, request_path):
+                    self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
+                    return
                 self._respond_json(405, {"error": "method_not_allowed"})
                 return
 
             if route.require_bearer_env and not _bearer_matches(
                 self.headers.get("Authorization"), route.require_bearer_env
             ):
-                self._record_not_attempted(route, request_path)
+                if not self._record_not_attempted(route, request_path):
+                    self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
+                    return
                 self._respond_json(401, {"error": "unauthorized"})
                 return
 
             transfer_encoding = self.headers.get("Transfer-Encoding")
             if transfer_encoding:
-                self._record_not_attempted(route, request_path)
+                if not self._record_not_attempted(route, request_path):
+                    self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
+                    return
                 self._respond_json(501, {"error": "transfer_encoding_not_supported"})
                 return
             lengths = self.headers.get_all("Content-Length") or []
             if len(lengths) > 1:
-                self._record_not_attempted(route, request_path)
+                if not self._record_not_attempted(route, request_path):
+                    self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
+                    return
                 self._respond_json(400, {"error": "ambiguous_content_length"})
                 return
             if lengths:
@@ -467,15 +481,21 @@ def create_capture_proxy_server(
             else:
                 body_length = 0
             if body_length < 0:
-                self._record_not_attempted(route, request_path)
+                if not self._record_not_attempted(route, request_path):
+                    self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
+                    return
                 self._respond_json(400, {"error": "invalid_content_length"})
                 return
             if body_length > config.max_request_bytes:
-                self._record_not_attempted(route, request_path)
+                if not self._record_not_attempted(route, request_path):
+                    self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
+                    return
                 self._respond_json(413, {"error": "request_body_too_large"})
                 return
             if not semaphore.acquire(timeout=0.1):
-                self._record_not_attempted(route, request_path)
+                if not self._record_not_attempted(route, request_path):
+                    self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
+                    return
                 self._respond_json(503, {"error": "capture_gateway_busy"})
                 return
 
@@ -609,7 +629,7 @@ def create_capture_proxy_server(
                         response_body=None,
                         outcome="transport_error",
                         target_label=route.target_label,
-                        correlation_id=self.headers.get("X-Request-ID"),
+                        correlation_id=self._correlation_id(),
                         elapsed_ns=elapsed_ns,
                     )
                     self._respond_json(502, {"error": "upstream_exchange_failed", "outcome": "unknown"})
@@ -625,7 +645,7 @@ def create_capture_proxy_server(
                     outcome="response_received",
                     status_code=status_code,
                     target_label=route.target_label,
-                    correlation_id=self.headers.get("X-Request-ID"),
+                    correlation_id=self._correlation_id(),
                     elapsed_ns=elapsed_ns,
                 )
             except Exception:
@@ -647,9 +667,15 @@ def create_capture_proxy_server(
                 # characters rather than allowing response splitting.
                 if _CONTROL.search(key) or _CONTROL.search(value):
                     continue
-                if key.lower() in ("content-type", "content-encoding", "content-disposition",
-                                   "cache-control", "etag", "last-modified", "accept-ranges",
-                                   "content-range", "vary", "set-cookie"):
+                if (
+                    key.lower() in (
+                        "content-type", "content-encoding", "content-disposition",
+                        "cache-control", "etag", "last-modified", "accept-ranges",
+                        "content-range", "vary", "set-cookie", "retry-after",
+                        "www-authenticate", "expires", "date",
+                    )
+                    or key.lower().startswith("x-")
+                ) and key.lower() != "location":
                     self.send_header(key, value)
             self.send_header("Content-Length", str(len(response_payload or b"")))
             self.send_header("Connection", "close")
