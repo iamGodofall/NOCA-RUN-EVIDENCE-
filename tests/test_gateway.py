@@ -1519,7 +1519,7 @@ def test_connection_header_cannot_nominate_identity_header_for_upstream_forwardi
         forwarded = {key.lower() for key in upstream.observed[0]["headers"]}
         assert "x-authenticated-user" not in forwarded
         assert "x-task-id" not in forwarded
-        assert "connection" not in forwarded
+        assert upstream.observed[0]["headers"]["Connection"].lower() == "close"
         assert b"spoofed-admin" not in journal_path.read_bytes()
         assert b"spoofed-task" not in journal_path.read_bytes()
         assert verify_capture_journal(journal_path)["valid"] is True
