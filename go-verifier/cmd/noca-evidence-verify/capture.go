@@ -237,6 +237,17 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 	totalBytesLimitReported := false
 	totalRecordsLimitReported := false
 
+	countObservation := func() {
+		if current != nil {
+			current.observationCount++
+		}
+		totalCaptureRecords++
+		if totalCaptureRecords > maxHostCaptureRecords && !totalRecordsLimitReported {
+			errorsOut = append(errorsOut, fmt.Sprintf("embedded capture journals exceed the %d-record aggregate limit", maxHostCaptureRecords))
+			totalRecordsLimitReported = true
+		}
+	}
+
 	finishGroup := func() {
 		if current == nil {
 			return
@@ -339,15 +350,13 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 			}
 			if payload == nil || !exactKeys(payload, "collector_record") {
 				errorsOut = append(errorsOut, fmt.Sprintf("host capture observation %d has an invalid payload", index))
-				current.observationCount++
-				totalCaptureRecords++
+				countObservation()
 				continue
 			}
 			record, ok := obj(payload["collector_record"])
 			if !ok {
 				errorsOut = append(errorsOut, fmt.Sprintf("host capture observation %d record is not an object", index))
-				current.observationCount++
-				totalCaptureRecords++
+				countObservation()
 				continue
 			}
 			encodedRecord, encodeErr := canonical(record)
@@ -366,11 +375,7 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 					totalBytesLimitReported = true
 				}
 			}
-			totalCaptureRecords++
-			if totalCaptureRecords > maxHostCaptureRecords && !totalRecordsLimitReported {
-				errorsOut = append(errorsOut, fmt.Sprintf("embedded capture journals exceed the %d-record aggregate limit", maxHostCaptureRecords))
-				totalRecordsLimitReported = true
-			}
+			countObservation()
 			calculated, err := validateHostCaptureRecord(
 				record, current.collectorID, current.observationCount, current.previousHash,
 			)
@@ -379,7 +384,6 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 			} else {
 				current.previousHash = calculated
 			}
-			current.observationCount++
 
 		default:
 			// Capture groups are contiguous blocks. Non-capture events close
