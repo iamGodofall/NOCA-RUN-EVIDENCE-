@@ -2,6 +2,11 @@
 
 ## 0.6.1 (unreleased)
 
+- Drop Python 3.10 from the supported runtime range after upstream end of life. Main-branch CI validates Python 3.11 through 3.15 on Linux and runs native Windows/macOS validation.
+- Add main-branch Go vet/tests and govulncheck, Python dependency auditing, CodeQL for Python and Go, and clean wheel installation checks.
+- Add deterministic CycloneDX SBOM serial numbers, checksummed multi-platform verifier binaries, and signed build-provenance/SBOM attestation on main and version-tag pushes.
+- Complete the Apache-2.0 license text and publish security-reporting and contribution guidance.
+
 - Add a streaming body-digest accumulator so host integrations can hash request/response chunks as they pass through without buffering or retaining complete payloads.
 - Allow capture-journal exchanges to accept finished digest-and-length values while preserving strict schema validation.
 - Add regression coverage for chunked digest equivalence, post-finalization update rejection, and digest-only journal export.
