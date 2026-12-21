@@ -28,7 +28,10 @@ const eventDomain = "NOCA-EVIDENCE-EVENT\x00v0.1\x00"
 const genesisDomain = "NOCA-EVIDENCE-GENESIS\x00v0.1\x00"
 const maxInput = 64 << 20
 
-func decodeValue(d *json.Decoder) (any, error) {
+func decodeValue(d *json.Decoder) (any, error) { return decodeValueDepth(d, 0) }
+
+func decodeValueDepth(d *json.Decoder, depth int) (any, error) {
+	if depth > 1000 { return nil, errors.New("JSON nesting exceeds 1000 levels") }
 	t, err := d.Token()
 	if err != nil { return nil, err }
 	switch v := t.(type) {
@@ -40,12 +43,12 @@ func decodeValue(d *json.Decoder) (any, error) {
 				kt, e := d.Token(); if e != nil { return nil, e }
 				k, ok := kt.(string); if !ok { return nil, errors.New("object key is not a string") }
 				if _, exists := m[k]; exists { return nil, fmt.Errorf("duplicate JSON object key %q", k) }
-				value, e := decodeValue(d); if e != nil { return nil, e }; m[k] = value
+				value, e := decodeValueDepth(d, depth+1); if e != nil { return nil, e }; m[k] = value
 			}
 			_, err = d.Token(); return m, err
 		case '[':
 			a := []any{}
-			for d.More() { v, e := decodeValue(d); if e != nil { return nil, e }; a = append(a, v) }
+			for d.More() { v, e := decodeValueDepth(d, depth+1); if e != nil { return nil, e }; a = append(a, v) }
 			_, err = d.Token(); return a, err
 		}
 	case json.Number, string, bool, nil:
