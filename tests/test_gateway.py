@@ -1316,3 +1316,32 @@ def test_gateway_does_not_forward_invalid_upstream_header_names(tmp_path):
     finally:
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
+
+
+def test_proxy_forwards_safe_request_id_and_rate_limits_but_drops_unknown_x_headers(tmp_path):
+    def responder(_request):
+        return 200, {
+            "Content-Type": "application/json",
+            "X-Request-ID": "safe-request-123",
+            "X-RateLimit-Limit": "100",
+            "X-Internal-Token": "do-not-leak-this",
+            "X-Api-Key": "also-secret",
+        }, b'{"ok":true}'
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "response-header-policy.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-response-header-policy")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    try:
+        with urlopen(base + "/v1/health", timeout=3) as response:
+            assert response.status == 200
+            assert response.headers["X-Request-ID"] == "safe-request-123"
+            assert response.headers["X-RateLimit-Limit"] == "100"
+            assert "X-Internal-Token" not in response.headers
+            assert "X-Api-Key" not in response.headers
+        assert b"do-not-leak-this" not in journal_path.read_bytes()
+        assert b"also-secret" not in journal_path.read_bytes()
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
