@@ -59,6 +59,7 @@ The current HTTP gateway is not a transparent replacement for all transports.
 | Bodyless/informational statuses | 204/205/304 are handled without injecting a Content-Length. Unsolicited 1xx responses are rejected. |
 | Upstream TLS | Certificate verification required for HTTPS |
 | Credentials | Separate inbound/upstream bearer material, protected credential-file support |
+| Response headers | Strict standard-header allowlist plus selected X-Request-ID and X-RateLimit headers. Arbitrary X- headers and Set-Cookie are stripped. |
 | Diagnostics | Last 128 redacted route/error-class/source-location records retained; local health reports aggregate rejection count and diagnostic retention. |
 | Active connections | Bounded worker connection count and configured in-flight request count. Excess TCP connections are closed before HTTP parsing and counted as rejected connections. |
 | Network enforcement | Not performed by the gateway |
