@@ -99,12 +99,15 @@ A verifier needs the evidence package and a trusted public key:
 ```bash
 noca-evidence verify --input noca-run-evidence.json --public-key verify-key.pem
 
-# Stronger: pin the key to a fingerprint obtained independently
+# Display the fingerprint, then distribute/compare it through a trusted channel
+noca-evidence fingerprint --public-key verify-key.pem
+
+# Stronger: pin the key to that independently trusted fingerprint
 noca-evidence verify --input noca-run-evidence.json --public-key verify-key.pem \
   --expected-fingerprint YOUR_64_CHARACTER_LOWERCASE_SHA256_FINGERPRINT
 ```
 
-A successful result establishes cryptographic integrity relative to the supplied key and the package's defined canonicalisation rules. The optional `--expected-fingerprint` check additionally requires the loaded key to match a fingerprint obtained independently from a trusted channel (for example, an organisation's published key directory). The fingerprint embedded in the package is not an independent trust anchor. Key ownership, identity binding, revocation, trusted timestamps, and trusted capture remain separate system responsibilities.
+A successful result establishes cryptographic integrity relative to the supplied key and the package's defined canonicalisation rules. The `fingerprint` command displays the SHA-256 fingerprint of a public key. Distribute or compare that value through a trusted channel. The optional `--expected-fingerprint` check requires the loaded key to match that independently trusted value (for example, an organisation's published key directory). The fingerprint embedded in the package is not an independent trust anchor. Key ownership, identity binding, revocation, trusted timestamps, and trusted capture remain separate system responsibilities.
 
 ## Security and limitations
 
