@@ -2,6 +2,8 @@
 
 ## 0.6.1 (unreleased)
 
+- Document commands for consumers to verify SLSA build provenance and CycloneDX SBOM attestations using the GitHub CLI.
+
 - Fix deterministic CycloneDX SBOM serialization so the emitted JSON has a real trailing newline and remains parseable before attestation.
 
 - Add a complete Apache-2.0 license, package SPDX metadata, software citation metadata, structured issue forms, and contribution templates. Add deterministic CycloneDX serial numbers and signed build/SBOM attestations to the default-branch supply-chain pipeline.
