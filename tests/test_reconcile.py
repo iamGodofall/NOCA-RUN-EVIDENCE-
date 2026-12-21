@@ -60,6 +60,14 @@ def make_task_events(*, include_queue=True, correlation_id=None):
             "event_type": "noca_event",
             "payload": {
                 "task_id": task_id,
+                "kind": "model_request_started",
+                "data": {"model_requests": 1, "step_id": "step-1", "substep": 1},
+            },
+        },
+        {
+            "event_type": "noca_event",
+            "payload": {
+                "task_id": task_id,
                 "kind": "response_recorded",
                 "data": {"request_id": "approval-1"},
             },
@@ -81,6 +89,8 @@ def make_task_events(*, include_queue=True, correlation_id=None):
             },
         },
     ])
+    for index, source_event in enumerate(source_events, start=1):
+        source_event["payload"]["noca_seq"] = index
     return f"noca-task:{task_id}", [*events, *source_events]
 
 
