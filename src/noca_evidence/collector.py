@@ -186,7 +186,7 @@ def _verify_capture_bytes(raw: bytes) -> dict[str, Any]:
         return {"valid": False, "errors": ["journal is empty"], "record_count": 0}
     errors: list[str] = []
     lines = raw.splitlines()
-    if not raw.endswith(b"\\n"):
+    if not raw.endswith(b"\n"):
         errors.append("journal has an incomplete final line")
     if len(lines) > 1_000_000:
         return {"valid": False, "errors": ["journal exceeds one million records"], "record_count": len(lines)}
