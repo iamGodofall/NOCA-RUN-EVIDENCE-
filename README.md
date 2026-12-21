@@ -32,7 +32,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Verification reports signed source metadata separately from source authenticity.
 - Published canonical JSON and complete hash-chain vectors with exact preimages and SHA-256 digests.
 - Signed artifact byte-digest observations and signed handoff rechecks that report unchanged, changed, missing, or unknown.
-- Digest-only host capture journal for controller/model exchange observations, with its own hash chain and signed evidence export. Python and the independent Go verifier revalidate this nested chain after signing. StreamingBodyDigest supports chunk-by-chunk hashing without retaining request/response bodies.
+- Digest-only host capture journal and bounded HTTP capture gateway for model/controller exchanges. Multiple host journals retain separate collector chains inside one signed run package. Python and the independent Go verifier revalidate every nested chain after signing. StreamingBodyDigest supports chunk-by-chunk hashing without retaining request/response bodies.
 - JSON Schema and documented threat model.
 
 ## Independent Go verification
