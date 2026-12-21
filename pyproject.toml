@@ -29,7 +29,7 @@ Repository = "https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-"
 Issues = "https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/issues"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "hypothesis>=6.0"]
+dev = ["pytest>=8.0", "hypothesis>=6.0", "jsonschema>=4.22"]
 
 [project.scripts]
 noca-evidence = "noca_evidence.cli:main"
