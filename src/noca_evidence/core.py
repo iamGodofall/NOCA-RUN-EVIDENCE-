@@ -54,6 +54,13 @@ def verify_evidence(package: dict, public_key_path: str) -> dict:
         errors.append("unsupported format version")
     if manifest.get("hash_algorithm") != "sha256" or manifest.get("signature_algorithm") != "ed25519":
         errors.append("unsupported cryptographic algorithm")
+    event_count = manifest.get("event_count")
+    if isinstance(event_count, bool) or not isinstance(event_count, int) or event_count < 0:
+        errors.append("invalid manifest event_count")
+    for digest_field in ("genesis_hash", "final_hash"):
+        digest = manifest.get(digest_field)
+        if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+            errors.append(f"invalid manifest {digest_field}")
     run_id = manifest.get("run_id")
     if not isinstance(run_id, str) or not run_id:
         errors.append("invalid run_id")
@@ -62,7 +69,7 @@ def verify_evidence(package: dict, public_key_path: str) -> dict:
     if not isinstance(events, list):
         errors.append("events must be an array")
         events = []
-    if manifest.get("event_count") != len(events):
+    if isinstance(event_count, int) and not isinstance(event_count, bool) and event_count != len(events):
         errors.append("event_count does not match events array")
     previous = genesis_hash(run_id)
     if manifest.get("genesis_hash") != previous:
@@ -103,7 +110,10 @@ def verify_evidence(package: dict, public_key_path: str) -> dict:
     try:
         public = load_public(public_key_path)
         actual_fingerprint = fingerprint(public)
-        if package.get("public_key_fingerprint") != actual_fingerprint:
+        supplied_fingerprint = package.get("public_key_fingerprint")
+        if not isinstance(supplied_fingerprint, str) or re.fullmatch(r"[0-9a-f]{64}", supplied_fingerprint) is None:
+            errors.append("invalid public key fingerprint")
+        elif supplied_fingerprint != actual_fingerprint:
             errors.append("public key fingerprint mismatch")
         try:
             signature = package.get("signature")
