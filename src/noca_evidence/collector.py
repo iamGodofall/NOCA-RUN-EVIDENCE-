@@ -387,10 +387,25 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
         timestamp,
     ) is None:
         raise ValueError("observed_at must be an RFC 3339 timestamp with timezone")
+    # Python 3.10 accepts at most six fractional digits, while RFC 3339
+    # permits an arbitrary number. Preserve the source value and truncate only
+    # the validation copy to the precision supported by datetime.
+    parseable_timestamp = timestamp
+    fraction = re.search(r"\\.([0-9]+)", parseable_timestamp)
+    if fraction and len(fraction.group(1)) > 6:
+        parseable_timestamp = (
+            parseable_timestamp[:fraction.start(1)]
+            + fraction.group(1)[:6]
+            + parseable_timestamp[fraction.end(1):]
+        )
     # RFC 3339 permits year 0000. Python datetime starts at year 1, so
     # validate year 0000 against year 2000, which shares its Gregorian leap rules.
-    parseable_timestamp = "2000" + timestamp[4:] if timestamp.startswith("0000-") else timestamp
-    parsed_timestamp = datetime.fromisoformat(parseable_timestamp.replace("Z", "+00:00"))
+    if parseable_timestamp.startswith("0000-"):
+        parseable_timestamp = "2000" + parseable_timestamp[4:]
+    try:
+        parsed_timestamp = datetime.fromisoformat(parseable_timestamp.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("observed_at must be a valid RFC 3339 timestamp with timezone") from exc
     if parsed_timestamp.tzinfo is None:
         raise ValueError("observed_at must include a timezone")
     elapsed = event["elapsed_ns"]
@@ -537,7 +552,7 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
             group_count += 1
             if group_count > MAX_CAPTURE_JOURNALS and not capture_group_limit_reported:
                 errors.append(
-                    f"embedded host capture journals exceed the {MAX_CAPTURE_JOURNALS}-group limit"
+                    f"embedded host capture journals exceed collector limit: {MAX_CAPTURE_JOURNALS}-group limit"
                 )
                 capture_group_limit_reported = True
             finish_group()
