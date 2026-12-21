@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hmac
 import http.client
+import http.server
 import ipaddress
 import json
 import os
@@ -314,7 +315,7 @@ def _route_for(config: CaptureProxyConfig, request_path: str) -> ProxyRoute | No
     return None
 
 
-def _upstream_target(route: ProxyRoute, request_path: str, query: str) -> tuple[str, str, int | None, bool]:
+def _upstream_target(route: ProxyRoute, request_path: str, query: str) -> tuple[str, int | None, bool, str]:
     parsed = urlsplit(route.upstream_url)
     route_path = request_path[len(route.prefix):] if route.strip_prefix else request_path
     if not route_path:
@@ -325,7 +326,7 @@ def _upstream_target(route: ProxyRoute, request_path: str, query: str) -> tuple[
         path = "/" + path
     if query:
         path += "?" + query
-    return parsed.hostname or "", parsed.port, parsed.port, parsed.scheme == "https", path
+    return parsed.hostname or "", parsed.port, parsed.scheme == "https", path
 
 
 def _bearer_matches(header: str | None, environment_name: str) -> bool:
@@ -501,7 +502,7 @@ def create_capture_proxy_server(
                 elif lengths:
                     request_body = b""
 
-                host, port, _, is_https, target = _upstream_target(route, request_path, query)
+                host, port, is_https, target = _upstream_target(route, request_path, query)
                 parsed_upstream = urlsplit(route.upstream_url)
                 effective_port = port or (443 if is_https else 80)
                 if is_https:
