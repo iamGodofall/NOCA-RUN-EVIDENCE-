@@ -29,7 +29,7 @@ The private key must be held by a trusted signing component outside the untruste
 
 ## Verification rule
 
-Trust the public key through an independent channel, such as a pinned fingerprint or organizational key directory. Never trust a public key merely because it is bundled beside the evidence it verifies.
+Trust the public key through an independent channel, such as an organisational key directory. The CLI supports `--expected-fingerprint` to pin the loaded key to a separately obtained SHA-256 fingerprint. Never trust a public key or fingerprint merely because it is bundled beside the evidence it verifies. Manual pinning does not provide rotation, expiry, revocation, or identity lifecycle management.
 
 ## NOCA import-specific limitations
 
