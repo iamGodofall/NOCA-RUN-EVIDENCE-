@@ -48,6 +48,23 @@ _SAFE_RESPONSE_X_HEADERS = frozenset({
     "x-ratelimit-used",
     "x-ratelimit-resource",
 })
+_SENSITIVE_REQUEST_HEADERS = frozenset({
+    "api-key",
+    "cookie",
+    "forwarded",
+    "x-access-token",
+    "x-api-key",
+    "x-auth-token",
+    "x-client-ip",
+    "x-forwarded-client-cert",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-port",
+    "x-forwarded-proto",
+    "x-goog-api-key",
+    "x-real-ip",
+    "x-session-token",
+})
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _HEADER_TOKEN = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -854,7 +871,12 @@ def create_capture_proxy_server(
                     for token in header_value.split(",")
                     if token.strip()
                 }
-                blocked = set(_HOP_BY_HOP | incoming_connection_tokens | {"host", "content-length"})
+                blocked = set(
+                    _HOP_BY_HOP
+                    | _SENSITIVE_REQUEST_HEADERS
+                    | incoming_connection_tokens
+                    | {"host", "content-length"}
+                )
                 if not route.forward_authorization:
                     blocked.add("authorization")
                 outbound_headers: dict[str, str] = {}
