@@ -21,6 +21,9 @@ def start_upstream(responder):
         def do_GET(self):
             self._respond()
 
+        def do_HEAD(self):
+            self._respond()
+
         def do_POST(self):
             self._respond()
 
@@ -648,5 +651,126 @@ def test_truncated_upstream_response_is_recorded_incomplete_and_never_released(t
         assert record["event"]["response_sha256"] == hashlib.sha256(b"part").hexdigest()
         assert verify_capture_journal(journal_path)["valid"] is True
     finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_gateway_rejects_nested_percent_encoded_traversal():
+    from noca_evidence.gateway import _safe_request_path
+
+    for path in (
+        "/v1/%2e%2e/secrets",
+        "/v1/%252e%252e/secrets",
+        "/v1/%25252e%25252e/secrets",
+        "/v1/%255c%255cserver/share",
+    ):
+        with pytest.raises(ValueError):
+            _safe_request_path(path)
+
+
+def test_gateway_enforces_aggregate_buffer_budget():
+    with pytest.raises(ValueError, match="exceed max_total_buffer_bytes"):
+        CaptureProxyConfig.from_dict({
+            "listen_host": "127.0.0.1",
+            "listen_port": 0,
+            "max_request_bytes": 64 * 1024 * 1024,
+            "max_response_bytes": 128 * 1024 * 1024,
+            "max_concurrent_requests": 8,
+            "max_total_buffer_bytes": 512 * 1024 * 1024,
+            "routes": [{
+                "name": "model-provider",
+                "prefix": "/v1",
+                "upstream_url": "http://127.0.0.1:9000",
+                "capture_type": "model_exchange",
+            }],
+        })
+
+
+def test_gateway_blocks_upstream_redirect_and_does_not_forward_location(tmp_path):
+    def responder(_request):
+        return 302, {
+            "Content-Type": "text/plain",
+            "Location": "https://direct-provider.example/private",
+        }, b"redirect"
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "redirect.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-redirect-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request = Request(base + "/v1/chat/completions", data=b"{}", method="POST")
+    try:
+        with pytest.raises(HTTPError) as error:
+            urlopen(request, timeout=3)
+        assert error.value.code == 502
+        body = json.loads(error.value.read())
+        assert body["error"] == "upstream_redirect_blocked"
+        assert "Location" not in error.value.headers
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["outcome"] == "response_received"
+        assert record["event"]["http_status"] == 302
+        assert record["event"]["response_sha256"] == hashlib.sha256(b"redirect").hexdigest()
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_gateway_preserves_head_content_length_without_body(tmp_path):
+    def responder(_request):
+        return 200, {"Content-Type": "application/json"}, b"representation-body"
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "head.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-head-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request = Request(base + "/v1/resource", method="HEAD")
+    try:
+        with urlopen(request, timeout=3) as response:
+            assert response.status == 200
+            assert response.headers["Content-Length"] == str(len(b"representation-body"))
+            assert response.read() == b""
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["outcome"] == "response_received"
+        assert record["event"]["response_bytes"] == 0
+        assert record["event"]["response_sha256"] == hashlib.sha256(b"").hexdigest()
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_duplicate_authorization_headers_are_rejected_before_forwarding(tmp_path, monkeypatch):
+    from http.client import HTTPConnection
+    from urllib.error import HTTPError
+
+    def responder(_request):
+        return 200, {}, b"not reached"
+
+    upstream, upstream_thread = start_upstream(responder)
+    monkeypatch.setenv("NOCA_PROXY_TOKEN", "expected-token")
+    config = proxy_config(
+        f"http://127.0.0.1:{upstream.server_port}",
+        require_bearer_env="NOCA_PROXY_TOKEN",
+    )
+    journal_path = tmp_path / "duplicate-auth.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-duplicate-auth-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    host, port = base.removeprefix("http://").rsplit(":", 1)
+    conn = HTTPConnection(host, int(port), timeout=3)
+    try:
+        conn.putrequest("POST", "/v1/chat/completions")
+        conn.putheader("Content-Length", "2")
+        conn.putheader("Authorization", "Bearer expected-token")
+        conn.putheader("Authorization", "Bearer attacker-token")
+        conn.endheaders()
+        conn.send(b"{}")
+        response = conn.getresponse()
+        assert response.status == 401
+        assert upstream.observed == []
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["outcome"] == "not_attempted"
+    finally:
+        conn.close()
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
