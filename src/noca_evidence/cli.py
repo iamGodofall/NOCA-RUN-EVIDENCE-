@@ -212,6 +212,9 @@ def main() -> None:
             print(json.dumps(report, indent=2))
             if not verification["valid"]:
                 sys.exit(2)
+            exit_codes = {"inconsistent": 3, "incomplete": 4, "unknown": 5}
+            if report["status"] in exit_codes:
+                sys.exit(exit_codes[report["status"]])
         elif args.command == "inspect":
             package = load_json(args.input)
             if not isinstance(package, dict):
