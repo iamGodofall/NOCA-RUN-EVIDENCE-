@@ -459,3 +459,99 @@ def test_signed_package_rejects_host_capture_hash_mismatch(tmp_path):
     assert result["valid"] is False
     assert result["capture_journal_status"] == "invalid"
     assert any("hash mismatch" in error for error in result["errors"])
+
+
+def test_two_independent_host_journals_combine_and_verify_in_one_signed_package(tmp_path):
+    from noca_evidence.collector import normalize_capture_journals
+    from noca_evidence.core import create_evidence, verify_evidence
+    from noca_evidence.signing import generate_keypair
+
+    first_path = tmp_path / "model-capture.jsonl"
+    second_path = tmp_path / "controller-capture.jsonl"
+    first = CaptureJournal(first_path, collector_id="model-host-collector")
+    second = CaptureJournal(second_path, collector_id="target-vm-collector")
+    first.append_exchange(
+        capture_type="model_exchange",
+        boundary="noca-model-router",
+        method="POST",
+        path="/v1/chat/completions",
+        request_body=b'{"prompt":"private model prompt"}',
+        response_body=b'{"answer":"private model response"}',
+        outcome="response_received",
+        status_code=200,
+    )
+    second.append_exchange(
+        capture_type="controller_exchange",
+        boundary="computer-controller",
+        method="POST",
+        path="/computer/actions/click",
+        request_body=b'{"target":"button-1"}',
+        response_body=b'{"ok":true}',
+        outcome="response_received",
+        status_code=200,
+    )
+
+    run_id, events, source = normalize_capture_journals(
+        [first_path, second_path], run_id="noca-task-multi-host"
+    )
+    assert run_id == "noca-task-multi-host"
+    assert source["journal_count"] == 2
+    assert source["capture_record_count"] == 2
+    assert [event["payload"]["collector_id"] for event in events if event["event_type"] == "host_capture_journal_header"] == [
+        "model-host-collector", "target-vm-collector"
+    ]
+
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    generate_keypair(str(private_key), str(public_key))
+    package = create_evidence(events, run_id, str(private_key))
+    result = verify_evidence(package, str(public_key))
+    assert result["valid"] is True
+    assert result["capture_journal_status"] == "verified"
+    raw_package = json.dumps(package).encode()
+    assert b"private model prompt" not in raw_package
+    assert b"private model response" not in raw_package
+
+
+def test_multiple_capture_journals_require_explicit_run_id(tmp_path):
+    from noca_evidence.collector import normalize_capture_journals
+
+    paths = []
+    for index in range(2):
+        path = tmp_path / f"capture-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id=f"collector-{index}")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        paths.append(path)
+    with pytest.raises(ValueError, match="run_id is required"):
+        normalize_capture_journals(paths)
+
+
+def test_multiple_capture_journals_reject_duplicate_collector_ids(tmp_path):
+    from noca_evidence.collector import normalize_capture_journals
+
+    paths = []
+    for index in range(2):
+        path = tmp_path / f"same-collector-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id="duplicated-collector-id")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        paths.append(path)
+    with pytest.raises(ValueError, match="distinct collector_id"):
+        normalize_capture_journals(paths, run_id="noca-task-duplicate")
