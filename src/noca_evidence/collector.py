@@ -422,6 +422,7 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
     group_observations: list[dict[str, Any]] = []
     saw_capture = False
     group_index = 0
+    group_count = 0
     group_bytes = 0
     total_capture_bytes = 0
     total_capture_records = 0
@@ -510,6 +511,11 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
 
         if event_type == "host_capture_journal_header":
             saw_capture = True
+            group_count += 1
+            if group_count > MAX_CAPTURE_JOURNALS:
+                errors.append(
+                    f"embedded host capture journals exceed the {MAX_CAPTURE_JOURNALS}-group limit"
+                )
             finish_group()
             if group_index >= MAX_CAPTURE_JOURNALS:
                 errors.append(
