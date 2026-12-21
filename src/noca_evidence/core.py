@@ -75,13 +75,15 @@ def verify_evidence(package: dict, public_key_path: str) -> dict:
         if set(record) != {"sequence", "previous_hash", "event", "event_hash"}:
             errors.append(f"event record {expected_sequence} fields do not match v0.1 specification")
         sequence = record.get("sequence")
-        if isinstance(sequence, bool) or not isinstance(sequence, int):
+        sequence_is_integer = isinstance(sequence, int) and not isinstance(sequence, bool)
+        if not sequence_is_integer:
             errors.append(f"invalid sequence type at event index {expected_sequence}")
-        if sequence in seen:
-            errors.append(f"duplicate sequence number: {sequence}")
-        seen.add(sequence)
-        if sequence != expected_sequence:
-            errors.append(f"event sequence mismatch at index {expected_sequence}")
+        else:
+            if sequence in seen:
+                errors.append(f"duplicate sequence number: {sequence}")
+            seen.add(sequence)
+            if sequence != expected_sequence:
+                errors.append(f"event sequence mismatch at index {expected_sequence}")
         if record.get("previous_hash") != previous:
             errors.append(f"previous_hash mismatch at sequence {expected_sequence}")
         event = record.get("event")
