@@ -234,3 +234,40 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
             raise ValueError(f"duplicate object key: {key}")
         result[key] = value
     return result
+
+
+def normalize_capture_journal(path: str | os.PathLike[str]) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+    """Convert a verified host journal into ordinary signed-package events."""
+    result = verify_capture_journal(path)
+    if not result["valid"]:
+        raise ValueError("capture journal verification failed: " + "; ".join(result["errors"]))
+    records = []
+    for line in Path(path).read_bytes().splitlines():
+        records.append(json.loads(line.decode("utf-8", errors="strict"), object_pairs_hook=_unique_object))
+    collector_id = result["collector_id"]
+    run_id = "host-capture-" + collector_id
+    events: list[dict[str, Any]] = [{
+        "event_type": "host_capture_journal_header",
+        "payload": {
+            "journal_format": JOURNAL_FORMAT,
+            "collector_id": collector_id,
+            "record_count": result["record_count"],
+            "journal_final_hash": result["final_hash"],
+            "journal_integrity": "verified",
+            "collector_authenticity": "not_established",
+            "payload_retention": "digest_only",
+        },
+    }]
+    for record in records:
+        events.append({
+            "event_type": "host_capture_observation",
+            "payload": {"collector_record": record},
+        })
+    source_info = {
+        "source": "host_capture_journal",
+        "collector_id": collector_id,
+        "capture_record_count": result["record_count"],
+        "journal_final_hash": result["final_hash"],
+        "collector_authenticity": "not_established",
+    }
+    return run_id, events, source_info
