@@ -45,6 +45,11 @@ The open issue list observed on 2026-12-21 included reports/proposals about Wind
 
 The v0.0.1 release is signed and publishes CLI/controller assets with checksums and signed controller manifests. The current main-branch docs describe a Go host CLI, Python agent runtime, linked target controllers, host transfer broker, and Native/Codex/Lite execution modes. Native/Codex task history is in `tasks.sqlite3`; Lite request history is separate in `lite.sqlite3`. The latest docs also clarify that `task events` without `--limit` returns the whole event log, while `--limit N` returns the most recent N events. Do not assume older `noca-agent events` examples or internal database layouts are stable public interfaces.
 
+## Companion implementation status
+
+- v0.5.0 adds a separate Go implementation of the v0.1 evidence verifier, with a Python-signed golden fixture. It is a second implementation of the evidence format, not an upstream NOCA integration or endorsement.
+- The Lite adapter records session request and error counts from the same read snapshot, preserves the original screenshot path as metadata, and does not fetch screenshot bytes.
+
 ## Watch checklist for each future update
 
 1. Read the latest NOCA release and main-branch commit.
