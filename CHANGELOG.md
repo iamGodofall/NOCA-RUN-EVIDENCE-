@@ -2,6 +2,8 @@
 
 ## 0.6.1 (unreleased)
 
+- Align Python embedded collector-group limit accounting with Go and emit one bounded limit diagnostic for malformed excess headers.
+
 - Bound repeated embedded-capture resource-limit diagnostics so oversized hostile inputs do not generate one duplicate error per excess record or byte threshold crossing.
 
 - Enforce the aggregate embedded-capture record ceiling for malformed observations in Go as well as Python, and preserve zero-based sequence validation for valid records.
