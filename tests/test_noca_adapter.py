@@ -287,3 +287,25 @@ def test_native_cli_rejects_overlong_task_identifier():
     }
     with pytest.raises(ValueError, match="at most 256 UTF-8 bytes"):
         normalize_noca_pages(event_page)
+
+
+
+def test_native_sqlite_preflight_counts_repeated_task_id_bytes(tmp_path, monkeypatch):
+    import noca_evidence.noca as adapter
+
+    task_id = "task-" + ("x" * 195)
+    make_noca_db(tmp_path, task_id=task_id)
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_BYTES", 600)
+    with pytest.raises(ValueError, match="aggregate source limit"):
+        normalize_noca_sqlite(str(tmp_path), task_id)
+
+
+def test_native_sqlite_row_limit_includes_selected_task_row(tmp_path, monkeypatch):
+    import noca_evidence.noca as adapter
+
+    make_noca_db(tmp_path)
+    # Four matching child rows: one step, one request and two events.
+    # The selected task row is the fifth source row.
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_ROWS", 4)
+    with pytest.raises(ValueError, match="record limit"):
+        normalize_noca_sqlite(str(tmp_path), "task-db")
