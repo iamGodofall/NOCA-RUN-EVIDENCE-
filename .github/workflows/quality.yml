@@ -67,6 +67,11 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
+      - name: Set up Go for release binaries
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.23.x"
+          cache-dependency-path: go-verifier/go.mod
       - name: Install build and SBOM tooling
         run: |
           python -m pip install --upgrade pip
@@ -83,6 +88,27 @@ jobs:
           /tmp/noca-evidence-wheel-test/bin/noca-evidence reconcile --help
           /tmp/noca-evidence-wheel-test/bin/noca-evidence proxy --help
           /tmp/noca-evidence-wheel-test/bin/python -c "from importlib.resources import files; names={p.name for p in files('noca_evidence').joinpath('schemas').iterdir()}; expected={'evidence-v0.1.schema.json','host-capture-v0.1.schema.json','reconciliation-v0.1.schema.json'}; assert names == expected, (names, expected)"
+      - name: Build cross-platform standalone Go verifier binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          while read -r goos goarch suffix; do
+            output="dist/noca-evidence-verify-${suffix}"
+            (
+              cd go-verifier
+              CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" go build \
+                -trimpath -buildvcs=false -ldflags="-buildid=" \
+                -o "../${output}" ./cmd/noca-evidence-verify
+            )
+            go version -m "${output}" >/dev/null
+            test -s "${output}"
+          done <<'TARGETS'
+          windows amd64 windows-amd64.exe
+          linux amd64 linux-amd64
+          linux arm64 linux-arm64
+          darwin amd64 darwin-amd64
+          darwin arm64 darwin-arm64
+          TARGETS
       - name: Generate CycloneDX SBOM from the installed wheel environment
         run: |
           cyclonedx-py environment /tmp/noca-evidence-wheel-test/bin/python \
@@ -113,7 +139,7 @@ jobs:
       - name: Create checksums
         run: |
           cd dist
-          sha256sum *.whl *.tar.gz SBOM.cdx.json > SHA256SUMS
+          sha256sum *.whl *.tar.gz SBOM.cdx.json noca-evidence-verify-* > SHA256SUMS
       - name: Upload unsigned validation artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -123,6 +149,7 @@ jobs:
             dist/*.tar.gz
             dist/SBOM.cdx.json
             dist/SHA256SUMS
+            dist/noca-evidence-verify-*
           if-no-files-found: error
 
   attest:
@@ -149,6 +176,7 @@ jobs:
             dist/*.tar.gz
             dist/SHA256SUMS
             dist/SBOM.cdx.json
+            dist/noca-evidence-verify-*
       - name: Generate signed SBOM attestation for Python distributions
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
