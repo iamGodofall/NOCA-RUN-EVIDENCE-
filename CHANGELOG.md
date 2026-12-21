@@ -15,6 +15,8 @@
 - Revalidate embedded host-capture chains during Python and Go verification of signed evidence packages, rejecting nested tampering and rehashed semantic contradictions.
 - Combine up to 32 independent host capture journals in one evidence package, preserving each collector identity and local chain. Multi-journal packages require an explicit task/run ID and distinct collector IDs.
 - Add create-noca-evidence to combine a Native/Codex task snapshot with multiple independently captured host journals in one signed package.
+- Add create-noca-lite-evidence to combine a Lite session snapshot with multiple independently captured host journals in one signed package.
+- Extend reconciliation to Native/Codex task lifecycle, approval state, step revisions, model request accounting, Lite session request counts, artifact handoff semantics and explicit correlation identifiers. Define machine exit codes for correlated, inconsistent, incomplete and unknown outcomes.
 - Add the bounded HTTP capture gateway with allowlisted routes, verified TLS, per-route bearer authentication, protected file credentials and mock-service integration tests.
 - Add deployment examples and a NOCA integration guide for Model Router, Computer, Browser and Terminal service routing. Live NOCA and OpenShell bypass rehearsals remain outstanding.
 - Add a streaming body-digest accumulator so host integrations can hash request/response chunks as they pass through without buffering or retaining complete payloads.
