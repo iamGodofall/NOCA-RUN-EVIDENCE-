@@ -722,3 +722,43 @@ def test_embedded_capture_verifier_enforces_aggregate_record_limit(tmp_path, mon
     ])
     assert status == "invalid"
     assert any("record aggregate limit" in error for error in errors)
+
+
+
+def test_embedded_capture_verifier_enforces_collector_group_limit(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+    from noca_evidence.collector import normalize_capture_journals, verify_embedded_capture_events
+    from noca_evidence.core import create_evidence, verify_evidence
+    from noca_evidence.signing import generate_keypair
+
+    run_id = "noca-task-collector-group-limit"
+    source_events = []
+    journal_paths = []
+    for index in range(2):
+        path = tmp_path / f"collector-group-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id=f"collector-group-{index}")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="computer-controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        journal_paths.append(path)
+
+    _, source_events, _ = normalize_capture_journals(journal_paths, run_id=run_id)
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    generate_keypair(str(private), str(public))
+    package = create_evidence(source_events, run_id, str(private))
+
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNALS", 1)
+    status, errors = verify_embedded_capture_events(package["events"])
+    assert status == "invalid"
+    assert any("collector limit" in error for error in errors)
+
+    verification = verify_evidence(package, str(public))
+    assert verification["valid"] is False
+    assert any("collector limit" in error for error in verification["errors"])
