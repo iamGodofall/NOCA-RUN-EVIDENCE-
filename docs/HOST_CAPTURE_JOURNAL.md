@@ -83,8 +83,10 @@ noca-evidence verify \
   --expected-fingerprint YOUR_TRUSTED_FINGERPRINT
 ```
 
-The resulting evidence uses the existing `noca-evidence/0.1` format and can
-be checked by the independent Go verifier. The capture journal's own chain is
+The resulting evidence uses the existing `noca-evidence/0.1` format. The
+independent Go verifier checks both the outer signed package and the embedded
+`noca-host-capture/0.1` chain, including sequence, digest/size pairing,
+timestamps and outcome semantics. The capture journal's own chain is
 preserved inside the signed evidence events.
 
 ## Security and assurance limits
