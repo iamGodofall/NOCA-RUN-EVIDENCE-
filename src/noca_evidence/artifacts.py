@@ -69,6 +69,8 @@ def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
             "artifact_name": name,
             "read_consistency": "file-identity-size-mtime-stable-during-read",
         }
+    except FileNotFoundError:
+        raise
     except OSError:
         raise ValueError("artifact could not be read consistently") from None
 
