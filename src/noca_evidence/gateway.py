@@ -34,6 +34,20 @@ _HOP_BY_HOP = frozenset({
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
     "te", "trailer", "transfer-encoding", "upgrade",
 })
+_SAFE_RESPONSE_HEADERS = frozenset({
+    "content-type", "content-encoding", "content-disposition",
+    "cache-control", "etag", "last-modified", "accept-ranges",
+    "content-range", "vary", "retry-after", "www-authenticate",
+    "expires", "date",
+})
+_SAFE_RESPONSE_X_HEADERS = frozenset({
+    "x-request-id",
+    "x-ratelimit-limit",
+    "x-ratelimit-remaining",
+    "x-ratelimit-reset",
+    "x-ratelimit-used",
+    "x-ratelimit-resource",
+})
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _HEADER_TOKEN = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -1071,15 +1085,11 @@ def create_capture_proxy_server(
                         or _CONTROL.search(value)
                     ):
                         continue
+                    response_header_name = key.lower()
                     if (
-                        key.lower() in (
-                            "content-type", "content-encoding", "content-disposition",
-                            "cache-control", "etag", "last-modified", "accept-ranges",
-                            "content-range", "vary", "set-cookie", "retry-after",
-                            "www-authenticate", "expires", "date",
-                        )
-                        or key.lower().startswith("x-")
-                    ) and key.lower() != "location":
+                        response_header_name in _SAFE_RESPONSE_HEADERS
+                        or response_header_name in _SAFE_RESPONSE_X_HEADERS
+                    ):
                         self.send_header(key, value)
                 if status_code not in (204, 304, 205):
                     delivered_length = (
