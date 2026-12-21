@@ -559,6 +559,9 @@ def test_committed_model_gateway_example_validates():
     config = CaptureProxyConfig.load(example)
     assert config.listen_host == "127.0.0.1"
     assert config.listen_port == 8091
+    assert config.max_active_connections == 8
+    assert config.max_concurrent_requests == 2
+    assert config.max_total_buffer_bytes == 1024 * 1024 * 1024
     assert len(config.routes) == 1
     route = config.routes[0]
     assert route.prefix == "/v1"
@@ -596,6 +599,9 @@ def test_committed_controller_gateway_example_validates_with_fixture_credentials
     config = CaptureProxyConfig.from_dict(raw)
     assert config.listen_host == "0.0.0.0"
     assert config.listen_port == 8443
+    assert config.max_active_connections == 16
+    assert config.max_concurrent_requests == 4
+    assert config.max_total_buffer_bytes == 1024 * 1024 * 1024
     assert config.tls_certificate == certificate
     assert {route.prefix for route in config.routes} == {
         "/computer", "/browser", "/terminal"
@@ -838,6 +844,7 @@ def test_gateway_bounds_active_connection_threads(tmp_path):
         with pytest.raises((OSError, RemoteDisconnected)):
             urlopen(base + "/v1/second", timeout=1)
         assert len(upstream.observed) == 1
+        assert proxy.rejected_connections == 1
     finally:
         release_upstream.set()
         first.join(timeout=4)
@@ -894,6 +901,26 @@ def test_gateway_blocks_unsolicited_informational_upstream_response(tmp_path):
         record = json.loads(journal_path.read_text().splitlines()[0])
         assert record["event"]["http_status"] == 103
         assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_loopback_health_reports_bounded_capacity_without_journaling(tmp_path):
+    upstream, upstream_thread = start_upstream(lambda _request: (200, {}, b"ok"))
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "health.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-health-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    try:
+        with urlopen(base + "/health", timeout=3) as response:
+            payload = json.loads(response.read())
+        assert payload["status"] == "ok"
+        assert payload["rejected_connections"] == 0
+        assert payload["diagnostic_records_retained"] == 0
+        assert payload["diagnostic_retention_limit"] == 128
+        assert "token" not in json.dumps(payload).lower()
+        assert not journal_path.read_bytes()
     finally:
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
