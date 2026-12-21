@@ -33,6 +33,8 @@ def verify_evidence(package: dict, public_key_path: str) -> dict:
     errors: list[str] = []
     if not isinstance(package, dict):
         return {"valid": False, "errors": ["evidence package must be a JSON object"]}
+    if any(not isinstance(key, str) for key in package):
+        return {"valid": False, "errors": ["top-level object keys must be strings"]}
     required = TOP_LEVEL_KEYS
     missing = sorted(required - set(package))
     if missing:
@@ -43,6 +45,8 @@ def verify_evidence(package: dict, public_key_path: str) -> dict:
     manifest = package.get("manifest")
     if not isinstance(manifest, dict):
         return {"valid": False, "errors": ["manifest must be an object"]}
+    if any(not isinstance(key, str) for key in manifest):
+        return {"valid": False, "errors": ["manifest object keys must be strings"]}
     expected = {"format", "run_id", "hash_algorithm", "signature_algorithm",
                 "event_count", "genesis_hash", "final_hash"}
     if set(manifest) != expected:
@@ -84,6 +88,9 @@ def verify_evidence(package: dict, public_key_path: str) -> dict:
     for expected_sequence, record in enumerate(events):
         if not isinstance(record, dict):
             errors.append(f"event record {expected_sequence} must be an object")
+            continue
+        if any(not isinstance(key, str) for key in record):
+            errors.append(f"event record {expected_sequence} keys must be strings")
             continue
         if set(record) != {"sequence", "previous_hash", "event", "event_hash"}:
             errors.append(f"event record {expected_sequence} fields do not match v0.1 specification")
