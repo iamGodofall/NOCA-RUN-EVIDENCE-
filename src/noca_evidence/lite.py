@@ -82,8 +82,8 @@ def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
     session_id_value, status, started_at, ended_at, replaced_by = session
     if not isinstance(session_id_value, str) or session_id_value != session_id:
         raise ValueError("NOCA Lite database returned an invalid session identity")
-    if not isinstance(status, str) or not isinstance(started_at, str):
-        raise ValueError("NOCA Lite session metadata has invalid types")
+    if status not in {"running", "succeeded", "failed", "interrupted"} or not isinstance(started_at, str):
+        raise ValueError("NOCA Lite session metadata has invalid status or started_at")
     if ended_at is not None and not isinstance(ended_at, str):
         raise ValueError("NOCA Lite session ended_at must be a string or null")
     if replaced_by is not None and not isinstance(replaced_by, str):
@@ -100,9 +100,10 @@ def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
             raise ValueError(f"NOCA Lite request {seq} belongs to a different session")
         if not isinstance(request_started_at, str):
             raise ValueError(f"NOCA Lite request {seq} has invalid started_at")
-        for field, value in (("duration_ms", duration_ms), ("status_code", status_code)):
-            if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
-                raise ValueError(f"NOCA Lite request {seq} has invalid {field}")
+        if duration_ms is not None and (isinstance(duration_ms, bool) or not isinstance(duration_ms, int) or duration_ms < 0):
+            raise ValueError(f"NOCA Lite request {seq} has invalid duration_ms")
+        if status_code is not None and (isinstance(status_code, bool) or not isinstance(status_code, int) or not 100 <= status_code <= 599):
+            raise ValueError(f"NOCA Lite request {seq} has invalid status_code")
         for field, value in (("service", service), ("method", method), ("path", path)):
             if not isinstance(value, str):
                 raise ValueError(f"NOCA Lite request {seq} has invalid {field}")
