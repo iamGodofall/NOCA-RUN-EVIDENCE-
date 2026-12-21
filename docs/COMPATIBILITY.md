@@ -6,11 +6,39 @@ equivalent to a live NOCA installation test.
 
 ## Latest engineering-branch validation
 
-Code commit `97da972f35a8ed0ec6fa9db2d7bd26044f9567b7` passed GitHub Actions run [50765777761](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50765777761), including 305 pytest tests on each supported Python version (3.10, 3.11, 3.12 and 3.13), Go vet/tests/standalone build, distribution build, Twine metadata check, checksum generation, clean wheel installation and CLI/schema-resource smoke checks. The documentation-updated branch head `49ae9a5bdd79751285067ecdd281e38af895a902` also passed all six CI jobs in [run 50766436618](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50766436618). Its retained validation artifact is `noca-run-evidence-distribution-validation`, SHA-256 digest `433e0dcef3c46ef9d82530d326205fb4a0ca3975d60791c573301a58b3da076f`.
+Commit `3299aaa44859a9ee6b6b449836736a09570d6cde` passed GitHub Actions run
+[50785001021](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50785001021).
 
-This validates the repository's automated synthetic and mock-service suite and the built Python distributions. It does not complete the live deployment gates listed below. The branch is not certified for production use.
+- Ubuntu Python 3.11, 3.12, 3.13, 3.14 and 3.15: 305 tests passed on each version.
+- Native Windows with Python 3.15: 302 tests passed, 3 platform-specific skips.
+- Native macOS with Python 3.15: 305 tests passed.
+- Go 1.27.5: compiler, vet, unit tests and native executable checks passed on Linux, Windows and macOS.
+- Native Go CLI smoke test on each operating system: accepted the checked-in Python-signed golden package, rejected a wrong independently supplied fingerprint, and rejected a modified package.
+- Distribution: source archive and wheel built, Twine metadata validation passed, wheel installed in a clean environment, five standalone Go binaries cross-compiled, CycloneDX 1.6 SBOM generated and validated, and all eight SHA-256 manifest entries independently checked.
 
-The distribution job also generates a reproducible CycloneDX 1.6 SBOM from the clean virtual environment containing the installed Python wheel and its runtime dependencies. The SBOM is validated for package identity and the declared cryptography dependency, and is included in the checksum manifest. A separate, least-privilege job is configured to generate signed SLSA provenance and an SBOM attestation on pushes to `main` and `v*` tags only. Pull-request runs intentionally publish unsigned validation artifacts and do not receive attestation permissions. The SBOM scope is the Python wheel runtime environment, not CI tooling or the Go verifier. The same validation artifact also contains standalone Go verifier binaries for Windows x64, Linux x64/ARM64 and macOS x64/ARM64. These are cross-compiled with CGO disabled and checked for readable Go build metadata. The Python SBOM does not describe the Go verifier or CI tooling.
+The retained validation artifact is `noca-run-evidence-distribution-validation`,
+artifact ID `17430792468`, size 17,551,432 bytes, with GitHub artifact digest
+`sha256:c6e5fc135485706d7c184b30c708e88d45f14e7b432257647771fed0933d5e30`.
+The downloaded ZIP digest was independently recalculated and matched GitHub.
+The artifact expires on 2027-03-21.
+
+The PR attestation job was skipped because the run was triggered by a pull
+request. Signed SLSA provenance and SBOM attestation are configured for
+pushes to `main` and version tags, but no signed attestation is claimed from
+this validation run.
+
+The project support floor is Python 3.11. CI covers Python 3.11 through 3.15.
+The independent Go verifier is built and tested with Go 1.27.5. Python 3.10
+is outside the supported range because upstream support has ended.
+
+This validates automated synthetic and mock-service coverage, native verifier
+execution and the built distributions. It does not complete live deployment
+gates. The branch is not certified for production use.
+
+The Python SBOM scope is the clean wheel runtime environment, not CI tooling or
+the Go verifier. The five standalone binaries are Windows x64, Linux x64,
+Linux ARM64, macOS Intel x64 and macOS Apple Silicon ARM64. ARM64 binaries are
+cross-compiled and format-checked, not executed by the current native CI jobs.
 
 ## NVIDIA NOCA source snapshot
 
@@ -35,9 +63,9 @@ exact tested commit.
 |---|---|---|
 | Resource limits | 64 MiB standalone JSON/evidence input, 24 MiB source export aggregate, 25,000 source rows including the selected task/session row, 32 CLI event pages, 16 MiB per capture journal, 24 MiB combined journal bytes, 25,000 aggregate capture records, 32 collectors and 55,000 outer evidence events | Boundary and oversized fixtures in CI |
 | Key and output files | 64 KiB key-file cap, no-follow private-key reads where supported, owner-only POSIX permissions, exclusive key creation and atomic owner-only evidence output | Windows ACL configuration and production key custody require deployment review |
-| Python package | Full pytest suite on Python 3.10, 3.11, 3.12 and 3.13 on Ubuntu, plus Python 3.11 full suite on native Windows and macOS runners | Clean wheel install and CLI smoke test are required by the distribution job. Windows ACL semantics are not asserted through POSIX mode bits. |
+| Python package | Full pytest suite on Python 3.11, 3.12, 3.13, 3.14 and 3.15 on Ubuntu, plus Python 3.15 full suite on native Windows and macOS runners | Clean wheel install. Windows ACL semantics are not asserted through POSIX mode bits. |
 | Evidence package v0.1 | Python creation and verification, malformed input and tamper tests | Independent machine rehearsal still required |
-| Go verifier | Go 1.23 compiler, go vet and tests on Linux, native Windows and native macOS, plus standalone builds on each. Cross-platform release binaries are also built for Windows x64, Linux x64/ARM64 and macOS x64/ARM64. | Native ARM64 execution and deployment-specific compatibility rehearsal still required |
+| Go verifier | Go 1.27.5 compiler, go vet, tests and native CLI smoke test on Linux, Windows and macOS. Cross-platform release binaries are also built for Windows x64, Linux x64/ARM64 and macOS x64/ARM64. | Native ARM64 execution and deployment-specific compatibility rehearsal still required |
 | Distribution | Source distribution, wheel, Twine metadata check, clean wheel installation, CycloneDX 1.6 SBOM for the installed Python distribution and SHA-256 checksums covering all release files | Main-branch and version-tag pushes generate GitHub Sigstore-backed SLSA provenance and SBOM attestations. This draft PR has not yet produced signed attestations. |
 | Host journal v0.1 | Record semantics, sequence, tamper and nested-package verification | Collector-host trust and storage review outstanding |
 | Model capture gateway | Deterministic mock HTTP provider, auth isolation, limits, redirect, timeout and failure tests | Live NOCA Model Router not verified |
