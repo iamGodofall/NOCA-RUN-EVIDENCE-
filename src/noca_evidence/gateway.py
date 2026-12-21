@@ -611,6 +611,7 @@ def create_capture_proxy_server(
             request_body: bytes | None = None
             response_digest: BodyDigest | None = None
             response_accumulator: StreamingBodyDigest | None = None
+            response_captured_bytes = 0
             status_code: int | None = None
             response_started = False
             response_headers: list[tuple[str, str]] = []
@@ -721,24 +722,27 @@ def create_capture_proxy_server(
                 response_buffer = bytearray()
                 response_started = True
                 while response_has_body:
-                    chunk = upstream.read(64 * 1024)
+                    remaining_capture = config.max_response_bytes - response_captured_bytes
+                    read_size = min(64 * 1024, max(1, remaining_capture + 1))
+                    chunk = upstream.read(read_size)
                     if not chunk:
                         break
-                    remaining_capture = config.max_response_bytes - len(response_buffer)
                     if len(chunk) > remaining_capture:
                         if remaining_capture > 0:
                             prefix = chunk[:remaining_capture]
                             response_accumulator.update(prefix)
+                            response_captured_bytes += len(prefix)
                         response_too_large = True
                         response_incomplete = True
                         response_buffer.clear()
                         break
                     response_accumulator.update(chunk)
+                    response_captured_bytes += len(chunk)
                     response_buffer.extend(chunk)
                 if (
                     response_has_body
                     and expected_response_bytes is not None
-                    and response_accumulator.finish().byte_count != expected_response_bytes
+                    and response_captured_bytes != expected_response_bytes
                 ):
                     response_incomplete = True
                 response_digest = response_accumulator.finish()
@@ -755,9 +759,11 @@ def create_capture_proxy_server(
                     # attribute. Include only the still-permitted prefix.
                     partial = getattr(exc, "partial", b"")
                     if isinstance(partial, bytes) and partial:
-                        remaining_capture = config.max_response_bytes - len(response_buffer)
+                        remaining_capture = config.max_response_bytes - response_captured_bytes
                         if remaining_capture > 0:
-                            response_accumulator.update(partial[:remaining_capture])
+                            prefix = partial[:remaining_capture]
+                            response_accumulator.update(prefix)
+                            response_captured_bytes += len(prefix)
                         if len(partial) > remaining_capture:
                             response_too_large = True
                     response_digest = response_accumulator.finish()
