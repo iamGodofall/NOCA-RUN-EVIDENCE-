@@ -585,3 +585,47 @@ def test_reconcile_rejects_changed_artifact_with_matching_baseline(tmp_path):
         for item in report["findings"]
     )
 
+@pytest.mark.parametrize(
+    ("mutation", "finding_code"),
+    [
+        ("handoff_before_observation", "ARTIFACT_HANDOFF_PRECEDES_OBSERVATION"),
+        ("duplicate_observation", "DUPLICATE_ARTIFACT_OBSERVATION"),
+        ("duplicate_handoff", "DUPLICATE_ARTIFACT_HANDOFF_CHECK"),
+    ],
+)
+def test_reconcile_rejects_artifact_lifecycle_contradictions(
+    tmp_path, mutation, finding_code
+):
+    package, _, _ = build_package(tmp_path, artifact_mode="unchanged")
+    events = [record["event"] for record in package["events"]]
+    observation_index = next(
+        index for index, event in enumerate(events)
+        if event.get("event_type") == "artifact_observed"
+    )
+    handoff_index = next(
+        index for index, event in enumerate(events)
+        if event.get("event_type") == "artifact_handoff_check"
+    )
+
+    if mutation == "handoff_before_observation":
+        events[observation_index], events[handoff_index] = (
+            events[handoff_index], events[observation_index]
+        )
+    elif mutation == "duplicate_observation":
+        original = events[observation_index]
+        events.append({**original, "payload": dict(original["payload"])})
+    else:
+        original = events[handoff_index]
+        events.append({**original, "payload": dict(original["payload"])})
+
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    resigned = create_evidence(events, package["run_id"], str(private_key))
+    verified = verify_evidence(resigned, str(public_key))
+    assert verified["valid"] is True
+
+    report = reconcile_evidence(resigned, verified)
+
+    assert report["status"] == "inconsistent"
+    assert any(item["code"] == finding_code for item in report["findings"])
+
