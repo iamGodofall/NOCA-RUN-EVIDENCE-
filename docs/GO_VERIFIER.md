@@ -1,0 +1,43 @@
+# Independent Go verifier
+
+The Go implementation in `go-verifier/` is a second implementation of the existing `noca-evidence/0.1` verification rules. It uses only the Go standard library.
+
+## Verify an evidence package
+
+From the repository root:
+
+```bash
+cd go-verifier
+go test ./...
+go vet ./...
+
+go run ./cmd/noca-evidence-verify \
+  --input ../noca-run-evidence.json \
+  --public-key ../verify-key.pem \
+  --expected-fingerprint YOUR_64_CHARACTER_LOWERCASE_SHA256_FINGERPRINT
+```
+
+The verifier returns JSON. Exit status is 0 for a valid package, 1 for invalid evidence, and 2 for missing required command-line arguments.
+
+## What it independently checks
+
+1. Strict UTF-8 JSON parsing, duplicate object-key rejection, and invalid surrogate rejection.
+2. The exact v0.1 top-level and manifest field sets.
+3. The domain-separated SHA-256 genesis hash and each ordered event-chain link.
+4. The final chain digest and event count.
+5. The Ed25519 signature over the canonical manifest bytes.
+6. The SHA-256 fingerprint of the raw Ed25519 public key and, optionally, a separately supplied fingerprint pin.
+
+The Go canonicalizer implements the project's current Python JSON profile: sorted object keys, compact separators, UTF-8 strings without ASCII escaping, finite IEEE-754 binary64 numbers rendered with Python-compatible shortest-round-trip formatting, and arbitrary-precision integer tokens. It is not RFC 8785/JCS.
+
+## Cross-language validation
+
+`cmd/noca-evidence-verify/testdata/python-signed-float-package.json` is a golden package created and signed by the Python implementation. Its matching public key is checked into the same test directory; no private key is included. The fixture covers Unicode, a large integer, nested structures, negative zero, fixed/scientific notation boundaries, and representative binary64 values.
+
+Development-time differential testing also generated a Python-signed package containing 5,000 random finite binary64 values. The Go verifier successfully validated the complete chain and Ed25519 signature for that package. The 5,000-value stress fixture was not added to the repository; the compact golden fixture is the reproducible checked-in test.
+
+## Assurance boundaries
+
+A successful result proves that the package is internally consistent and that its manifest signature verifies under the supplied public key. It does not prove that the key belongs to a named person or organisation, that the source agent told the truth, that collection was complete, that a source database was authentic before capture, or that a timestamp is trusted.
+
+The verifier currently supports only `noca-evidence/0.1`. A future evidence-format version must be implemented and tested explicitly; do not silently reinterpret v0.1 bytes under new canonicalisation rules.
