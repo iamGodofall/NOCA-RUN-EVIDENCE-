@@ -27,7 +27,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Native/Codex task snapshots covering task metadata, every step revision, request records, approval payloads and decisions, and ordered task events.
 - Preservation of NOCA's original event sequence numbers, kinds, payloads, and complete CLI event objects.
 - Explicitly scoped completeness claims for SQLite snapshots; CLI event imports do not claim authenticated completeness.
-- Strict JSON validation, a 64 MiB standalone input cap, 1,000-level nesting limit, 24 MiB aggregate source-export cap, 25,000 source-row cap, 32-page CLI import cap, 16 MiB per-journal cap, 24 MiB combined journal cap, 25,000 aggregate capture records, 32 collectors and 55,000 outer evidence events.
+- Strict JSON validation, a 64 MiB standalone input cap, 1,000-level nesting limit, 24 MiB aggregate source-export cap, 25,000 source-row cap including the selected task/session record, 32-page CLI import cap, 16 MiB per-journal cap, 24 MiB combined journal cap, 25,000 aggregate capture records, 32 collectors and 55,000 outer evidence events.
 - Private-key reads enforce a 64 KiB cap, regular-file/no-follow checks where supported and owner-only POSIX permissions. Keypair creation is exclusive and fsynced. Evidence output is written atomically with owner-only permissions where supported.
 - Source-scope inspection that clearly distinguishes metadata display from cryptographic verification.
 - Verification reports signed source metadata separately from source authenticity.
