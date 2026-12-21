@@ -69,6 +69,15 @@ def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: s
     extra = sorted(set(package) - required)
     if extra:
         return {"valid": False, "errors": [f"unexpected top-level fields: {', '.join(extra)}"]}
+    try:
+        package_size = len(canonical_json(package)) + 1
+    except (TypeError, ValueError, RecursionError):
+        return {"valid": False, "errors": ["evidence package cannot be canonically encoded"]}
+    if package_size > MAX_EVIDENCE_FILE_BYTES:
+        return {
+            "valid": False,
+            "errors": [f"evidence package exceeds the {MAX_EVIDENCE_FILE_BYTES}-byte portable package limit"],
+        }
     manifest = package.get("manifest")
     if not isinstance(manifest, dict):
         return {"valid": False, "errors": ["manifest must be an object"]}
