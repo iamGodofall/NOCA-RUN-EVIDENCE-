@@ -6,6 +6,12 @@ not authenticate the origin of the JSON or prove that every event was exported.
 from typing import Any
 
 from .core import parse_json_text
+from .canonical import canonical_json
+from .limits import (
+    MAX_SOURCE_EXPORT_BYTES,
+    MAX_SOURCE_EXPORT_ROWS,
+    MAX_SOURCE_EVENT_PAGES,
+)
 
 SOURCE = "https://github.com/NVIDIA/NOCA"
 
@@ -20,8 +26,14 @@ def normalize_noca_pages(raw: Any) -> tuple[str, list[dict[str, Any]], dict[str,
     pages = raw if isinstance(raw, list) else [raw]
     if not pages:
         raise ValueError("at least one NOCA events response is required")
+    if len(pages) > MAX_SOURCE_EVENT_PAGES:
+        raise ValueError(
+            f"NOCA event import exceeds the {MAX_SOURCE_EVENT_PAGES}-page limit"
+        )
 
     task_id: str | None = None
+    source_bytes = 0
+    source_row_count = 0
     source_events: list[dict[str, Any]] = []
     response_shapes: list[str] = []
     last_seq = 0
@@ -29,6 +41,11 @@ def normalize_noca_pages(raw: Any) -> tuple[str, list[dict[str, Any]], dict[str,
     for page_index, page in enumerate(pages):
         if not isinstance(page, dict):
             raise ValueError(f"NOCA page {page_index} must be a JSON object")
+        source_bytes += len(canonical_json(page))
+        if source_bytes > MAX_SOURCE_EXPORT_BYTES:
+            raise ValueError(
+                f"NOCA event import exceeds the {MAX_SOURCE_EXPORT_BYTES}-byte aggregate source limit"
+            )
 
         command = page.get("command")
         if command is not None and command != "events":
@@ -64,6 +81,11 @@ def normalize_noca_pages(raw: Any) -> tuple[str, list[dict[str, Any]], dict[str,
             raise ValueError(f"NOCA page {page_index} events must be an array")
         response_shapes.append(response_shape)
 
+        source_row_count += len(events)
+        if source_row_count > MAX_SOURCE_EXPORT_ROWS:
+            raise ValueError(
+                f"NOCA event import exceeds the {MAX_SOURCE_EXPORT_ROWS}-record limit"
+            )
         for event_index, event in enumerate(events):
             if not isinstance(event, dict):
                 raise ValueError(f"NOCA event {page_index}:{event_index} must be an object")
@@ -159,10 +181,50 @@ def normalize_noca_sqlite(state_dir: str, task_id: str):
             if not {"seq", "task_id", "kind", "payload"}.issubset(event_columns):
                 raise ValueError("NOCA SQLite events table does not match the supported schema")
 
+            # Check counts and aggregate raw JSON bytes before fetchall. These
+            # queries run inside the same read transaction as the export.
+            step_count, step_bytes = db.execute(
+                "SELECT COUNT(*), COALESCE(SUM(length(CAST(result AS BLOB))), 0) "
+                "FROM steps WHERE task_id=?",
+                (task_id,),
+            ).fetchone()
+            request_count, request_bytes = db.execute(
+                "SELECT COUNT(*), COALESCE(SUM(length(CAST(payload AS BLOB)) + "
+                "COALESCE(length(CAST(response AS BLOB)), 0)), 0) "
+                "FROM requests WHERE task_id=?",
+                (task_id,),
+            ).fetchone()
+            event_count, event_bytes = db.execute(
+                "SELECT COUNT(*), COALESCE(SUM(length(CAST(payload AS BLOB))), 0) "
+                "FROM events WHERE task_id=?",
+                (task_id,),
+            ).fetchone()
+            source_row_count = step_count + request_count + event_count
+            source_bytes = step_bytes + request_bytes + event_bytes
+            if source_row_count > MAX_SOURCE_EXPORT_ROWS:
+                raise ValueError(
+                    f"NOCA task export exceeds the {MAX_SOURCE_EXPORT_ROWS}-record source limit"
+                )
+            if source_bytes > MAX_SOURCE_EXPORT_BYTES:
+                raise ValueError(
+                    f"NOCA task export exceeds the {MAX_SOURCE_EXPORT_BYTES}-byte aggregate source limit"
+                )
+
             task_row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
             if task_row is None:
                 raise ValueError("NOCA task not found")
             task_snapshot = dict(zip(task_columns, task_row))
+            task_metadata_bytes = sum(
+                len(value.encode("utf-8")) if isinstance(value, str)
+                else len(value) if isinstance(value, bytes)
+                else 0
+                for value in task_snapshot.values()
+            )
+            source_bytes += task_metadata_bytes
+            if source_bytes > MAX_SOURCE_EXPORT_BYTES:
+                raise ValueError(
+                    f"NOCA task export exceeds the {MAX_SOURCE_EXPORT_BYTES}-byte aggregate source limit"
+                )
             if "plan" in task_snapshot and isinstance(task_snapshot["plan"], str):
                 task_snapshot["plan"] = strict_json(task_snapshot["plan"])
 
