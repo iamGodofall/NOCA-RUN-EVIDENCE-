@@ -2,6 +2,8 @@
 
 ## 0.6.1 (unreleased)
 
+- Add an installed-wheel end-to-end CI smoke test proving the standalone Go verifier accepts Python-created evidence and rejects tampering.
+
 - Make prebuilt-wheel installation and checksum verification instructions cross-platform, including Windows PowerShell and macOS-compatible Python hashing.
 
 - Document a prebuilt-wheel installation path, package checksum verification and a separate editable development install path.
