@@ -550,7 +550,7 @@ def create_capture_proxy_server(
                     for token in (self.headers.get("Connection") or "").split(",")
                     if token.strip()
                 }
-                blocked = _HOP_BY_HOP | incoming_connection_tokens | {"host", "content-length"}
+                blocked = set(_HOP_BY_HOP | incoming_connection_tokens | {"host", "content-length"})
                 if not route.forward_authorization:
                     blocked.add("authorization")
                 outbound_headers: dict[str, str] = {}
