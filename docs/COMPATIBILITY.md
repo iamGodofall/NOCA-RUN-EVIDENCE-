@@ -25,7 +25,7 @@ exact tested commit.
 
 | Component | Automated validation | Live validation |
 |---|---|---|
-| Resource limits | 64 MiB standalone JSON/evidence input, 24 MiB source export aggregate, 25,000 SQLite/source event rows, 32 CLI event pages, 16 MiB per capture journal, 24 MiB combined journal bytes, 25,000 aggregate capture records, 32 collectors and 55,000 outer evidence events | Boundary and oversized fixtures in CI |
+| Resource limits | 64 MiB standalone JSON/evidence input, 24 MiB source export aggregate, 25,000 source rows including the selected task/session row, 32 CLI event pages, 16 MiB per capture journal, 24 MiB combined journal bytes, 25,000 aggregate capture records, 32 collectors and 55,000 outer evidence events | Boundary and oversized fixtures in CI |
 | Key and output files | 64 KiB key-file cap, no-follow private-key reads where supported, owner-only POSIX permissions, exclusive key creation and atomic owner-only evidence output | Windows ACL configuration and production key custody require deployment review |
 | Python package | Python 3.10, 3.11, 3.12 and 3.13 compile and full pytest suite | Clean wheel install and CLI smoke test are required by the distribution job |
 | Evidence package v0.1 | Python creation and verification, malformed input and tamper tests | Independent machine rehearsal still required |
