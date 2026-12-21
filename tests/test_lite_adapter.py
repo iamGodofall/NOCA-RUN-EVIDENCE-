@@ -189,3 +189,31 @@ def test_lite_import_preflights_request_count(tmp_path, monkeypatch):
     monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_ROWS", 0)
     with pytest.raises(ValueError, match="record limit"):
         normalize_noca_lite_sqlite(str(tmp_path), "session-1")
+
+
+def test_lite_session_identifier_is_bounded(tmp_path):
+    make_lite_db(tmp_path)
+    with pytest.raises(ValueError, match="at most 256 UTF-8 bytes"):
+        normalize_noca_lite_sqlite(str(tmp_path), "s" * 257)
+
+
+def test_lite_request_preflight_counts_session_id_column(tmp_path, monkeypatch):
+    import sqlite3
+    import noca_evidence.lite as adapter
+
+    make_lite_db(tmp_path)
+    with sqlite3.connect(tmp_path / "lite.sqlite3") as db:
+        # SQLite's schema allows arbitrary text in this column. The selected
+        # session filter still returns the row by exact text equality.
+        oversized_session = "session-1"
+        db.execute(
+            "UPDATE requests SET session_id=? WHERE session_id=?",
+            (oversized_session + ("x" * 512), oversized_session),
+        )
+        db.execute(
+            "INSERT INTO sessions VALUES(?,?,?,?,?)",
+            (oversized_session + ("x" * 512), "succeeded", "2026-12-21T00:00:00Z", None, None),
+        )
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_BYTES", 512)
+    with pytest.raises(ValueError, match="aggregate source limit"):
+        normalize_noca_lite_sqlite(str(tmp_path), "session-1" + ("x" * 512))
