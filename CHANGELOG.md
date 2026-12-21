@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.5
+
+- Add optional independent Ed25519 public-key fingerprint pinning to the verification API and CLI (`--expected-fingerprint`).
+- Reject malformed pins and verification keys that do not match the independently supplied fingerprint.
+- Document the distinction between package fingerprint consistency and an external trust anchor.
+
+
 ## 0.2.4
 
 - Harden the verifier against non-string keys in top-level packages, manifests, and event records; malformed in-memory structures now return validation errors rather than escaping through key sorting or shape checks.
