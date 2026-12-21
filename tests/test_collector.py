@@ -927,3 +927,46 @@ def test_capture_journal_reports_missing_file_as_invalid_result(tmp_path):
     assert result["errors"]
     assert "missing.jsonl" in result["errors"][0]
 
+@pytest.mark.parametrize(
+    ("mutation", "expected_fragment"),
+    [
+        ("empty_group", "contains no observations"),
+        ("invalid_observation_payload", "invalid payload"),
+        ("orphan_observation", "without a group header"),
+    ],
+)
+def test_embedded_capture_rejects_malformed_group_boundaries(
+    tmp_path, mutation, expected_fragment
+):
+    from noca_evidence.collector import (
+        normalize_capture_journal,
+        verify_embedded_capture_events,
+    )
+
+    path = tmp_path / f"{mutation}.jsonl"
+    journal = CaptureJournal(path, collector_id=f"boundary-{mutation}")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="computer-controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    _, events, _ = normalize_capture_journal(path)
+    wrapped = [{"event": event} for event in events]
+
+    if mutation == "empty_group":
+        wrapped = wrapped[:1]
+    elif mutation == "invalid_observation_payload":
+        wrapped[1]["event"]["payload"] = {"unexpected": True}
+    else:
+        wrapped = wrapped[1:]
+
+    status, errors = verify_embedded_capture_events(wrapped)
+
+    assert status == "invalid"
+    assert any(expected_fragment in error for error in errors)
+
