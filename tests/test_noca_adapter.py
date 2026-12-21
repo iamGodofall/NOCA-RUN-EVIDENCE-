@@ -87,7 +87,7 @@ def test_sqlite_import_reads_all_task_events_and_marks_snapshot_scope(tmp_path):
     assert info["capture_method"] == "sqlite-read-only-transaction"
     assert info["task_status_at_export"] == "succeeded"
     assert info["task_revision_at_export"] == 5
-    assert events[0]["payload"]["adapter_format"] == "0.2.2"
+    assert events[0]["payload"]["adapter_format"] == "0.3.0"
     with sqlite3.connect(tmp_path / "tasks.sqlite3") as db:
         assert db.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 3
 
@@ -113,3 +113,13 @@ def test_sqlite_export_package_verifies(keys_fixture, tmp_path):
     package = create_evidence(events, run_id, private)
     assert verify_evidence(package, public)["valid"]
     assert package["events"][0]["event"]["payload"]["completeness_claimed"] is True
+
+def test_imports_current_upstream_task_events_envelope_fixture():
+    from pathlib import Path
+    fixture = Path(__file__).parent.parent / "examples" / "noca-task-events-v0.0.1.json"
+    raw = __import__("json").loads(fixture.read_text(encoding="utf-8"))
+    run_id, events, info = normalize_noca_pages(raw)
+    assert run_id == "noca-task:task-1"
+    assert info["capture_method"] == "noca-task-events-cli-json"
+    assert events[1]["payload"]["kind"] == "audit"
+    assert events[1]["payload"]["data"] == {"message": "hello"}
