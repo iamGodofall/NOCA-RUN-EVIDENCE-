@@ -57,3 +57,25 @@ def test_create_noca_db_cli_round_trip(tmp_path):
     assert json.loads(created.stdout)["completeness_claimed"] is True
     verified = run_cli("verify", "--input", output, "--public-key", public)
     assert verified.returncode == 0, verified.stdout + verified.stderr
+
+def test_create_noca_accepts_multiple_page_files(tmp_path):
+    source = ROOT / "examples" / "noca-events-response.json"
+    first = json.loads(source.read_text(encoding="utf-8"))
+    second = json.loads(source.read_text(encoding="utf-8"))
+    first["data"]["events"] = first["data"]["events"][:1]
+    second["data"]["events"] = second["data"]["events"][1:]
+    second["data"]["events"][0]["seq"] = 12
+    page1, page2 = tmp_path / "page1.json", tmp_path / "page2.json"
+    page1.write_text(json.dumps(first), encoding="utf-8")
+    page2.write_text(json.dumps(second), encoding="utf-8")
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    output = tmp_path / "multi-page-evidence.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    created = run_cli("create-noca", "--input", page1, page2,
+                      "--output", output, "--private-key", private)
+    assert created.returncode == 0, created.stderr
+    summary = json.loads(created.stdout)
+    assert summary["page_count"] == 2
+    assert summary["source_event_count"] == 3
+    verified = run_cli("verify", "--input", output, "--public-key", public)
+    assert verified.returncode == 0, verified.stdout + verified.stderr
