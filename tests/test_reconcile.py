@@ -447,3 +447,44 @@ def test_verification_receipt_contains_canonical_package_digest(tmp_path):
     expected = hashlib.sha256(canonical_json(package)).hexdigest()
 
     assert verification["package_sha256"] == expected
+
+
+
+def test_reconcile_rejects_non_object_package_without_crashing():
+    package = []
+    receipt = {
+        "valid": True,
+        "package_sha256": hashlib.sha256(canonical_json(package)).hexdigest(),
+    }
+
+    report = reconcile_evidence(package, receipt)
+
+    assert report["status"] == "inconsistent"
+    assert report["evidence_signature_verified"] is False
+    assert report["findings"][0]["code"] == "MALFORMED_EVIDENCE_PACKAGE"
+
+
+def test_event_parts_rejects_boolean_sequence_as_integer():
+    from noca_evidence.reconcile import _event_parts
+
+    event_type, payload, sequence = _event_parts({
+        "sequence": True,
+        "event": {"event_type": "noca_event", "payload": {}},
+    })
+
+    assert event_type == "noca_event"
+    assert payload == {}
+    assert sequence is None
+
+
+def test_event_parts_reports_linked_evidence_sequence():
+    from noca_evidence.reconcile import _event_parts
+
+    event_type, payload, sequence = _event_parts({
+        "sequence": 7,
+        "event": {"event_type": "noca_event", "payload": {}},
+    })
+
+    assert event_type == "noca_event"
+    assert payload == {}
+    assert sequence == 7
