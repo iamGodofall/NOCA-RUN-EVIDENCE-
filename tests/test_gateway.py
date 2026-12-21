@@ -1232,3 +1232,87 @@ def test_gateway_combines_duplicate_connection_tokens_before_forwarding(tmp_path
         conn.close()
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
+
+
+def test_gateway_rejects_duplicate_transfer_encoding_even_when_first_value_is_empty(tmp_path):
+    from http.client import HTTPConnection
+
+    upstream, upstream_thread = start_upstream(lambda _request: (200, {}, b"must-not-reach"))
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "duplicate-transfer-encoding.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-duplicate-transfer-encoding")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    host, port = base.removeprefix("http://").rsplit(":", 1)
+    conn = HTTPConnection(host, int(port), timeout=3)
+    try:
+        conn.putrequest("POST", "/v1/chat/completions")
+        conn.putheader("Transfer-Encoding", "")
+        conn.putheader("Transfer-Encoding", "chunked")
+        conn.putheader("Content-Length", "2")
+        conn.endheaders()
+        conn.send(b"{}")
+        response = conn.getresponse()
+        assert response.status == 501
+        assert json.loads(response.read())["error"] == "transfer_encoding_not_supported"
+        assert upstream.observed == []
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["outcome"] == "not_attempted"
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        conn.close()
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+@pytest.mark.parametrize("raw_length", ["+2", "-0", "2.0", "٢"])
+def test_gateway_rejects_non_decimal_content_length_values(tmp_path, raw_length):
+    from http.client import HTTPConnection
+
+    upstream, upstream_thread = start_upstream(lambda _request: (200, {}, b"must-not-reach"))
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "invalid-content-length.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-invalid-content-length")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    host, port = base.removeprefix("http://").rsplit(":", 1)
+    conn = HTTPConnection(host, int(port), timeout=3)
+    try:
+        conn.putrequest("POST", "/v1/chat/completions")
+        conn.putheader("Content-Length", raw_length)
+        conn.endheaders()
+        if raw_length == "+2":
+            conn.send(b"{}")
+        response = conn.getresponse()
+        assert response.status == 400
+        assert json.loads(response.read())["error"] == "invalid_content_length"
+        assert upstream.observed == []
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["outcome"] == "not_attempted"
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        conn.close()
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_gateway_does_not_forward_invalid_upstream_header_names(tmp_path):
+    def responder(_request):
+        return 200, {
+            "Content-Type": "text/plain",
+            "Bad Header": "must-not-reach-client",
+        }, b"ok"
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "invalid-upstream-header.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-invalid-upstream-header")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    try:
+        with urlopen(base + "/v1/resource", timeout=3) as response:
+            assert response.status == 200
+            assert response.headers["Content-Type"] == "text/plain"
+            assert "Bad Header" not in response.headers
+            assert response.read() == b"ok"
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
