@@ -48,9 +48,13 @@ def test_create_noca_db_cli_round_trip(tmp_path):
     state.mkdir()
     with sqlite3.connect(state / "tasks.sqlite3") as db:
         db.execute("PRAGMA user_version=1")
-        db.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, query TEXT NOT NULL, status TEXT NOT NULL, revision INTEGER NOT NULL)")
+        db.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, query TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL, plan TEXT NOT NULL DEFAULT '[]', used_requests INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, final TEXT, owner TEXT)")
+        db.execute("CREATE TABLE steps (task_id TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, result TEXT NOT NULL, PRIMARY KEY(task_id,id,revision))")
+        db.execute("CREATE TABLE requests (task_id TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', response TEXT, PRIMARY KEY(task_id,id))")
         db.execute("CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL)")
-        db.execute("INSERT INTO tasks(id,query,status,revision) VALUES('task-cli','inspect events','succeeded',3)")
+        db.execute("INSERT INTO tasks(id,query,mode,status,plan,used_requests,revision,final,owner) VALUES('task-cli','inspect events','sequential','succeeded','[]',0,3,'done','test-owner')")
+        db.execute("INSERT INTO steps(task_id,id,revision,result) VALUES('task-cli','step-1',1,'{\"state\":\"succeeded\"}')")
+        db.execute("INSERT INTO requests(task_id,id,kind,payload,status,response) VALUES('task-cli','approval-1','input','{\"approvals\":[{\"command\":\"echo safe\"}]}','answered','{\"decision\":\"approve\"}')")
         db.execute("INSERT INTO events(task_id,kind,payload) VALUES('task-cli','created','{\"mode\":\"sequential\"}')")
     private, public = tmp_path / "private.pem", tmp_path / "public.pem"
     output = tmp_path / "sqlite-evidence.json"
