@@ -28,6 +28,7 @@ const eventDomain = "NOCA-EVIDENCE-EVENT\x00v0.1\x00"
 const genesisDomain = "NOCA-EVIDENCE-GENESIS\x00v0.1\x00"
 const maxInput = 64 << 20
 const maxPublicKeyInput = 64 << 10
+const maxEvidenceEvents = 55_000
 
 func readBoundedFile(path string, maximum int64) ([]byte, error) {
     file, err := os.Open(path)
@@ -231,6 +232,12 @@ func verify(path, keyPath, expectedFP string) map[string]any {
 	runID, ok := str(manifest["run_id"]); if !ok || strings.TrimSpace(runID) == "" { errorsOut = append(errorsOut, "invalid run_id"); runID = "" }
 	count, countOK := integer(manifest["event_count"]); if !countOK || count < 0 { errorsOut = append(errorsOut, "invalid manifest event_count") }
 	events, ok := p["events"].([]any); if !ok { errorsOut = append(errorsOut, "events must be an array"); events = []any{} }
+	if len(events) > maxEvidenceEvents {
+		return map[string]any{
+			"valid": false,
+			"errors": []string{fmt.Sprintf("evidence event count exceeds the %d-event limit", maxEvidenceEvents)},
+		}
+	}
 	if countOK && count != int64(len(events)) { errorsOut = append(errorsOut, "event_count does not match events array") }
 	prev := genesis(runID); if manifest["genesis_hash"] != prev { errorsOut = append(errorsOut, "genesis_hash mismatch") }
 	for i, rawEvent := range events {
