@@ -52,7 +52,7 @@ The verification key must be trusted independently, for example by comparing its
 - A valid signature proves integrity relative to the signing key after export, not event truth or trustworthy capture.
 
 
-## 3. Lite session evidence
+## 4. Lite session evidence
 
 NOCA Lite does not use the autonomous task event store. It records sessions and controller requests in a separate `lite.sqlite3` database. To capture one session:
 
