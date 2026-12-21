@@ -22,40 +22,62 @@ def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
     target = Path(path)
     digest = hashlib.sha256()
     byte_count = 0
-    with target.open("rb") as stream:
-        before = os.fstat(stream.fileno())
-        if not stat.S_ISREG(before.st_mode):
-            raise ValueError("artifact path must refer to a regular file")
-        while True:
-            chunk = stream.read(_CHUNK_SIZE)
-            if not chunk:
-                break
-            digest.update(chunk)
-            byte_count += len(chunk)
-        after = os.fstat(stream.fileno())
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        path_after = target.stat()
-    except OSError as exc:
-        raise ValueError(f"artifact path changed or became unavailable during hashing: {exc}") from exc
+        descriptor = os.open(target, flags)
+    except OSError:
+        raise ValueError("artifact path is unavailable or is a symbolic link") from None
+    try:
+        with os.fdopen(descriptor, "rb", closefd=True) as stream:
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode):
+                raise ValueError("artifact path must refer to a regular file")
+            while True:
+                chunk = stream.read(_CHUNK_SIZE)
+                if not chunk:
+                    break
+                digest.update(chunk)
+                byte_count += len(chunk)
+            after = os.fstat(stream.fileno())
+        try:
+            path_after = os.stat(target, follow_symlinks=False)
+        except OSError:
+            raise ValueError("artifact path changed or became unavailable during hashing") from None
+        if not stat.S_ISREG(path_after.st_mode):
+            raise ValueError("artifact path was replaced by a non-regular file")
 
-    identity_before = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
-    identity_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
-    path_identity = (path_after.st_dev, path_after.st_ino, path_after.st_size, path_after.st_mtime_ns)
-    if identity_before != identity_after or identity_after != path_identity or byte_count != after.st_size:
-        raise ValueError("artifact changed or was replaced while its digest was being calculated")
+        identity_before = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
+        identity_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
+        path_identity = (path_after.st_dev, path_after.st_ino, path_after.st_size, path_after.st_mtime_ns)
+        if (
+            identity_before != identity_after
+            or identity_after != path_identity
+            or byte_count != after.st_size
+        ):
+            raise ValueError("artifact changed or was replaced while its digest was being calculated")
 
-    return {
-        "sha256": digest.hexdigest(),
-        "size_bytes": byte_count,
-        "artifact_name": target.name,
-        "read_consistency": "file-identity-size-mtime-stable-during-read",
-    }
+        name = target.name
+        if not name or len(name) > 256 or any(ord(char) < 32 or ord(char) == 127 for char in name):
+            raise ValueError("artifact name is empty, too long or contains control characters")
+        return {
+            "sha256": digest.hexdigest(),
+            "size_bytes": byte_count,
+            "artifact_name": name,
+            "read_consistency": "file-identity-size-mtime-stable-during-read",
+        }
+    except OSError:
+        raise ValueError("artifact could not be read consistently") from None
 
 
 def make_artifact_observation(path: str | os.PathLike[str], artifact_id: str) -> dict:
     """Create an event describing the bytes observed before handoff."""
-    if not isinstance(artifact_id, str) or not artifact_id.strip():
-        raise ValueError("artifact_id must be a non-empty string")
+    if (
+        not isinstance(artifact_id, str)
+        or not artifact_id.strip()
+        or len(artifact_id) > 256
+        or any(ord(char) < 32 or ord(char) == 127 for char in artifact_id)
+    ):
+        raise ValueError("artifact_id must be a non-empty safe string of at most 256 characters")
     snapshot = _file_snapshot(path)
     return {
         "event_type": "artifact_observed",
@@ -80,7 +102,10 @@ def compare_artifact(path: str | os.PathLike[str], expected_digest: str) -> dict
     except FileNotFoundError:
         return {"status": "missing"}
     except (OSError, ValueError) as exc:
-        return {"status": "unknown", "error": str(exc)}
+        return {
+            "status": "unknown",
+            "error_code": f"artifact_snapshot_failed:{type(exc).__name__}",
+        }
     return {
         "status": "unchanged" if current["sha256"] == expected_digest else "changed",
         "observed_digest": current["sha256"],
