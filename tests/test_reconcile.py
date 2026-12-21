@@ -3,6 +3,7 @@ import pytest
 import hashlib
 
 from noca_evidence.collector import CaptureJournal, normalize_capture_journals
+from noca_evidence.canonical import canonical_json
 from noca_evidence.core import create_evidence, verify_evidence
 from noca_evidence.reconcile import reconcile_evidence
 from noca_evidence.signing import generate_keypair
@@ -418,8 +419,10 @@ def test_reconcile_rejects_missing_payload_for_known_event_type(tmp_path):
 
 def test_reconcile_rejects_verification_receipt_for_different_package(tmp_path):
     package, verification, _ = build_package(tmp_path)
+    other_dir = tmp_path / "other"
+    other_dir.mkdir()
     other_package, _, _ = build_package(
-        tmp_path / "other",
+        other_dir,
         correlation_id="different-link",
     )
     report = reconcile_evidence(other_package, verification)
@@ -441,9 +444,6 @@ def test_reconcile_rejects_unbound_legacy_verification_result(tmp_path):
 def test_verification_receipt_contains_canonical_package_digest(tmp_path):
     package, verification, _ = build_package(tmp_path)
 
-    expected = hashlib.sha256(
-        __import__("noca_evidence.canonical", fromlist=["canonical_json"])
-        .canonical_json(package)
-    ).hexdigest()
+    expected = hashlib.sha256(canonical_json(package)).hexdigest()
 
     assert verification["package_sha256"] == expected
