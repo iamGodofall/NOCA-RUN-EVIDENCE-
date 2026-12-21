@@ -2,6 +2,8 @@
 
 ## 0.6.1 (unreleased)
 
+- Align the independent Go JSON parser with Python's exact 1,000-container nesting boundary. Both accept 1,000 nested containers and reject 1,001, with explicit cross-runtime boundary regression tests.
+
 - Align Python and Go collector-group accounting for malformed headers and emit one bounded group-limit diagnostic even when hostile input contains many excess headers.
 
 - Bound repeated embedded-capture resource-limit diagnostics so oversized hostile inputs do not generate one duplicate error per excess record or byte threshold crossing.
