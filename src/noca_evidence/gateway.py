@@ -65,10 +65,28 @@ def _secret_file(value: Any, field: str) -> Path | None:
 
 
 def _read_secret_file(path: Path) -> str:
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        value = path.read_text(encoding="utf-8")
+        descriptor = os.open(path, flags)
+    except OSError:
+        return ""
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            return ""
+        if os.name != "nt" and metadata.st_mode & 0o077:
+            return ""
+        with os.fdopen(descriptor, "rb", closefd=True) as stream:
+            descriptor = -1
+            raw = stream.read(4097)
+        if len(raw) > 4096:
+            return ""
+        value = raw.decode("utf-8", errors="strict")
     except (OSError, UnicodeDecodeError):
         return ""
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
     if value.endswith("\r\n"):
         value = value[:-2]
     elif value.endswith("\n"):
