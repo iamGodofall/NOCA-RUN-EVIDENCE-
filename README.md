@@ -97,7 +97,7 @@ Export the current task-event JSON response through NOCA's public `noca task eve
 
 ```bash
 noca-evidence create-noca \
-  --input events-page-1.json events-page-2.json \
+  --input events.json \
   --output noca-run-evidence.json \
   --private-key signing-key.pem
 ```
