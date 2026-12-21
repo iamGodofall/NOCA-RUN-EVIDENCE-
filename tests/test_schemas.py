@@ -102,7 +102,7 @@ def test_reconciliation_schema_accepts_success_and_unverified_reports(tmp_path):
     private_key = tmp_path / "private.pem"
     public_key = tmp_path / "public.pem"
     generate_keypair(str(private_key), str(public_key))
-    run_id = "noca-task-schema-test"
+    run_id = "noca-task:schema-test"
     source_event = {
         "event_type": "noca_export_header",
         "payload": {
