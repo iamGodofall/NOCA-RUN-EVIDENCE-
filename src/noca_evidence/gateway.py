@@ -17,6 +17,7 @@ import re
 import socket
 import ssl
 import threading
+import traceback
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -605,12 +606,22 @@ def create_capture_proxy_server(
                 response_digest = response_accumulator.finish()
                 response_payload = bytes(response_buffer) if not response_too_large else None
             except (OSError, http.client.HTTPException, ssl.SSLError, socket.timeout, TimeoutError, ConnectionError) as exc:
-                server.diagnostics.append({"route": route.name, "error_type": type(exc).__name__})
+                frame = traceback.extract_tb(exc.__traceback__)[-1]
+                server.diagnostics.append({
+                    "route": route.name,
+                    "error_type": type(exc).__name__,
+                    "location": f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}",
+                })
                 upstream_error = True
             except Exception as exc:
-                # Record only the exception class. Never log a URL, header,
-                # body, token, filesystem path or exception message.
-                server.diagnostics.append({"route": route.name, "error_type": type(exc).__name__})
+                # Record only the exception class and source location. Never
+                # log a URL, header, body, token, full path or exception text.
+                frame = traceback.extract_tb(exc.__traceback__)[-1]
+                server.diagnostics.append({
+                    "route": route.name,
+                    "error_type": type(exc).__name__,
+                    "location": f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}",
+                })
                 upstream_error = True
             finally:
                 if connection is not None:
