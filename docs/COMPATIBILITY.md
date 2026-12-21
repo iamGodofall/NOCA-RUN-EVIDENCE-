@@ -53,9 +53,11 @@ The current HTTP gateway is not a transparent replacement for all transports.
 | WebSocket / HTTP Upgrade | Rejected or blocked, not captured |
 | Redirect | Upstream redirect response is recorded; Location is not forwarded to caller |
 | Automatic retries | None |
+| Bodyless/informational statuses | 204/205/304 are handled without injecting a Content-Length. Unsolicited 1xx responses are rejected. |
 | Upstream TLS | Certificate verification required for HTTPS |
 | Credentials | Separate inbound/upstream bearer material, protected credential-file support |
-| Active connections | Bounded worker connection count and configured in-flight request count |
+| Diagnostics | Last 128 redacted route/error-class/source-location records retained; local health reports aggregate rejection count and diagnostic retention. |
+| Active connections | Bounded worker connection count and configured in-flight request count. Excess TCP connections are closed before HTTP parsing and counted as rejected connections. |
 | Network enforcement | Not performed by the gateway |
 
 ## Release gates
