@@ -547,3 +547,59 @@ def test_expect_continue_is_rejected_and_recorded_as_not_attempted(tmp_path):
         conn.close()
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
+
+
+def test_committed_model_gateway_example_validates():
+    from pathlib import Path
+
+    example = Path(__file__).resolve().parents[1] / "examples" / "capture-proxy-model.json"
+    config = CaptureProxyConfig.load(example)
+    assert config.listen_host == "127.0.0.1"
+    assert config.listen_port == 8091
+    assert len(config.routes) == 1
+    route = config.routes[0]
+    assert route.prefix == "/v1"
+    assert route.capture_type == "model_exchange"
+    assert route.forward_authorization is False
+    assert route.require_bearer_env == "NOCA_EVIDENCE_PROXY_TOKEN"
+    assert route.upstream_bearer_env == "OPENAI_API_KEY"
+
+
+def test_committed_controller_gateway_example_validates_with_fixture_credentials(tmp_path):
+    import json
+    import os
+    from pathlib import Path
+
+    example = Path(__file__).resolve().parents[1] / "examples" / "capture-proxy-controllers.json"
+    raw = json.loads(example.read_text(encoding="utf-8"))
+    certificate = tmp_path / "listener-cert.pem"
+    private_key = tmp_path / "listener-key.pem"
+    ca_bundle = tmp_path / "controller-ca.pem"
+    token_file = tmp_path / "capture-token"
+    for path in (certificate, private_key, ca_bundle):
+        path.write_text("test-only-fixture\n", encoding="utf-8")
+    token_file.write_text("test-token\n", encoding="utf-8")
+    os.chmod(token_file, 0o400)
+    raw["tls_certificate"] = str(certificate)
+    raw["tls_private_key"] = str(private_key)
+    for route in raw["routes"]:
+        route["upstream_url"] = route["upstream_url"].replace(
+            "target-vm.example.internal", "target-vm.test"
+        )
+        route["tls_server_name"] = "target-vm.test"
+        route["tls_ca_file"] = str(ca_bundle)
+        route["require_bearer_file"] = str(token_file)
+        route["upstream_bearer_file"] = str(token_file)
+    config = CaptureProxyConfig.from_dict(raw)
+    assert config.listen_host == "0.0.0.0"
+    assert config.listen_port == 8443
+    assert config.tls_certificate == certificate
+    assert [route.prefix for route in config.routes] == [
+        "/computer", "/browser", "/terminal"
+    ]
+    assert [route.capture_type for route in config.routes] == [
+        "controller_exchange", "controller_exchange", "controller_exchange"
+    ]
+    assert all(route.forward_authorization is False for route in config.routes)
+    assert all(route.require_bearer_file == token_file.resolve() for route in config.routes)
+    assert all(route.upstream_bearer_file == token_file.resolve() for route in config.routes)
