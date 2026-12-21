@@ -701,6 +701,6 @@ def test_create_noca_enforces_aggregate_source_limit_during_each_file_read(
     assert raised.value.code == 1
     captured = capsys.readouterr()
     error = json.loads(captured.err)
-    assert "JSON input exceeds" in error["error"]
+    assert "aggregate source limit" in error["error"]
     assert str(total_size - first_size - 1) in error["error"]
     assert not output.exists()
