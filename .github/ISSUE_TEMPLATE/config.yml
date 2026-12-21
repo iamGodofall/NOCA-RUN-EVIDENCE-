@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability reporting
+    url: https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/blob/main/SECURITY.md
+    about: Read the security policy before reporting vulnerabilities. Do not post exploit details or sensitive evidence publicly.
