@@ -85,6 +85,7 @@ jobs:
           /tmp/noca-evidence-wheel-test/bin/noca-evidence --help
           /tmp/noca-evidence-wheel-test/bin/noca-evidence reconcile --help
           /tmp/noca-evidence-wheel-test/bin/noca-evidence proxy --help
+          /tmp/noca-evidence-wheel-test/bin/python -c "from importlib.resources import files; names={p.name for p in files('noca_evidence').joinpath('schemas').iterdir()}; expected={'evidence-v0.1.schema.json','host-capture-v0.1.schema.json','reconciliation-v0.1.schema.json'}; assert names == expected, (names, expected)"
       - name: Upload unsigned validation artifacts
         uses: actions/upload-artifact@v4
         with:
