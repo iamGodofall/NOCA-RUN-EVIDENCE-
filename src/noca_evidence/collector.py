@@ -442,6 +442,9 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
     group_bytes = 0
     total_capture_bytes = 0
     total_capture_records = 0
+    group_limit_reported = False
+    total_bytes_limit_reported = False
+    total_records_limit_reported = False
 
     def finish_group() -> None:
         nonlocal group_header, group_observations, group_observation_count, group_index, group_bytes
@@ -563,10 +566,11 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
             # records to the canonical-byte budget.
             group_observation_count += 1
             total_capture_records += 1
-            if total_capture_records > MAX_CAPTURE_RECORDS:
+            if total_capture_records > MAX_CAPTURE_RECORDS and not total_records_limit_reported:
                 errors.append(
                     f"embedded capture journals exceed the {MAX_CAPTURE_RECORDS}-record aggregate limit"
                 )
+                total_records_limit_reported = True
             if len(events) > MAX_EVIDENCE_EVENTS:
                 errors.append(
                     f"evidence event count exceeds the {MAX_EVIDENCE_EVENTS}-event limit"
@@ -586,14 +590,16 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
                 continue
             group_bytes += len(encoded_record)
             total_capture_bytes += len(encoded_record)
-            if group_bytes > MAX_CAPTURE_JOURNAL_BYTES:
+            if group_bytes > MAX_CAPTURE_JOURNAL_BYTES and not group_limit_reported:
                 errors.append(
                     f"host capture group {group_index} exceeds the {MAX_CAPTURE_JOURNAL_BYTES}-byte limit"
                 )
-            if total_capture_bytes > MAX_CAPTURE_TOTAL_BYTES:
+                group_limit_reported = True
+            if total_capture_bytes > MAX_CAPTURE_TOTAL_BYTES and not total_bytes_limit_reported:
                 errors.append(
                     f"embedded capture journals exceed the {MAX_CAPTURE_TOTAL_BYTES}-byte aggregate limit"
                 )
+                total_bytes_limit_reported = True
             group_observations.append(collector_record)
         else:
             # Groups are contiguous blocks. This makes ownership of each
