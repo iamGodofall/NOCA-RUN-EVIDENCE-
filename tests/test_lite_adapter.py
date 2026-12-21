@@ -58,9 +58,11 @@ def test_lite_import_preserves_session_and_request_scope(tmp_path):
     run_id, events, info = normalize_noca_lite_sqlite(str(tmp_path), "session-1")
     assert run_id == "noca-lite:session-1"
     assert info["request_count"] == 1
+    assert info["error_count"] == 0
     assert info["completeness_claimed"] is True
     assert events[0]["event_type"] == "noca_lite_export_header"
     assert events[0]["payload"]["session_status_at_export"] == "succeeded"
+    assert events[0]["payload"]["error_count"] == 0
     request = events[1]["payload"]
     assert request["noca_request_seq"] == 1
     assert request["service"] == "terminal"
@@ -110,4 +112,5 @@ def test_lite_evidence_is_signed_and_source_metadata_is_reported(tmp_path):
     assert result["source_metadata_status"] == "signed_and_chain_verified"
     assert result["source_metadata"]["session_id"] == "session-1"
     assert result["source_metadata"]["request_count"] == 1
+    assert result["source_metadata"]["error_count"] == 0
     assert result["source_authenticity"] == "not_established"
