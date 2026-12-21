@@ -11,7 +11,9 @@
 - Current operator task read command: `noca task events <target> --task-id <id> [--limit N]`.
 - Current documented task events response is a JSON envelope with `command`, `task_id`, `ok`, and `data.events`; event rows contain `seq`, `kind`, and `data`.
 - Native task state is normally stored under `/app/.noca_runs/tasks.sqlite3` inside the sandbox. Sandbox teardown removes the task store, making timely export important.
-- The public task CLI reference documents `--limit`; it does not document a stable external JSONL sink/webhook or public continuation cursor for task events.
+- The current CLI reference says omitting `--limit` returns the whole task event log; `--limit N` returns only the most recent N events. Prefer no limit for a whole-log snapshot. This is still a point-in-time response without an authenticated checkpoint or continuation cursor, and there is no documented external JSONL sink/webhook.
+- Current NOCA has three execution modes: Native, Codex and Lite. Lite request/session history is stored separately in `lite.sqlite3`; the existing `tasks.sqlite3` adapter does not capture Lite sessions.
+- Current architecture documents host-managed artifact transfers through a transfer broker, with SHA-256 transfer verification and `noca transfer list/status`. This is not equivalent to the proposed observation-time digest binding and handoff recheck in issue #80.
 
 ## High-priority upstream discussions
 
@@ -41,7 +43,7 @@ The open issue list observed on 2026-12-21 included reports/proposals about Wind
 
 ## Release and architecture notes
 
-The v0.0.1 release is signed and publishes CLI/controller assets with checksums and signed controller manifests. Current NOCA is a Go host CLI plus a Python agent runtime; task events and task history live in the sandbox runtime. Do not assume older `noca-agent events` examples or internal database layouts are stable public interfaces.
+The v0.0.1 release is signed and publishes CLI/controller assets with checksums and signed controller manifests. The current main-branch docs describe a Go host CLI, Python agent runtime, linked target controllers, host transfer broker, and Native/Codex/Lite execution modes. Native/Codex task history is in `tasks.sqlite3`; Lite request history is separate in `lite.sqlite3`. The latest docs also clarify that `task events` without `--limit` returns the whole event log, while `--limit N` returns the most recent N events. Do not assume older `noca-agent events` examples or internal database layouts are stable public interfaces.
 
 ## Watch checklist for each future update
 
