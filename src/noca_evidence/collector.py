@@ -379,127 +379,204 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, list[str]]:
-    """Independently revalidate a host capture chain embedded in evidence events."""
-    header_payload: dict[str, Any] | None = None
-    observations: list[dict[str, Any]] = []
-    saw_observation = False
+    """Revalidate one or more contiguous host capture groups inside an evidence package."""
     errors: list[str] = []
+    seen_collectors: set[str] = set()
+    group_header: dict[str, Any] | None = None
+    group_observations: list[dict[str, Any]] = []
+    saw_capture = False
+    group_index = 0
 
-    for index, record in enumerate(events):
+    def finish_group() -> None:
+        nonlocal group_header, group_observations, group_index
+        if group_header is None:
+            return
+
+        label = f"host capture group {group_index}"
+        expected_header_fields = {
+            "journal_format", "collector_id", "record_count", "journal_final_hash",
+            "journal_integrity", "collector_authenticity", "payload_retention",
+        }
+        if set(group_header) != expected_header_fields:
+            errors.append(f"{label} header has an invalid field set")
+        if group_header.get("journal_format") != JOURNAL_FORMAT:
+            errors.append(f"{label} has an unsupported journal format")
+
+        collector_id = group_header.get("collector_id")
+        try:
+            _safe_text(collector_id, "collector_id", 128)
+        except ValueError:
+            errors.append(f"{label} has an invalid collector_id")
+            collector_id = None
+
+        if isinstance(collector_id, str):
+            if collector_id in seen_collectors:
+                errors.append(f"{label} reuses a collector_id from another group")
+            seen_collectors.add(collector_id)
+
+        record_count = group_header.get("record_count")
+        if (
+            isinstance(record_count, bool) or not isinstance(record_count, int)
+            or record_count < 1
+        ):
+            errors.append(f"{label} has an invalid record_count")
+
+        final_hash = group_header.get("journal_final_hash")
+        if not isinstance(final_hash, str) or re.fullmatch(r"[0-9a-f]{64}", final_hash) is None:
+            errors.append(f"{label} has an invalid final hash")
+
+        if (
+            group_header.get("journal_integrity") != "verified"
+            or group_header.get("collector_authenticity") != "not_established"
+            or group_header.get("payload_retention") != "digest_only"
+        ):
+            errors.append(f"{label} assurance fields are invalid")
+
+        try:
+            raw = b"".join(canonical_json(record) + b"\n" for record in group_observations)
+            result = _verify_capture_bytes(raw)
+        except (TypeError, ValueError, RecursionError) as exc:
+            errors.append(f"{label} records cannot be canonicalised: {exc}")
+            result = {"valid": False, "collector_id": None, "record_count": 0, "final_hash": None}
+
+        if not result["valid"]:
+            errors.extend(f"{label}: {error}" for error in result.get("errors", []))
+        if result.get("collector_id") != collector_id:
+            errors.append(f"{label} collector_id does not match its records")
+        if record_count != len(group_observations):
+            errors.append(f"{label} record_count does not match observations")
+        if result.get("final_hash") != final_hash:
+            errors.append(f"{label} final hash does not match observations")
+
+        group_index += 1
+        group_header = None
+        group_observations = []
+
+    for event_index, record in enumerate(events):
         if not isinstance(record, dict):
+            finish_group()
             continue
         event = record.get("event")
         if not isinstance(event, dict):
+            finish_group()
             continue
         event_type = event.get("event_type")
         payload = event.get("payload")
+
         if event_type == "host_capture_journal_header":
-            if header_payload is not None:
-                errors.append("multiple host capture journal headers")
-                continue
-            if saw_observation:
-                errors.append("host capture journal header appears after observations")
+            saw_capture = True
+            finish_group()
             if not isinstance(payload, dict):
-                errors.append("host capture journal header payload is invalid")
+                errors.append(f"host capture group {group_index} header payload is invalid")
                 continue
-            header_payload = payload
+            group_header = payload
         elif event_type == "host_capture_observation":
-            saw_observation = True
-            if header_payload is None:
-                errors.append(f"host capture observation {index} appears without a header")
+            saw_capture = True
+            if group_header is None:
+                errors.append(f"host capture observation {event_index} appears without a group header")
+                continue
             if not isinstance(payload, dict) or set(payload) != {"collector_record"}:
-                errors.append(f"host capture observation {index} has an invalid payload")
+                errors.append(f"host capture observation {event_index} has an invalid payload")
                 continue
             collector_record = payload.get("collector_record")
             if not isinstance(collector_record, dict):
-                errors.append(f"host capture observation {index} record is not an object")
+                errors.append(f"host capture observation {event_index} record is not an object")
                 continue
-            observations.append(collector_record)
+            group_observations.append(collector_record)
+        else:
+            # Groups are contiguous blocks. This makes ownership of each
+            # observation unambiguous when event streams from several hosts
+            # are combined into one signed run.
+            finish_group()
 
-    if header_payload is None and not saw_observation:
+    finish_group()
+    if not saw_capture:
         return "not_present", []
-    if header_payload is None:
-        return "invalid", errors + ["host capture observations are missing their header"]
-
-    expected_header_fields = {
-        "journal_format", "collector_id", "record_count", "journal_final_hash",
-        "journal_integrity", "collector_authenticity", "payload_retention",
-    }
-    if set(header_payload) != expected_header_fields:
-        errors.append("host capture journal header has an invalid field set")
-    if header_payload.get("journal_format") != JOURNAL_FORMAT:
-        errors.append("unsupported host capture journal format")
-    collector_id = header_payload.get("collector_id")
-    try:
-        _safe_text(collector_id, "collector_id", 128)
-    except ValueError:
-        errors.append("host capture header has an invalid collector_id")
-    record_count = header_payload.get("record_count")
-    if isinstance(record_count, bool) or not isinstance(record_count, int) or record_count < 1:
-        errors.append("host capture header has an invalid record_count")
-    final_hash = header_payload.get("journal_final_hash")
-    if not isinstance(final_hash, str) or re.fullmatch(r"[0-9a-f]{64}", final_hash) is None:
-        errors.append("host capture header has an invalid final hash")
-    if (
-        header_payload.get("journal_integrity") != "verified"
-        or header_payload.get("collector_authenticity") != "not_established"
-        or header_payload.get("payload_retention") != "digest_only"
-    ):
-        errors.append("host capture header assurance fields are invalid")
-
-    try:
-        raw = b"".join(canonical_json(record) + b"\n" for record in observations)
-        result = _verify_capture_bytes(raw)
-    except (TypeError, ValueError, RecursionError) as exc:
-        return "invalid", errors + [f"host capture records cannot be canonicalised: {exc}"]
-
-    if not result["valid"]:
-        errors.extend(result["errors"])
-    if result.get("collector_id") != collector_id:
-        errors.append("host capture collector_id does not match header")
-    if record_count != len(observations):
-        errors.append("host capture record_count does not match observations")
-    if result.get("final_hash") != final_hash:
-        errors.append("host capture final hash does not match observations")
     return ("invalid", errors) if errors else ("verified", [])
 
 
-def normalize_capture_journal(path: str | os.PathLike[str], run_id: str | None = None) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
-    """Convert a verified host journal into ordinary signed-package events."""
-    raw = _read_capture_bytes(path)
-    result = _verify_capture_bytes(raw)
-    if not result["valid"]:
-        raise ValueError("capture journal verification failed: " + "; ".join(result["errors"]))
-    records = []
-    for line in raw[:-1].split(b"\n"):
-        records.append(json.loads(line.decode("utf-8", errors="strict"), object_pairs_hook=_unique_object))
-    collector_id = result["collector_id"]
-    if run_id is None:
-        run_id = "host-capture-" + collector_id
-    else:
+
+
+def normalize_capture_journals(
+    paths: list[str | os.PathLike[str]],
+    run_id: str | None = None,
+) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+    """Package several independently verified host journals into one run.
+
+    Each journal remains a distinct, contiguous collector group. Multiple
+    journals require an explicit NOCA task/run ID so they share one identity.
+    """
+    if not isinstance(paths, list) or not paths:
+        raise ValueError("at least one capture journal path is required")
+    if len(paths) > 32:
+        raise ValueError("at most 32 capture journals are supported in one package")
+    if len(paths) > 1:
+        if run_id is None:
+            raise ValueError("run_id is required when combining multiple capture journals")
         run_id = _safe_text(run_id, "run_id", 1024)
-    events: list[dict[str, Any]] = [{
-        "event_type": "host_capture_journal_header",
-        "payload": {
-            "journal_format": JOURNAL_FORMAT,
-            "collector_id": collector_id,
-            "record_count": result["record_count"],
-            "journal_final_hash": result["final_hash"],
-            "journal_integrity": "verified",
-            "collector_authenticity": "not_established",
-            "payload_retention": "digest_only",
-        },
-    }]
-    for record in records:
-        events.append({
-            "event_type": "host_capture_observation",
-            "payload": {"collector_record": record},
+
+    combined_events: list[dict[str, Any]] = []
+    summaries: list[dict[str, Any]] = []
+    collector_ids: set[str] = set()
+
+    for index, path in enumerate(paths):
+        raw = _read_capture_bytes(path)
+        result = _verify_capture_bytes(raw)
+        if not result["valid"]:
+            raise ValueError(
+                f"capture journal {index} verification failed: " + "; ".join(result["errors"])
+            )
+        collector_id = result.get("collector_id")
+        if not isinstance(collector_id, str) or not collector_id:
+            raise ValueError(f"capture journal {index} has no valid collector_id")
+        if collector_id in collector_ids:
+            raise ValueError("capture journals must have distinct collector_id values")
+        collector_ids.add(collector_id)
+
+        records = [
+            json.loads(line.decode("utf-8", errors="strict"), object_pairs_hook=_unique_object)
+            for line in raw[:-1].split(b"\n")
+        ]
+        combined_events.append({
+            "event_type": "host_capture_journal_header",
+            "payload": {
+                "journal_format": JOURNAL_FORMAT,
+                "collector_id": collector_id,
+                "record_count": result["record_count"],
+                "journal_final_hash": result["final_hash"],
+                "journal_integrity": "verified",
+                "collector_authenticity": "not_established",
+                "payload_retention": "digest_only",
+            },
         })
+        for record in records:
+            combined_events.append({
+                "event_type": "host_capture_observation",
+                "payload": {"collector_record": record},
+            })
+        summaries.append({
+            "collector_id": collector_id,
+            "capture_record_count": result["record_count"],
+            "journal_final_hash": result["final_hash"],
+            "collector_authenticity": "not_established",
+        })
+
+    if run_id is None:
+        run_id = "host-capture-" + summaries[0]["collector_id"]
     source_info = {
-        "source": "host_capture_journal",
-        "collector_id": collector_id,
-        "capture_record_count": result["record_count"],
-        "journal_final_hash": result["final_hash"],
+        "source": "host_capture_journals",
+        "journal_count": len(summaries),
+        "capture_record_count": sum(item["capture_record_count"] for item in summaries),
+        "collectors": summaries,
         "collector_authenticity": "not_established",
+        "journal_grouping": "contiguous_collector_groups",
     }
-    return run_id, events, source_info
+    return run_id, combined_events, source_info
+
+
+def normalize_capture_journal(
+    path: str | os.PathLike[str],
+    run_id: str | None = None,
+) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+    """Convert one verified host journal into signed evidence events."""
+    return normalize_capture_journals([path], run_id=run_id)
