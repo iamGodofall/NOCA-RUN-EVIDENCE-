@@ -216,6 +216,7 @@ See [WHY_EVIDENCE.md](docs/WHY_EVIDENCE.md) for practical use cases and assuranc
 - [Threat model](THREAT_MODEL.md)
 - [NOCA integration notes](NOCA_INTEGRATION.md)
 - [NOCA upstream watch](docs/NOCA_WATCH.md)
+- [External capture research and implementation direction](docs/EXTERNAL_CAPTURE_RESEARCH.md)
 - [Upstream research proposal](UPSTREAM_PROPOSAL.md)
 - [JSON Schema](schemas/evidence-v0.1.schema.json)
 
