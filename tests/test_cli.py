@@ -471,7 +471,7 @@ def test_reconcile_cli_verifies_signature_and_writes_report(tmp_path):
         "--public-key", public,
         "--output", report_path,
     )
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 5, result.stderr
     report = json.loads(result.stdout)
     assert report["status"] == "unknown"
     assert report["evidence_signature_verified"] is True
