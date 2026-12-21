@@ -22,6 +22,7 @@ def test_round_trip(keys, events):
     result = verify_evidence(package, public)
     assert result["valid"], result["errors"]
     assert result["event_count"] == 3
+    assert result["capture_journal_status"] == "not_present"
 
 def test_payload_tampering_detected(keys, events):
     private, public = keys
