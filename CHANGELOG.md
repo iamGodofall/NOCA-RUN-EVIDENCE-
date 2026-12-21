@@ -2,6 +2,8 @@
 
 ## 0.6.1 (unreleased)
 
+- Fix deterministic CycloneDX SBOM serialization so the emitted JSON has a real trailing newline and remains parseable before attestation.
+
 - Unify file and Lite SQLite JSON parsing with shared finite-number, Unicode-surrogate, duplicate-key, byte-size and 1,000-container nesting checks. Add exact-depth, overflow and escaped-literal regression tests.
 
 - Drop Python 3.10 from the supported runtime range after upstream end of life. Main-branch CI validates Python 3.11 through 3.15 on Linux and runs native Windows/macOS validation.
