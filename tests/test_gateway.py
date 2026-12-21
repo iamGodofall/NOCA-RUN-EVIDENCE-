@@ -1345,3 +1345,80 @@ def test_proxy_forwards_safe_request_id_and_rate_limits_but_drops_unknown_x_head
     finally:
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
+
+
+def test_gateway_serves_verified_https_and_proxies_to_upstream(tmp_path):
+    import os
+    import ssl
+    import ipaddress
+    from datetime import datetime, timedelta, timezone
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    def responder(_request):
+        return 200, {"Content-Type": "application/json"}, b'{"tls":true}'
+
+    upstream, upstream_thread = start_upstream(responder)
+    cert_path = tmp_path / "gateway-cert.pem"
+    key_path = tmp_path / "gateway-key.pem"
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now(timezone.utc) - timedelta(minutes=1))
+        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=7))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .add_extension(
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    cert_bytes = cert.public_bytes(serialization.Encoding.PEM)
+    key_bytes = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption(),
+    )
+    cert_path.write_bytes(cert_bytes)
+    key_path.write_bytes(key_bytes)
+    os.chmod(key_path, 0o600)
+
+    config = CaptureProxyConfig.from_dict({
+        "listen_host": "127.0.0.1",
+        "listen_port": 0,
+        "tls_certificate": str(cert_path),
+        "tls_private_key": str(key_path),
+        "routes": [{
+            "name": "model-provider",
+            "prefix": "/v1",
+            "upstream_url": f"http://127.0.0.1:{upstream.server_port}",
+            "capture_type": "model_exchange",
+            "strip_prefix": False,
+        }],
+    })
+    journal_path = tmp_path / "tls-gateway.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-tls-e2e")
+    proxy = create_capture_proxy_server(config, journal)
+    proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+    proxy_thread.start()
+    try:
+        trust = ssl.create_default_context(cafile=str(cert_path))
+        host, port = proxy.server_address[:2]
+        with urlopen(
+            f"https://{host}:{port}/v1/health",
+            context=trust,
+            timeout=3,
+        ) as response:
+            assert response.status == 200
+            assert json.loads(response.read()) == {"tls": True}
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
