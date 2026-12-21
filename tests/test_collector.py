@@ -981,6 +981,42 @@ def test_embedded_capture_observation_after_malformed_header_is_orphaned(tmp_pat
     assert any("without a group header" in error for error in errors)
 
 
+def test_capture_integer_fields_match_go_signed_64_bit_range(tmp_path):
+    from noca_evidence.collector import (
+        BodyDigest,
+        MAX_CAPTURE_INTEGER,
+        _validate_capture_event,
+    )
+
+    path = tmp_path / "int64-capture.jsonl"
+    journal = CaptureJournal(path, collector_id="int64-capture-test")
+    record = journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="computer-controller",
+        method="GET",
+        path="/health",
+        request_body=b"request",
+        response_body=b"response",
+        outcome="response_received",
+        status_code=200,
+    )
+    event = dict(record["event"])
+
+    assert BodyDigest("0" * 64, MAX_CAPTURE_INTEGER).byte_count == MAX_CAPTURE_INTEGER
+    with pytest.raises(ValueError):
+        BodyDigest("0" * 64, MAX_CAPTURE_INTEGER + 1)
+
+    for field in ("request_bytes", "response_bytes", "elapsed_ns"):
+        valid = dict(event)
+        valid[field] = MAX_CAPTURE_INTEGER
+        _validate_capture_event(valid)
+
+        invalid = dict(event)
+        invalid[field] = MAX_CAPTURE_INTEGER + 1
+        with pytest.raises(ValueError):
+            _validate_capture_event(invalid)
+
+
 def test_capture_journal_reports_missing_file_as_invalid_result(tmp_path):
     path = tmp_path / "missing.jsonl"
 
