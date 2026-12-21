@@ -2,6 +2,10 @@
 
 ## 0.6.1 (unreleased)
 
+- Accept the current flat Native task-events response as well as the earlier wrapped envelope, and preserve complete source event objects including optional workflow context.
+- Expand Native/Codex SQLite exports to include the task snapshot, every step revision, all request records, and approval payloads and decisions within the same read-only transaction.
+- Reject transport-error records containing response bytes and not-attempted records containing transmitted request or response bytes, during both journal creation and verification.
+- Add GitHub Actions quality checks for the supported Python matrix and independent Go verifier.
 - Add a streaming body-digest accumulator so host integrations can hash request/response chunks as they pass through without buffering or retaining complete payloads.
 - Allow capture-journal exchanges to accept finished digest-and-length values while preserving strict schema validation.
 - Add regression coverage for chunked digest equivalence, post-finalization update rejection, and digest-only journal export.
