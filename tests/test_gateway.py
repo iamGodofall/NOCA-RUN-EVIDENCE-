@@ -1324,8 +1324,10 @@ def test_proxy_forwards_safe_request_id_and_rate_limits_but_drops_unknown_x_head
             "Content-Type": "application/json",
             "X-Request-ID": "safe-request-123",
             "X-RateLimit-Limit": "100",
+            "X-RateLimit-Remaining": "99",
             "X-Internal-Token": "do-not-leak-this",
             "X-Api-Key": "also-secret",
+            "Set-Cookie": "session=private-cookie; HttpOnly; Secure",
         }, b'{"ok":true}'
 
     upstream, upstream_thread = start_upstream(responder)
@@ -1338,10 +1340,13 @@ def test_proxy_forwards_safe_request_id_and_rate_limits_but_drops_unknown_x_head
             assert response.status == 200
             assert response.headers["X-Request-ID"] == "safe-request-123"
             assert response.headers["X-RateLimit-Limit"] == "100"
+            assert response.headers["X-RateLimit-Remaining"] == "99"
             assert "X-Internal-Token" not in response.headers
             assert "X-Api-Key" not in response.headers
+            assert response.headers.get_all("Set-Cookie") is None
         assert b"do-not-leak-this" not in journal_path.read_bytes()
         assert b"also-secret" not in journal_path.read_bytes()
+        assert b"private-cookie" not in journal_path.read_bytes()
     finally:
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
