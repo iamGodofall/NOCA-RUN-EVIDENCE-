@@ -2,6 +2,8 @@
 
 ## 0.6.1 (unreleased)
 
+- Document commands for consumers to verify SLSA build provenance and CycloneDX SBOM attestations using the GitHub CLI.
+
 - Fix deterministic CycloneDX SBOM serialization so the emitted JSON has a real trailing newline and remains parseable before attestation.
 
 - Unify file and Lite SQLite JSON parsing with shared finite-number, Unicode-surrogate, duplicate-key, byte-size and 1,000-container nesting checks. Add exact-depth, overflow and escaped-literal regression tests.
