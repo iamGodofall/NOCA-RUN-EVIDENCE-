@@ -14,6 +14,7 @@ import ipaddress
 import json
 import os
 import re
+from collections import deque
 import socket
 import stat
 import ssl
@@ -465,6 +466,7 @@ class _ThreadingHTTPServer(http.server.ThreadingHTTPServer):
 
     def process_request(self, request, client_address):
         if not self._connection_slots.acquire(blocking=False):
+            self.rejected_connections += 1
             self.shutdown_request(request)
             return
         try:
@@ -797,7 +799,7 @@ def create_capture_proxy_server(
                     }
                     and key.lower() != "content-length"
                 ]
-                response_has_body = self.command != "HEAD" and status_code not in (101, 204, 304)
+                response_has_body = self.command != "HEAD" and status_code not in (101, 204, 205, 304)
                 while response_has_body:
                     remaining_capture = config.max_response_bytes - response_captured_bytes
                     read_size = min(64 * 1024, max(1, remaining_capture + 1))
@@ -914,9 +916,15 @@ def create_capture_proxy_server(
                 self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
                 return
 
-            if status_code == 101 or (300 <= status_code < 400 and status_code != 304):
+            if 100 <= status_code < 200 or (300 <= status_code < 400 and status_code != 304):
+                if status_code == 101:
+                    blocked_error = "upstream_protocol_upgrade_blocked"
+                elif 100 <= status_code < 200:
+                    blocked_error = "upstream_informational_response_blocked"
+                else:
+                    blocked_error = "upstream_redirect_blocked"
                 self._respond_json(502, {
-                    "error": "upstream_protocol_upgrade_blocked" if status_code == 101 else "upstream_redirect_blocked",
+                    "error": blocked_error,
                     "upstream_status": status_code,
                     "outcome": "response_received",
                 })
@@ -950,12 +958,13 @@ def create_capture_proxy_server(
                     or key.lower().startswith("x-")
                 ) and key.lower() != "location":
                     self.send_header(key, value)
-            delivered_length = (
-                expected_response_bytes
-                if self.command == "HEAD" and expected_response_bytes is not None
-                else len(response_payload or b"")
-            )
-            self.send_header("Content-Length", str(delivered_length))
+            if status_code not in (204, 304, 205):
+                delivered_length = (
+                    expected_response_bytes
+                    if self.command == "HEAD" and expected_response_bytes is not None
+                    else len(response_payload or b"")
+                )
+                self.send_header("Content-Length", str(delivered_length))
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
@@ -970,7 +979,10 @@ def create_capture_proxy_server(
         Handler,
         max_active_connections=config.max_active_connections,
     )
-    server.diagnostics = []
+    # Diagnostic retention is intentionally bounded. Each item contains only
+    # route name, exception class and source location.
+    server.diagnostics = deque(maxlen=128)
+    server.rejected_connections = 0
     if config.tls_certificate and config.tls_private_key:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
