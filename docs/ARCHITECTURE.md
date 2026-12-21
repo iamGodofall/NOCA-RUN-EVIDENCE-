@@ -122,6 +122,9 @@ The host capture gateway is a bounded HTTP reverse proxy.
 - Inbound authorization is not forwarded by default. Upstream credentials are
   injected from protected files or environment variables.
 - Upstream TLS verification is mandatory for HTTPS destinations.
+- Response headers follow a strict allowlist. Only selected standard headers
+  and X-Request-ID/X-RateLimit metadata are forwarded. Arbitrary X- headers
+  and Set-Cookie are stripped.
 
 The gateway currently buffers each full response up to its configured limit
 before delivery. SSE framing is preserved, but time-to-first-token is not.
