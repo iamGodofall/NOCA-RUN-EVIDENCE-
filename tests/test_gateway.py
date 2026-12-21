@@ -1427,3 +1427,58 @@ def test_gateway_serves_verified_https_and_proxies_to_upstream(tmp_path):
     finally:
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
+
+
+def test_gateway_strips_inbound_credentials_cookies_and_forwarded_identity_headers(tmp_path):
+    def responder(_request):
+        return 200, {"Content-Type": "application/json"}, b'{"ok":true}'
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "sensitive-request-headers.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-sensitive-request-headers")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request = Request(
+        base + "/v1/chat/completions",
+        data=b"{}",
+        headers={
+            "Content-Type": "application/json",
+            "X-API-Key": "private-api-key-value",
+            "Api-Key": "private-api-key-value-2",
+            "X-Goog-Api-Key": "private-google-key",
+            "X-Access-Token": "private-access-token",
+            "X-Auth-Token": "private-auth-token",
+            "X-Session-Token": "private-session-token",
+            "Cookie": "session=private-cookie",
+            "Forwarded": "for=203.0.113.8;proto=https",
+            "X-Forwarded-For": "203.0.113.8",
+            "X-Forwarded-Host": "attacker.example",
+            "X-Forwarded-Proto": "https",
+            "X-Real-IP": "203.0.113.8",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=3) as response:
+            assert response.status == 200
+            assert json.loads(response.read()) == {"ok": True}
+        forwarded = {key.lower(): value for key, value in upstream.observed[0]["headers"].items()}
+        for name in (
+            "x-api-key", "api-key", "x-goog-api-key", "x-access-token",
+            "x-auth-token", "x-session-token", "cookie", "forwarded",
+            "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip",
+        ):
+            assert name not in forwarded
+        assert forwarded["content-type"] == "application/json"
+        raw_journal = journal_path.read_bytes()
+        for secret in (
+            b"private-api-key-value", b"private-api-key-value-2",
+            b"private-google-key", b"private-access-token",
+            b"private-auth-token", b"private-session-token", b"private-cookie",
+            b"203.0.113.8", b"attacker.example",
+        ):
+            assert secret not in raw_journal
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
