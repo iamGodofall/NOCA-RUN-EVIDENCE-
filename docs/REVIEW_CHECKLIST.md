@@ -14,8 +14,8 @@ operational review aid, not a certification procedure.
       Require owner-only POSIX permissions on POSIX and a protected
       owner-rights/SYSTEM DACL on Windows. Confirm Windows ownership matches
       the process token's TOKEN_OWNER default owner SID, reads reject
-      reparse points, inherited grants are rejected, and no broad allow ACE
-      is present.
+      reparse points, unprotected and inherited DACLs are rejected, and no broad
+      allow ACE is present.
 - [ ] Preserve the evidence package in a directory with suitable access
       controls. Atomic output creation does not encrypt or control later access.
 - [ ] Record who supplied the package, when it was received and the transfer

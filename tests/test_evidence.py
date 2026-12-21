@@ -422,6 +422,19 @@ def test_generated_private_key_is_owner_only(tmp_path):
 
 
 @pytest.mark.skipif(__import__("os").name != "nt", reason="Windows ACL test")
+def test_private_key_loader_rejects_unprotected_inherited_dacl(tmp_path):
+    from noca_evidence.signing import load_private
+
+    private = tmp_path / "inherited-private.pem"
+    private.write_text("synthetic private material", encoding="utf-8")
+    with pytest.raises(
+        ValueError,
+        match="private file ACL must grant access only to its owner and SYSTEM",
+    ):
+        load_private(str(private))
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows ACL test")
 def test_private_key_loader_rejects_explicit_everyone_acl(keys):
     import subprocess
     from noca_evidence.signing import load_private

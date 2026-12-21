@@ -521,6 +521,36 @@ def test_listener_private_key_rejects_explicit_everyone_acl(tmp_path):
         })
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows ACL test")
+@pytest.mark.parametrize("private_path_kind", ["bearer", "listener_tls"])
+def test_windows_private_gateway_files_reject_unprotected_inherited_dacl(tmp_path, private_path_kind):
+    private_file = tmp_path / f"{private_path_kind}-inherited-private.pem"
+    private_file.write_text("synthetic private material", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="ACL must grant access only to its owner and SYSTEM"):
+        if private_path_kind == "bearer":
+            proxy_config(
+                "http://127.0.0.1:9000",
+                require_bearer_file=str(private_file),
+            )
+        else:
+            certificate = tmp_path / "listener-cert.pem"
+            certificate.write_text("synthetic certificate material", encoding="utf-8")
+            CaptureProxyConfig.from_dict({
+                "listen_host": "0.0.0.0",
+                "listen_port": 8443,
+                "tls_certificate": str(certificate),
+                "tls_private_key": str(private_file),
+                "routes": [{
+                    "name": "computer",
+                    "prefix": "/computer",
+                    "upstream_url": "https://127.0.0.1:8000",
+                    "capture_type": "controller_exchange",
+                    "require_bearer_env": "NOCA_CAPTURE_TOKEN",
+                }],
+            })
+
+
 def test_symlink_bearer_file_is_rejected(tmp_path):
     import os
 

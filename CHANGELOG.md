@@ -2,7 +2,7 @@
 
 ## 0.6.1 (unreleased)
 
-- Add Windows protected-DACL enforcement for signing private keys, proxy TLS keys and bearer credential files. Windows validation checks file ownership against TOKEN_OWNER, applies a protected owner-rights/SYSTEM DACL before private key writes, rejects inherited or inheritable ACEs, and includes native negative tests for Everyone grants.
+- Add Windows protected-DACL enforcement for signing private keys, proxy TLS keys and bearer credential files. Windows validation checks file ownership against TOKEN_OWNER, applies a protected owner-rights/SYSTEM DACL before private key writes, rejects inherited or inheritable ACEs, and includes native negative tests for Everyone grants and inherited/unprotected DACLs.
 
 - Add CodeQL security-extended analysis for Python and Go, pinned Python and Go vulnerability audits, and weekly Dependabot updates for pip, Go modules and GitHub Actions. Distribution packaging is gated on the Python dependency audit.
 
