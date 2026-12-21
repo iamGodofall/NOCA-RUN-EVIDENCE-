@@ -12,7 +12,7 @@
 - Current documented task events response is a JSON envelope with `command`, `task_id`, `ok`, and `data.events`; event rows contain `seq`, `kind`, and `data`.
 - Native task state is normally stored under `/app/.noca_runs/tasks.sqlite3` inside the sandbox. Sandbox teardown removes the task store, making timely export important.
 - The current CLI reference says omitting `--limit` returns the whole task event log; `--limit N` returns only the most recent N events. Prefer no limit for a whole-log snapshot. This is still a point-in-time response without an authenticated checkpoint or continuation cursor, and there is no documented external JSONL sink/webhook.
-- Current NOCA has three execution modes: Native, Codex and Lite. Lite request/session history is stored separately in `lite.sqlite3`; the existing `tasks.sqlite3` adapter does not capture Lite sessions.
+- Current NOCA has three execution modes: Native, Codex and Lite. Lite request/session history is stored separately in `lite.sqlite3`; the companion's new v0.4.0 adapter supports the documented version-1 `lite.sqlite3` schema for one selected session. It records session metadata and persisted request rows, but response bodies are not stored upstream, request bodies are redacted/truncated, and screenshot/artifact references are not copied or hashed. This is a compatibility-sensitive schema adapter, not a public export API.
 - Current architecture documents host-managed artifact transfers through a transfer broker, with SHA-256 transfer verification and `noca transfer list/status`. This is not equivalent to the proposed observation-time digest binding and handoff recheck in issue #80.
 
 ## High-priority upstream discussions
@@ -23,7 +23,7 @@ https://github.com/NVIDIA/NOCA/issues/73
 
 Opened 2026-12-20. The proposal identifies the risk of external audit tools reading internal SQLite directly before sandbox teardown. It asks for a stable event stream/export hook covering task events, exact-call approvals and completion evidence. At the time checked: open, no assignee, no milestone, no comments.
 
-**Companion response:** import the documented JSON envelope and sign exactly the supplied records; do not claim completeness or authenticity. Treat direct SQLite access as a compatibility-sensitive fallback. The next integration milestone is a versioned external event contract with explicit cursor, snapshot boundary, approval/completion coverage, and retention semantics.
+**Companion response:** import the documented JSON envelope and sign exactly the supplied records; do not claim source authenticity. Current NOCA docs state that omitting `--limit` returns the whole task event log; bounded `--limit` exports remain snapshots of the most recent N events. Treat direct SQLite access as a compatibility-sensitive fallback. The next integration milestone is a versioned external event contract with explicit cursor, snapshot boundary, approval/completion coverage, and retention semantics.
 
 ### Issue #80 — artifact digest at verification and handoff
 
