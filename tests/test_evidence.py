@@ -246,3 +246,27 @@ def test_verifier_rejects_non_string_event_record_key_without_crashing(keys, eve
     result = verify_evidence(package, public)
     assert result["valid"] is False
     assert any("event record 0 keys must be strings" in error for error in result["errors"])
+
+
+@pytest.mark.parametrize("expected,valid", [
+    (None, True),
+    ("0" * 64, False),
+])
+def test_verifier_supports_independent_trusted_fingerprint_pin(keys, events, expected, valid):
+    from noca_evidence.signing import load_public, fingerprint
+    private, public_path = keys
+    package = create_evidence(events, "test-run", private)
+    trusted = expected if expected is not None else fingerprint(load_public(public_path))
+    result = verify_evidence(package, public_path, expected_fingerprint=trusted)
+    assert result["valid"] is valid
+    if not valid:
+        assert any("trusted public key fingerprint mismatch" in error for error in result["errors"])
+
+
+@pytest.mark.parametrize("bad_fingerprint", ["A" * 64, "not-a-fingerprint", "", 123])
+def test_verifier_rejects_malformed_expected_fingerprint(keys, events, bad_fingerprint):
+    private, public_path = keys
+    package = create_evidence(events, "test-run", private)
+    result = verify_evidence(package, public_path, expected_fingerprint=bad_fingerprint)
+    assert result["valid"] is False
+    assert any("expected public key fingerprint" in error for error in result["errors"])
