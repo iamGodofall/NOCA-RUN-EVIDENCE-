@@ -230,7 +230,7 @@ class ProxyRoute:
             raise ValueError("configure only one of require_bearer_env or require_bearer_file")
         if upstream_bearer_env and upstream_bearer_file:
             raise ValueError("configure only one of upstream_bearer_env or upstream_bearer_file")
-        forward_authorization = value.get("forward_authorization", True)
+        forward_authorization = value.get("forward_authorization", False)
         if not isinstance(forward_authorization, bool):
             raise ValueError("forward_authorization must be a boolean")
         if (upstream_bearer_env or upstream_bearer_file) and forward_authorization:
@@ -433,12 +433,26 @@ def create_capture_proxy_server(
         server_version = "NOCA-Run-Evidence-Proxy"
         sys_version = ""
 
+        def setup(self) -> None:
+            super().setup()
+            self.connection.settimeout(config.timeout_seconds)
+
         def log_message(self, fmt: str, *args: Any) -> None:
             # Never emit URLs, query strings, headers, request bodies or errors.
             return
 
         def handle_expect_100(self) -> bool:
-            self.send_error(417, "Expect: 100-continue is not supported by this capture gateway")
+            try:
+                request_path, _ = _safe_request_path(self.path)
+                route = _route_for(config, request_path)
+            except ValueError:
+                route = None
+                request_path = "/"
+            if route is not None:
+                if not self._record_not_attempted(route, request_path):
+                    self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
+                    return False
+            self._respond_json(417, {"error": "expect_continue_not_supported"})
             return False
 
         def do_GET(self) -> None:
@@ -461,6 +475,9 @@ def create_capture_proxy_server(
 
         def do_OPTIONS(self) -> None:
             self._proxy()
+
+        def do_CONNECT(self) -> None:
+            self._respond_json(405, {"error": "method_not_allowed"})
 
         def _respond_json(self, status: int, payload: dict[str, Any]) -> None:
             body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -525,6 +542,18 @@ def create_capture_proxy_server(
                     self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
                     return
                 self._respond_json(405, {"error": "method_not_allowed"})
+                return
+
+            connection_tokens = {
+                token.strip().lower()
+                for token in (self.headers.get("Connection") or "").split(",")
+                if token.strip()
+            }
+            if self.headers.get("Upgrade") or "upgrade" in connection_tokens:
+                if not self._record_not_attempted(route, request_path):
+                    self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
+                    return
+                self._respond_json(501, {"error": "protocol_upgrade_not_supported"})
                 return
 
             if (route.require_bearer_env or route.require_bearer_file) and not _bearer_matches(
