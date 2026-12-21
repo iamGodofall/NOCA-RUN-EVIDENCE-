@@ -287,3 +287,17 @@ jobs:
             dist/*.whl
             dist/*.tar.gz
           sbom-path: dist/SBOM.cdx.json
+      - name: Verify generated SLSA provenance and CycloneDX SBOM attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          wheel="$(find dist -maxdepth 1 -type f -name '*.whl' -print -quit)"
+          test -n "$wheel"
+          gh attestation verify "$wheel" \
+            --repo iamGodofall/NOCA-RUN-EVIDENCE- \
+            --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml
+          gh attestation verify "$wheel" \
+            --repo iamGodofall/NOCA-RUN-EVIDENCE- \
+            --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml \
+            --predicate-type https://cyclonedx.org/bom
