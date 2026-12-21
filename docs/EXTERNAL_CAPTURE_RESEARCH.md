@@ -53,7 +53,7 @@ A proxy must not weaken NOCA's security boundary. It must preserve TLS verificat
 ## Implementation sequence
 
 1. **Protocol first:** specify a versioned collector event schema and threat model before adding a proxy. Keep collector events distinct from imported NOCA events.
-2. **Digest-only controller recorder:** build a standard-library core for canonical event construction, byte hashing, sequence allocation, and signed append operations. Add tests for transport failure, non-JSON bodies, large bodies, missing response bodies, duplicate identifiers, and bypass/coverage reporting.
+2. **Digest-only controller recorder:** the journal now has a standard-library core for canonical event construction, byte hashing, sequence allocation, and signed export. A streaming digest accumulator can hash chunks without retaining payloads. Remaining work: bind this primitive to actual request/response forwarding, then test transport failure, non-JSON bodies, large bodies, missing response bodies, duplicate identifiers, and bypass/coverage reporting.
 3. **Read-only controller proxy:** add an optional Python ASGI adapter only after the core is testable independently. Make TLS/auth configuration explicit and default to refusing unsafe upstream URLs.
 4. **Approval wrapper:** record host decisions before or after invoking NOCA with exact argument arrays; distinguish command failure from a successfully applied decision.
 5. **Reconciliation:** compare imported NOCA task events, external controller receipts, and host approvals without treating any single source as universally authoritative.
@@ -70,4 +70,4 @@ A proxy must not weaken NOCA's security boundary. It must preserve TLS verificat
 
 ## Current status
 
-The repository now also provides a first digest-only host capture journal core and a `create-capture` path that verifies its journal chain and packages the records in the existing signed evidence format. It still does **not** provide a live HTTP proxy, enforce that traffic traverses the collector, capture host approval decisions, or reconcile external observations against NOCA task history. Live NOCA integration has not been verified.
+The repository now also provides a digest-only host capture journal core, a `create-capture` path, and a streaming body-digest accumulator that accepts completed SHA-256/length observations without requiring the whole payload in memory. The streaming accumulator is a primitive for a future host integration, not a proxy or proof of traffic interception. The journal chain is verified and packaged in the existing signed evidence format. It still does **not** provide a live HTTP proxy, enforce that traffic traverses the collector, capture host approval decisions, or reconcile external observations against NOCA task history. Live NOCA integration has not been verified.
