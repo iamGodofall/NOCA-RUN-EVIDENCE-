@@ -240,6 +240,16 @@ of causality, exact pairing or action completion.
 
 ## Key custody
 
+The current PEM workflow enforces regular non-symlink key files, bounds key
+file reads to 64 KiB, rejects POSIX private-key permissions visible to group
+or other users, and creates new key pairs with exclusive writes and fsync.
+Evidence JSON outputs are written to owner-only temporary files, fsynced and
+atomically replaced, followed by a directory fsync on POSIX systems. These
+controls reduce accidental disclosure and partial-file exposure. They do not
+defend against a privileged administrator, compromised account, unsafe parent
+directory, operating-system compromise or hostile storage.
+
+
 The private key must be held outside the untrusted agent process and sandbox.
 The current local PEM workflow is intended for development and controlled
 experiments. Private-key reads reject symbolic links where supported, require
