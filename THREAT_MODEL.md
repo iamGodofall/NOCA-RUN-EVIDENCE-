@@ -143,9 +143,11 @@ Threat: Agent bearer credentials, provider keys or controller tokens leak
 between trust boundaries or enter logs and evidence.
 
 Mitigation: Authorization forwarding is disabled by default. Common API-key,
-cookie, access-token, session-token and forwarded-identity headers are also
-stripped before upstream forwarding. Routes may use separate inbound and
-upstream credentials. Protected credential files reject symlinks and broad
+cookie, access-token, session-token, cloud-credential, client-IP, and
+forwarded/authenticated/remote identity headers are stripped before upstream
+forwarding. Prefix-based blocks cover X-Forwarded-*, X-Authenticated-*,
+X-Remote-* and X-Envoy-*. Headers nominated by the client's Connection header
+are also removed. Routes may use separate inbound and upstream credentials. Protected credential files reject symlinks and broad
 POSIX permissions, are opened with no-follow semantics where supported, and
 are read per request to allow rotation. Listener TLS
 private-key paths also reject symlinks and group/other POSIX permissions, and
