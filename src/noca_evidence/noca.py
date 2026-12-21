@@ -192,25 +192,25 @@ def normalize_noca_sqlite(state_dir: str, task_id: str):
             # Check counts and aggregate raw JSON bytes before fetchall. These
             # queries run inside the same read transaction as the export.
             step_count, step_bytes = db.execute(
-                "SELECT COUNT(*), COALESCE(SUM(length(CAST(id AS BLOB)) + "
-                "length(CAST(result AS BLOB))), 0) "
+                "SELECT COUNT(*), COALESCE(SUM(length(CAST(task_id AS BLOB)) + "
+                "length(CAST(id AS BLOB)) + length(CAST(result AS BLOB))), 0) "
                 "FROM steps WHERE task_id=?",
                 (task_id,),
             ).fetchone()
             request_count, request_bytes = db.execute(
-                "SELECT COUNT(*), COALESCE(SUM(length(CAST(id AS BLOB)) + "
-                "length(CAST(kind AS BLOB)) + length(CAST(payload AS BLOB)) + "
+                "SELECT COUNT(*), COALESCE(SUM(length(CAST(task_id AS BLOB)) + "
+                "length(CAST(id AS BLOB)) + length(CAST(kind AS BLOB)) + length(CAST(payload AS BLOB)) + "
                 "COALESCE(length(CAST(response AS BLOB)), 0)), 0) "
                 "FROM requests WHERE task_id=?",
                 (task_id,),
             ).fetchone()
             event_count, event_bytes = db.execute(
-                "SELECT COUNT(*), COALESCE(SUM(length(CAST(kind AS BLOB)) + "
-                "length(CAST(payload AS BLOB))), 0) "
+                "SELECT COUNT(*), COALESCE(SUM(length(CAST(task_id AS BLOB)) + "
+                "length(CAST(kind AS BLOB)) + length(CAST(payload AS BLOB))), 0) "
                 "FROM events WHERE task_id=?",
                 (task_id,),
             ).fetchone()
-            source_row_count = step_count + request_count + event_count
+            source_row_count = 1 + step_count + request_count + event_count
             source_bytes = step_bytes + request_bytes + event_bytes
             if source_row_count > MAX_SOURCE_EXPORT_ROWS:
                 raise ValueError(
