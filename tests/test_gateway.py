@@ -1118,3 +1118,50 @@ def test_gateway_startup_failure_never_removes_nonempty_existing_journal(tmp_pat
         assert journal_path.read_bytes() == original
     finally:
         blocker.close()
+
+
+def test_gateway_rejects_invalid_tls_server_names():
+    with pytest.raises(ValueError, match="tls_server_name must be a valid DNS name"):
+        CaptureProxyConfig.from_dict({
+            "listen_host": "127.0.0.1",
+            "listen_port": 0,
+            "routes": [{
+                "name": "pinned-upstream",
+                "prefix": "/computer",
+                "upstream_url": "https://controller.example.test:8000",
+                "capture_type": "controller_exchange",
+                "connect_host": "127.0.0.1",
+                "tls_server_name": "controller.example.test/../../escape",
+            }],
+        })
+
+
+def test_unsupported_expect_header_is_rejected_and_recorded(tmp_path):
+    from http.client import HTTPConnection
+
+    def responder(_request):
+        return 200, {}, b"must not reach upstream"
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "unknown-expect.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-unknown-expect-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    host, port = base.removeprefix("http://").rsplit(":", 1)
+    conn = HTTPConnection(host, int(port), timeout=3)
+    try:
+        conn.putrequest("POST", "/v1/chat/completions")
+        conn.putheader("Content-Length", "0")
+        conn.putheader("Expect", "something-else")
+        conn.endheaders()
+        response = conn.getresponse()
+        assert response.status == 417
+        assert json.loads(response.read())["error"] == "expectation_not_supported"
+        assert upstream.observed == []
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["outcome"] == "not_attempted"
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        conn.close()
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
