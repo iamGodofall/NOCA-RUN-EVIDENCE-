@@ -217,3 +217,36 @@ def test_artifact_capture_can_extend_existing_noca_evidence(tmp_path):
     verified = run_cli("verify", "--input", extended, "--public-key", public)
     assert verified.returncode == 0, verified.stdout + verified.stderr
     assert json.loads(verified.stdout)["event_count"] == 3
+
+def test_create_noca_lite_cli_round_trip(tmp_path):
+    import sqlite3
+    state = tmp_path / "state"
+    state.mkdir()
+    with sqlite3.connect(state / "lite.sqlite3") as db:
+        db.execute("PRAGMA user_version=1")
+        db.execute("""CREATE TABLE sessions (
+            id TEXT PRIMARY KEY, status TEXT NOT NULL, started_at TEXT NOT NULL,
+            ended_at TEXT, replaced_by TEXT
+        )""")
+        db.execute("""CREATE TABLE requests (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
+            started_at TEXT NOT NULL, duration_ms INTEGER, service TEXT NOT NULL,
+            method TEXT NOT NULL, path TEXT NOT NULL, params TEXT NOT NULL DEFAULT '[]',
+            body TEXT, status_code INTEGER, error TEXT, artifact TEXT
+        )""")
+        db.execute("INSERT INTO sessions VALUES('lite-cli','succeeded','2026-12-21T00:00:00Z','2026-12-21T00:01:00Z',NULL)")
+        db.execute("""INSERT INTO requests(
+            session_id,started_at,duration_ms,service,method,path,params,body,status_code,error,artifact
+        ) VALUES('lite-cli','2026-12-21T00:00:10Z',10,'terminal','GET','/health','[]',NULL,200,NULL,NULL)""")
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    output = tmp_path / "lite-evidence.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    created = run_cli("create-noca-lite", "--state-dir", state, "--session-id", "lite-cli",
+                      "--output", output, "--private-key", private)
+    assert created.returncode == 0, created.stderr
+    assert json.loads(created.stdout)["request_count"] == 1
+    verified = run_cli("verify", "--input", output, "--public-key", public)
+    assert verified.returncode == 0, verified.stdout + verified.stderr
+    result = json.loads(verified.stdout)
+    assert result["source_metadata_status"] == "signed_and_chain_verified"
+    assert result["source_metadata"]["session_id"] == "lite-cli"
