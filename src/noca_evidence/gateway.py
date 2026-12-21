@@ -660,7 +660,6 @@ def create_capture_proxy_server(
                 )
                 upstream = connection.getresponse()
                 status_code = upstream.status
-                response_started = True
                 response_headers = [
                     (key, value)
                     for key, value in upstream.getheaders()
@@ -675,6 +674,7 @@ def create_capture_proxy_server(
                 response_has_body = self.command != "HEAD" and status_code not in (204, 304)
                 response_accumulator = StreamingBodyDigest()
                 response_buffer = bytearray()
+                response_started = True
                 while response_has_body:
                     chunk = upstream.read(64 * 1024)
                     if not chunk:
