@@ -369,21 +369,29 @@ class CaptureProxyConfig:
     def validate_runtime(self) -> None:
         """Validate certificate material and upstream trust bundles before serving."""
         if self.tls_certificate and self.tls_private_key:
+            certificate = _regular_file_path(str(self.tls_certificate), "tls_certificate")
+            private_key = _regular_file_path(
+                str(self.tls_private_key), "tls_private_key", private=True
+            )
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.minimum_version = ssl.TLSVersion.TLSv1_2
             try:
                 context.load_cert_chain(
-                    certfile=str(self.tls_certificate),
-                    keyfile=str(self.tls_private_key),
+                    certfile=str(certificate),
+                    keyfile=str(private_key),
                 )
             except (OSError, ssl.SSLError, ValueError):
                 raise ValueError("listener certificate and private key could not be loaded or do not match") from None
 
         for route in self.routes:
             if urlsplit(route.upstream_url).scheme == "https":
+                ca_file = (
+                    _regular_file_path(str(route.tls_ca_file), "tls_ca_file")
+                    if route.tls_ca_file else None
+                )
                 try:
                     context = ssl.create_default_context(
-                        cafile=str(route.tls_ca_file) if route.tls_ca_file else None
+                        cafile=str(ca_file) if ca_file else None
                     )
                     context.minimum_version = ssl.TLSVersion.TLSv1_2
                 except (OSError, ssl.SSLError, ValueError):
@@ -1021,10 +1029,17 @@ def create_capture_proxy_server(
     server.diagnostics = deque(maxlen=128)
     server.rejected_connections = 0
     if config.tls_certificate and config.tls_private_key:
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.minimum_version = ssl.TLSVersion.TLSv1_2
-        context.load_cert_chain(str(config.tls_certificate), str(config.tls_private_key))
-        server.socket = context.wrap_socket(server.socket, server_side=True)
+        try:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            context.load_cert_chain(
+                str(config.tls_certificate),
+                str(config.tls_private_key),
+            )
+            server.socket = context.wrap_socket(server.socket, server_side=True)
+        except BaseException:
+            server.server_close()
+            raise
     return server
 
 
@@ -1036,7 +1051,17 @@ def serve_capture_proxy(
 ) -> None:
     """Run the configured capture gateway until interrupted."""
     journal = CaptureJournal(journal_path, collector_id=collector_id)
-    server = create_capture_proxy_server(config, journal)
+    try:
+        server = create_capture_proxy_server(config, journal)
+    except BaseException:
+        # A failed bind or TLS startup must not strand the empty exclusive
+        # journal created by this attempt. Never remove a non-empty file.
+        try:
+            if journal.path.is_file() and journal.path.stat().st_size == 0:
+                journal.path.unlink()
+        except OSError:
+            pass
+        raise
     try:
         print(json.dumps({
             "ready": True,
