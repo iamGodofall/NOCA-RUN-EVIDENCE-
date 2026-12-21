@@ -259,6 +259,101 @@ def test_create_noca_lite_cli_round_trip(tmp_path):
     assert json.loads(inspected.stdout)["source_summary"]["session_id"] == "lite-cli"
 
 
+
+def test_create_noca_lite_evidence_cli_combines_session_and_host_journals(tmp_path):
+    import sqlite3
+    from noca_evidence.collector import CaptureJournal
+
+    state = tmp_path / "state"
+    state.mkdir()
+    with sqlite3.connect(state / "lite.sqlite3") as db:
+        db.execute("PRAGMA user_version=1")
+        db.execute("""CREATE TABLE sessions (
+            id TEXT PRIMARY KEY, status TEXT NOT NULL, started_at TEXT NOT NULL,
+            ended_at TEXT, replaced_by TEXT
+        )""")
+        db.execute("""CREATE TABLE requests (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
+            started_at TEXT NOT NULL, duration_ms INTEGER, service TEXT NOT NULL,
+            method TEXT NOT NULL, path TEXT NOT NULL, params TEXT NOT NULL DEFAULT '[]',
+            body TEXT, status_code INTEGER, error TEXT, artifact TEXT
+        )""")
+        db.execute(
+            "INSERT INTO sessions VALUES('lite-full-cli','succeeded','2026-12-21T00:00:00Z','2026-12-21T00:01:00Z',NULL)"
+        )
+        db.execute(
+            """INSERT INTO requests(
+                session_id,started_at,duration_ms,service,method,path,params,body,status_code,error,artifact
+            ) VALUES('lite-full-cli','2026-12-21T00:00:10Z',10,'terminal','GET','/health','[]',NULL,200,NULL,NULL)"""
+        )
+
+    model_path = tmp_path / "model-router.jsonl"
+    controller_path = tmp_path / "target-vm.jsonl"
+    model = CaptureJournal(model_path, collector_id="lite-e2e-model-router")
+    controller = CaptureJournal(controller_path, collector_id="lite-e2e-target-vm")
+    model.append_exchange(
+        capture_type="model_exchange",
+        boundary="noca-model-router",
+        method="POST",
+        path="/v1/chat/completions",
+        request_body=b'{"prompt":"digest only"}',
+        response_body=b'{"answer":"digest only"}',
+        outcome="response_received",
+        status_code=200,
+    )
+    controller.append_exchange(
+        capture_type="controller_exchange",
+        boundary="terminal-controller",
+        method="POST",
+        path="/command/execute",
+        request_body=b'{"command":"pwd"}',
+        response_body=b'{"return_code":0}',
+        outcome="response_received",
+        status_code=200,
+    )
+
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    output = tmp_path / "lite-full-evidence.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    created = run_cli(
+        "create-noca-lite-evidence",
+        "--state-dir", state,
+        "--session-id", "lite-full-cli",
+        "--capture-journal", model_path, controller_path,
+        "--output", output,
+        "--private-key", private,
+    )
+    assert created.returncode == 0, created.stderr
+    summary = json.loads(created.stdout)
+    assert summary["run_id"] == "noca-lite:lite-full-cli"
+    assert summary["session"]["request_count"] == 1
+    assert summary["capture"]["journal_count"] == 2
+
+    package = json.loads(output.read_text(encoding="utf-8"))
+    event_types = [item["event"]["event_type"] for item in package["events"]]
+    assert "noca_lite_export_header" in event_types
+    assert "noca_lite_request" in event_types
+    assert event_types.count("host_capture_journal_header") == 2
+
+    verified = run_cli("verify", "--input", output, "--public-key", public)
+    assert verified.returncode == 0, verified.stdout + verified.stderr
+    result = json.loads(verified.stdout)
+    assert result["valid"] is True
+    assert result["capture_journal_status"] == "verified"
+
+    reconciled = run_cli(
+        "reconcile",
+        "--input", output,
+        "--public-key", public,
+    )
+    assert reconciled.returncode == 5, reconciled.stderr
+    report = json.loads(reconciled.stdout)
+    assert report["status"] == "unknown"
+    assert report["lite_session"]["session_id"] == "lite-full-cli"
+    assert report["lite_session"]["request_records"] == 1
+    assert report["lite_session"]["response_bodies_available"] is False
+
+
 def test_create_capture_cli_combines_model_and_controller_journals(tmp_path):
     from noca_evidence.collector import CaptureJournal
 
