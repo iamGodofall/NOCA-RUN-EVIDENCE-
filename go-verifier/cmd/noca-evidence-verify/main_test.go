@@ -386,3 +386,42 @@ func TestEmbeddedVerifierRejectsMoreThanMaximumCollectorGroups(t *testing.T) {
 		t.Fatalf("too many host capture groups accepted: status=%s errors=%v", status, errorsOut)
 	}
 }
+
+
+func TestHostCaptureTimestampValidationMatchesRFC3339Grammar(t *testing.T) {
+	original := loadHostCaptureFixture(t)
+	baseEvent, ok := obj(original["event"])
+	if !ok {
+		t.Fatal("fixture event must be an object")
+	}
+	cases := []struct {
+		timestamp string
+		valid     bool
+	}{
+		{"2026-12-21T12:34:56Z", true},
+		{"2026-12-21T12:34:56.123456789+02:00", true},
+		{"2026-12-21T12:34:56.12345678901234567890Z", true},
+		{"2026-12-21T12:34:56-05:30", true},
+		{"2026-12-21T12:34:56+23:59", true},
+		{"2026-12-21T12:34:56+24:00", false},
+		{"2026-12-21T12:34:56+23:60", false},
+		{"2026-12-21T12:34:56+0000", false},
+		{"2026-12-21 12:34:56Z", false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.timestamp, func(t *testing.T) {
+			event := map[string]any{}
+			for key, value := range baseEvent {
+				event[key] = value
+			}
+			event["observed_at"] = testCase.timestamp
+			err := validateHostCaptureEvent(event)
+			if testCase.valid && err != nil {
+				t.Fatalf("valid RFC 3339 timestamp rejected: %v", err)
+			}
+			if !testCase.valid && err == nil {
+				t.Fatal("invalid RFC 3339 timestamp accepted")
+			}
+		})
+	}
+}
