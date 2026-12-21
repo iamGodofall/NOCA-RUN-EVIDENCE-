@@ -42,6 +42,11 @@ def main() -> None:
     create_capture.add_argument("--output", required=True)
     create_capture.add_argument("--private-key", required=True)
     create_capture.add_argument("--run-id", default=None, help="Optional NOCA task/run correlation ID")
+    proxy = sub.add_parser("proxy", help="Run a bounded digest-only HTTP capture gateway")
+    proxy.add_argument("--config", required=True, help="Strict JSON proxy route configuration")
+    proxy.add_argument("--journal", required=True, help="New or empty capture journal JSONL path")
+    proxy.add_argument("--collector-id", default=None)
+    proxy.add_argument("--check-config", action="store_true", help="Validate and print non-secret listener/route metadata without starting")
     verify = sub.add_parser("verify")
     verify.add_argument("--input", required=True)
     verify.add_argument("--public-key", required=True)
@@ -135,6 +140,20 @@ def main() -> None:
             package = create_evidence(events, run_id, args.private_key)
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
+        elif args.command == "proxy":
+            from .gateway import CaptureProxyConfig, serve_capture_proxy
+            config = CaptureProxyConfig.load(args.config)
+            if args.check_config:
+                print(json.dumps({
+                    "valid": True,
+                    "listen_host": config.listen_host,
+                    "listen_port": config.listen_port,
+                    "tls": config.tls_certificate is not None,
+                    "route_names": [route.name for route in config.routes],
+                    "capture_types": [route.capture_type for route in config.routes],
+                }, indent=2))
+            else:
+                serve_capture_proxy(config, args.journal, collector_id=args.collector_id)
         elif args.command == "verify":
             result = verify_evidence(load_json(args.input), args.public_key,
                                      expected_fingerprint=args.expected_fingerprint)
