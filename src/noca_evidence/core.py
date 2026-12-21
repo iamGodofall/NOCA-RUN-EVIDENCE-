@@ -264,11 +264,11 @@ def _parse_json_iterative(value: str, parse_finite_float) -> Any:
     stack: list[dict[str, Any]] = []
     root: Any = None
     root_set = False
-    number_pattern = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+    number_pattern = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 
     def skip_whitespace() -> None:
         nonlocal position
-        while position < length and value[position] in " \\t\\r\\n":
+        while position < length and value[position] in " \t\r\n":
             position += 1
 
     def fail() -> None:
@@ -289,7 +289,7 @@ def _parse_json_iterative(value: str, parse_finite_float) -> Any:
                 if not isinstance(result, str):
                     fail()
                 return result
-            if char == "\\\\":
+            if char == "\\":
                 position += 2
             else:
                 position += 1
