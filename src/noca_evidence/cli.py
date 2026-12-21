@@ -212,6 +212,7 @@ def main() -> None:
             from .gateway import CaptureProxyConfig, serve_capture_proxy
             config = CaptureProxyConfig.load(args.config)
             if args.check_config:
+                config.validate_runtime()
                 print(json.dumps({
                     "valid": True,
                     "listen_host": config.listen_host,
