@@ -28,7 +28,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Strict JSON validation, a 64 MiB input-file cap, and safer private-key file creation.
 - Source-scope inspection that clearly distinguishes metadata display from cryptographic verification.
 - Verification reports signed source metadata separately from source authenticity.
-- Published canonical JSON interoperability vectors with exact UTF-8 bytes and SHA-256 digests.
+- Published canonical JSON and complete hash-chain vectors with exact preimages and SHA-256 digests.
 - JSON Schema and documented threat model.
 
 ## Installation
