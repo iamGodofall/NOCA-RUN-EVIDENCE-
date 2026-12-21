@@ -362,6 +362,10 @@ def test_create_noca_evidence_cli_combines_task_snapshot_and_multiple_host_journ
         db.execute("INSERT INTO steps(task_id,id,revision,result) VALUES('task-e2e','step-1',1,'{\"state\":\"succeeded\"}')")
         db.execute("INSERT INTO requests(task_id,id,kind,payload,status,response) VALUES('task-e2e','approval-1','input','{\"approvals\":[{\"command\":\"echo safe\"}]}','answered','{\"decision\":\"approve\"}')")
         db.execute("INSERT INTO events(task_id,kind,payload) VALUES('task-e2e','created','{\"mode\":\"sequential\"}')")
+        db.execute("INSERT INTO events(task_id,kind,payload) VALUES('task-e2e','request_queued','{\"request_id\":\"approval-1\",\"kind\":\"input\"}')")
+        db.execute("INSERT INTO events(task_id,kind,payload) VALUES('task-e2e','response_recorded','{\"request_id\":\"approval-1\"}')")
+        db.execute("INSERT INTO events(task_id,kind,payload) VALUES('task-e2e','model_request_started','{\"model_requests\":1,\"step_id\":\"step-1\",\"substep\":1}')")
+        db.execute("INSERT INTO events(task_id,kind,payload) VALUES('task-e2e','audit','{\"correlation_id\":\"noca-request-1\"}')")
 
     model_path = tmp_path / "model-router.jsonl"
     controller_path = tmp_path / "target-vm.jsonl"
@@ -426,86 +430,20 @@ def test_create_noca_evidence_cli_combines_task_snapshot_and_multiple_host_journ
     assert result["capture_journal_status"] == "verified"
     assert result["event_count"] == summary["combined_event_count"]
 
-
-def test_create_noca_evidence_cli_combines_task_snapshot_and_multiple_host_journals(tmp_path):
-    import sqlite3
-    from noca_evidence.collector import CaptureJournal
-
-    state = tmp_path / "state"
-    state.mkdir()
-    with sqlite3.connect(state / "tasks.sqlite3") as db:
-        db.execute("PRAGMA user_version=1")
-        db.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, query TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL, plan TEXT NOT NULL DEFAULT '[]', used_requests INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, final TEXT, owner TEXT)")
-        db.execute("CREATE TABLE steps (task_id TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, result TEXT NOT NULL, PRIMARY KEY(task_id,id,revision))")
-        db.execute("CREATE TABLE requests (task_id TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', response TEXT, PRIMARY KEY(task_id,id))")
-        db.execute("CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL)")
-        db.execute("INSERT INTO tasks(id,query,mode,status,plan,used_requests,revision,final,owner) VALUES('task-e2e','inspect target','sequential','succeeded','[]',1,2,'done','test-owner')")
-        db.execute("INSERT INTO steps(task_id,id,revision,result) VALUES('task-e2e','step-1',1,'{\"state\":\"succeeded\"}')")
-        db.execute("INSERT INTO requests(task_id,id,kind,payload,status,response) VALUES('task-e2e','approval-1','input','{\"approvals\":[{\"command\":\"echo safe\"}]}','answered','{\"decision\":\"approve\"}')")
-        db.execute("INSERT INTO events(task_id,kind,payload) VALUES('task-e2e','created','{\"mode\":\"sequential\"}')")
-
-    model_path = tmp_path / "model-router.jsonl"
-    controller_path = tmp_path / "target-vm.jsonl"
-    model = CaptureJournal(model_path, collector_id="e2e-model-router")
-    controller = CaptureJournal(controller_path, collector_id="e2e-target-vm")
-    model.append_exchange(
-        capture_type="model_exchange",
-        boundary="noca-model-router",
-        method="POST",
-        path="/v1/chat/completions",
-        request_body=b'{"prompt":"do not retain this prompt"}',
-        response_body=b'{"answer":"do not retain this answer"}',
-        outcome="response_received",
-        status_code=200,
-        correlation_id="noca-request-1",
+    report_path = tmp_path / "reconciliation.json"
+    reconciled = run_cli(
+        "reconcile",
+        "--input", output,
+        "--public-key", public,
+        "--output", report_path,
     )
-    controller.append_exchange(
-        capture_type="controller_exchange",
-        boundary="browser-controller",
-        method="POST",
-        path="/navigation/go_to_url",
-        request_body=b'{"url":"https://example.com"}',
-        response_body=b'{"ok":true}',
-        outcome="response_received",
-        status_code=200,
-        correlation_id="noca-request-1",
-    )
-
-    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
-    output = tmp_path / "complete-task-evidence.json"
-    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
-    created = run_cli(
-        "create-noca-evidence",
-        "--state-dir", state,
-        "--task-id", "task-e2e",
-        "--capture-journal", model_path, controller_path,
-        "--output", output,
-        "--private-key", private,
-    )
-    assert created.returncode == 0, created.stderr
-    summary = json.loads(created.stdout)
-    assert summary["run_id"] == "noca-task:task-e2e"
-    assert summary["task"]["step_revision_count"] == 1
-    assert summary["task"]["request_count"] == 1
-    assert summary["capture"]["journal_count"] == 2
-    assert summary["combined_event_count"] > 0
-
-    package = json.loads(output.read_text(encoding="utf-8"))
-    event_types = [item["event"]["event_type"] for item in package["events"]]
-    assert "noca_export_header" in event_types
-    assert "noca_step_revision" in event_types
-    assert "noca_approval_record" in event_types
-    assert event_types.count("host_capture_journal_header") == 2
-    package_bytes = output.read_bytes()
-    assert b"do not retain this prompt" not in package_bytes
-    assert b"do not retain this answer" not in package_bytes
-
-    verified = run_cli("verify", "--input", output, "--public-key", public)
-    assert verified.returncode == 0, verified.stdout + verified.stderr
-    result = json.loads(verified.stdout)
-    assert result["valid"] is True
-    assert result["capture_journal_status"] == "verified"
-    assert result["event_count"] == summary["combined_event_count"]
+    assert reconciled.returncode == 0, reconciled.stderr
+    report = json.loads(reconciled.stdout)
+    assert report["status"] == "corroborated"
+    assert report["task"]["model_request_started_events"] == 1
+    assert report["task"]["reserved_model_request_count"] == 1
+    assert report["linkage"]["shared_identifier_count"] == 1
+    assert report_path.is_file()
 
 
 def test_reconcile_cli_verifies_signature_and_writes_report(tmp_path):
