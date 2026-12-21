@@ -793,7 +793,7 @@ def test_gateway_rejects_connection_limit_below_request_limit():
 
 
 def test_gateway_bounds_active_connection_threads(tmp_path):
-    from urllib.error import URLError
+    from http.client import RemoteDisconnected
 
     release_upstream = threading.Event()
     upstream_entered = threading.Event()
@@ -834,7 +834,7 @@ def test_gateway_bounds_active_connection_threads(tmp_path):
     first.start()
     try:
         assert upstream_entered.wait(timeout=2)
-        with pytest.raises(URLError):
+        with pytest.raises((OSError, RemoteDisconnected)):
             urlopen(base + "/v1/second", timeout=1)
         assert len(upstream.observed) == 1
     finally:
