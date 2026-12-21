@@ -9,6 +9,11 @@ operational review aid, not a certification procedure.
 - [ ] Obtain the verification public key through an authenticated channel.
 - [ ] Obtain the expected SHA-256 fingerprint independently of the package
       and public-key file.
+- [ ] Check verification-key provenance and file permissions. Private keys
+      must be protected separately, must not be included with evidence, and
+      should use owner-only POSIX permissions where applicable.
+- [ ] Preserve the evidence package in a directory with suitable access
+      controls. Atomic output creation does not encrypt or control later access.
 - [ ] Record who supplied the package, when it was received and the transfer
       channel. These are reviewer records, not trusted timestamps inside the
       evidence file.
