@@ -21,7 +21,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - SHA-256 hash chain over ordered event records.
 - Ed25519 signature over the evidence manifest.
 - Offline verification; no hosted service required.
-- Import from one or more paginated `noca task events` JSON responses.
+- Import from one or more operator-supplied `noca task events` JSON responses; multi-file imports require strictly increasing source sequence numbers.
 - Read-only SQLite import from NOCA native/Codex `tasks.sqlite3` and Lite `lite.sqlite3` databases.
 - Preservation of NOCA's original event sequence numbers, kinds, and payloads.
 - Explicitly scoped completeness claims for SQLite snapshots; CLI page imports do not claim completeness.
