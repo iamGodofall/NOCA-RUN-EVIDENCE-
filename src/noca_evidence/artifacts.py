@@ -25,6 +25,8 @@ def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
         descriptor = os.open(target, flags)
+    except FileNotFoundError:
+        raise
     except OSError:
         raise ValueError("artifact path is unavailable or is a symbolic link") from None
     try:
@@ -41,6 +43,8 @@ def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
             after = os.fstat(stream.fileno())
         try:
             path_after = os.stat(target, follow_symlinks=False)
+        except FileNotFoundError:
+            raise
         except OSError:
             raise ValueError("artifact path changed or became unavailable during hashing") from None
         if not stat.S_ISREG(path_after.st_mode):
