@@ -131,7 +131,7 @@ def test_proxy_forwards_and_records_digests_without_payloads_or_credentials(tmp_
                 f"proxy returned {exc.code}; redacted diagnostics={proxy.diagnostics}; "
                 f"response={exc.read()!r}"
             )
-        assert proxy.diagnostics == []
+        assert len(proxy.diagnostics) == 0
         observed = upstream.observed[0]
         assert observed["path"] == "/v1/chat/completions?api_key=never-store-this"
         assert observed["body"] == request_body
@@ -820,6 +820,7 @@ def test_gateway_bounds_active_connection_threads(tmp_path):
     journal_path = tmp_path / "connection-bound.jsonl"
     journal = CaptureJournal(journal_path, collector_id="proxy-connection-bound-test")
     proxy, proxy_thread, base = start_proxy(config, journal)
+    assert proxy.diagnostics.maxlen == 128
     first_result = {}
 
     def first_request():
@@ -847,3 +848,52 @@ def test_gateway_bounds_active_connection_threads(tmp_path):
     records = journal_path.read_text().splitlines()
     assert len(records) == 1
     assert verify_capture_journal(journal_path)["valid"] is True
+
+
+@pytest.mark.parametrize("status_code", [204, 205, 304])
+def test_gateway_does_not_forward_content_length_for_bodyless_statuses(tmp_path, status_code):
+    def responder(_request):
+        return status_code, {"Content-Type": "text/plain"}, b""
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / f"bodyless-{status_code}.jsonl"
+    journal = CaptureJournal(journal_path, collector_id=f"proxy-bodyless-{status_code}")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request = Request(base + "/v1/resource", method="GET")
+    try:
+        with urlopen(request, timeout=3) as response:
+            assert response.status == status_code
+            assert "Content-Length" not in response.headers
+            assert response.read() == b""
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["outcome"] == "response_received"
+        assert record["event"]["response_bytes"] == 0
+        assert record["event"]["response_sha256"] == hashlib.sha256(b"").hexdigest()
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_gateway_blocks_unsolicited_informational_upstream_response(tmp_path):
+    def responder(_request):
+        return 103, {"Link": "</style.css>; rel=preload"}, b""
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "informational.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-informational-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request = Request(base + "/v1/resource", data=b"{}", method="POST")
+    try:
+        with pytest.raises(HTTPError) as error:
+            urlopen(request, timeout=3)
+        assert error.value.code == 502
+        body = json.loads(error.value.read())
+        assert body["error"] == "upstream_informational_response_blocked"
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["http_status"] == 103
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
