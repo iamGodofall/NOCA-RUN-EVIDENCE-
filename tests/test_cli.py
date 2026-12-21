@@ -107,3 +107,15 @@ def test_verify_cli_rejects_malformed_fingerprint_pin(tmp_path):
                        "--expected-fingerprint", "NOT-HEX")
     assert rejected.returncode == 2
     assert "expected public key fingerprint" in rejected.stdout
+
+
+def test_fingerprint_cli_outputs_stable_public_key_fingerprint(tmp_path):
+    from noca_evidence.signing import load_public, fingerprint
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    result = run_cli("fingerprint", "--public-key", public)
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["algorithm"] == "sha256"
+    assert payload["public_key_fingerprint"] == fingerprint(load_public(str(public)))
+    assert len(payload["public_key_fingerprint"]) == 64
