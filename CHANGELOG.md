@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- Add a digest-only host capture journal for controller/model exchange observations, preserving exact request/response byte digests without storing raw payloads.
+- Add a collector-local, domain-separated SHA-256 chain with sequence, framing, schema validation, bounded verification, and fail-closed handling after write errors.
+- Add signed evidence export through `noca-evidence create-capture`, preserving the verified capture journal records inside the existing `noca-evidence/0.1` package.
+- Add tests for payload non-retention, request/response digests, transport errors, sequence integrity, tampering, malformed JSON, schema consistency, incomplete writes, and signed export.
+- Explicitly state that collector authenticity, enforced proxy coverage, host approvals, live NOCA integration, and trusted timestamps remain unimplemented.
+
 ## 0.5.0
 
 - Add a dependency-free Go verifier for evidence format `noca-evidence/0.1`, independently checking strict JSON, canonical bytes, the SHA-256 chain, Ed25519 manifest signature, and public-key fingerprint.
