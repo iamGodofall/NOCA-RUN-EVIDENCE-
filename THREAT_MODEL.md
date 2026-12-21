@@ -1,0 +1,36 @@
+# Threat Model
+
+## Assets
+
+- Integrity of exported event bytes and ordering.
+- Binding between a run identifier and its event sequence.
+- Authenticity of the manifest relative to a trusted Ed25519 public key.
+
+## In-scope threats
+
+- Accidental or malicious modification of event payloads.
+- Event insertion, deletion, reordering or duplication.
+- Manifest field substitution.
+- Verification with the wrong public key.
+- Corrupt or malformed evidence packages.
+
+## Out of scope / not solved
+
+- A compromised agent or collector fabricating events before signing.
+- A compromised signing host or stolen private key.
+- A malicious trusted operator signing false evidence.
+- Proof that an action happened in the physical world.
+- Trusted wall-clock time, secure timestamping or rollback prevention.
+- Confidentiality, access control, availability or durable retention.
+
+## Key custody
+
+The private key must be held by a trusted signing component outside the untrusted agent process and sandbox. Production deployments should use hardware-backed key storage or a dedicated signing service with narrowly scoped authorization. This v0.2.1 implementation uses an unencrypted PEM key for local development only; it is not a production key-management system.
+
+## Verification rule
+
+Trust the public key through an independent channel, such as a pinned fingerprint or organizational key directory. Never trust a public key merely because it is bundled beside the evidence it verifies.
+
+## NOCA import-specific limitations
+
+The adapter consumes operator-supplied CLI response JSON. A malicious operator can omit pages, fabricate records, or modify events before signing. The CLI mode therefore makes no completeness claim. Stronger provenance requires authenticated export at a trusted NOCA store boundary, verifiable snapshot/continuation semantics, and a trust anchor for the collector.
