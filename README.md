@@ -4,7 +4,7 @@
 
 NOCA Run Evidence packages exported agent events into a tamper-evident record using a SHA-256 hash chain and an Ed25519 signature. It includes adapters for NOCA's documented event CLI output and SQLite task store.
 
-> **Project status:** experimental companion tooling, version 0.4.0. This is an independent community project—not an official NVIDIA product, integration, or endorsement. Synthetic fixtures and regression tests target the documented interfaces; live-installation compatibility has not yet been verified.
+> **Project status:** experimental companion tooling, version 0.5.0. This is an independent community project—not an official NVIDIA product, integration, or endorsement. Synthetic fixtures and regression tests target the documented interfaces; live-installation compatibility has not yet been verified.
 
 ## Why this exists
 
@@ -21,6 +21,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - SHA-256 hash chain over ordered event records.
 - Ed25519 signature over the evidence manifest.
 - Offline verification; no hosted service required.
+- Independent standard-library Go verifier for the v0.1 evidence format; no third-party Go modules.
 - Import from one or more operator-supplied `noca task events` JSON responses; multi-file imports require strictly increasing source sequence numbers.
 - Read-only SQLite import from NOCA native/Codex `tasks.sqlite3` and Lite `lite.sqlite3` databases.
 - Preservation of NOCA's original event sequence numbers, kinds, and payloads.
@@ -144,6 +145,29 @@ noca-evidence verify --input noca-run-evidence.json --public-key verify-key.pem 
 
 A successful result establishes cryptographic integrity relative to the supplied key and the package's defined canonicalisation rules. The `fingerprint` command displays the SHA-256 fingerprint of a public key. Distribute or compare that value through a trusted channel. The optional `--expected-fingerprint` check requires the loaded key to match that independently trusted value (for example, an organisation's published key directory). The fingerprint embedded in the package is not an independent trust anchor. Key ownership, identity binding, revocation, trusted timestamps, and trusted capture remain separate system responsibilities.
 
+## Independent Go verifier
+
+The repository includes a second verifier implementation in Go. It independently parses the evidence package, reconstructs the project-defined canonical JSON bytes, recomputes every SHA-256 chain link, verifies the Ed25519 manifest signature, and checks the supplied public-key fingerprint. It uses only the Go standard library and does not call the Python package.
+
+Run its tests:
+
+```bash
+cd go-verifier
+go test ./...
+go vet ./...
+```
+
+Verify a package with the Go implementation:
+
+```bash
+go run ./cmd/noca-evidence-verify \
+  --input ../noca-run-evidence.json \
+  --public-key ../verify-key.pem \
+  --expected-fingerprint YOUR_64_CHARACTER_LOWERCASE_SHA256_FINGERPRINT
+```
+
+The checked-in golden fixture was created and signed by the Python implementation and is verified by Go tests. It covers Unicode, large integers, nested JSON, and Python float formatting boundaries. Additional cross-checking during development verified a Python-signed package containing 5,000 finite binary64 values. The Go verifier currently targets evidence format `noca-evidence/0.1`; it does not establish source authenticity, trusted capture, key identity, or timestamp provenance.
+
 ## Security and limitations
 
 Read [THREAT_MODEL.md](THREAT_MODEL.md) before relying on this for security-sensitive workflows.
@@ -156,7 +180,7 @@ Current limitations include:
 - no key rotation/revocation protocol; fingerprint pinning is a manual trust check, not lifecycle management;
 - no proof that the source agent's events are truthful;
 - no claim that this is an official NVIDIA-supported integration;
-- the current canonicalisation profile is project-defined and is not RFC 8785/JCS.
+- the current canonicalisation profile is project-defined and is not RFC 8785/JCS; the Go verifier independently implements this profile for format v0.1.
 
 Do not treat this experimental tool as a production compliance, forensic, or non-repudiation system without independent review and stronger trust infrastructure.
 
