@@ -488,6 +488,30 @@ func TestEmbeddedHostCaptureEnforcesCollectorGroupLimit(t *testing.T) {
 }
 
 
+func TestEmbeddedCaptureGroupLimitDiagnosticIsBoundedForMalformedHeaders(t *testing.T) {
+    events := make([]any, 0, maxHostCaptureJournals+8)
+    for index := int64(0); index < maxHostCaptureJournals+8; index++ {
+        events = append(events, map[string]any{
+            "event": map[string]any{
+                "event_type": "host_capture_journal_header",
+                "payload": "malformed",
+            },
+        })
+    }
+
+    status, errorsOut := verifyEmbeddedHostCapture(events)
+    limitErrors := 0
+    for _, message := range errorsOut {
+        if strings.Contains(message, "collector limit") {
+            limitErrors++
+        }
+    }
+    if status != "invalid" || limitErrors != 1 {
+        t.Fatalf("collector limit diagnostic was not bounded: status=%s limit_errors=%d errors=%v", status, limitErrors, errorsOut)
+    }
+}
+
+
 func TestEmbeddedVerifierRejectsMoreThanMaximumCollectorGroups(t *testing.T) {
 	first := loadHostCaptureFixture(t)
 	events := []any{}
