@@ -5,10 +5,28 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "noca-run-evidence"
 version = "0.6.0"
-description = "Offline tamper-evident evidence envelopes for AI agent runs"
+description = "Offline-verifiable evidence and provenance capture for computer-use agent runs"
 readme = "README.md"
 requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+keywords = ["agent-evidence", "computer-use", "provenance", "audit", "ed25519"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+]
 dependencies = ["cryptography>=42.0"]
+
+[project.urls]
+Homepage = "https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-"
+Repository = "https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-"
+Issues = "https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "hypothesis>=6.0"]
