@@ -174,6 +174,17 @@ Incoming chunked transfer-encoding and Expect: 100-continue are not supported
 by this gateway. The caller receives an explicit rejection. Validate the
 actual NOCA client HTTP behavior before adopting this gateway for a live task.
 
+Active worker connections are capped independently of in-flight upstream
+requests. Excess TCP connections are closed before HTTP parsing and counted
+by the local health endpoint. Because such a connection has not yet supplied
+a parsed HTTP request, the rejection cannot be attributed to a task-specific
+journal record.
+
+The loopback-only health endpoint reports route names, rejected connection
+count, and the bounded diagnostic-retention limit. It does not expose
+credentials or request content. Only the latest 128 redacted diagnostic
+entries are retained in memory.
+
 ## 5. Build one signed task package
 
 Export the Native/Codex task database and both host journals before sandbox or
