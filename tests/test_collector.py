@@ -981,7 +981,131 @@ def test_embedded_capture_observation_after_malformed_header_is_orphaned(tmp_pat
     assert any("without a group header" in error for error in errors)
 
 
+def test_embedded_capture_aggregate_limit_counts_malformed_observations():
+    from noca_evidence.collector import verify_embedded_capture_events
+    from noca_evidence.limits import MAX_CAPTURE_RECORDS
+
+    collector_id = "aggregate-malformed-observations"
+    events = [{
+        "event": {
+            "event_type": "host_capture_journal_header",
+            "payload": {
+                "journal_format": "noca-host-capture/0.1",
+                "collector_id": collector_id,
+                "record_count": MAX_CAPTURE_RECORDS + 1,
+                "journal_final_hash": "0" * 64,
+                "journal_integrity": "verified",
+                "collector_authenticity": "not_established",
+                "payload_retention": "digest_only",
+            },
+        },
+    }]
+    events.extend(
+        {
+            "event": {
+                "event_type": "host_capture_observation",
+                "payload": "malformed",
+            },
+        }
+        for _ in range(MAX_CAPTURE_RECORDS + 1)
+    )
+
+    status, errors = verify_embedded_capture_events(events)
+
+    assert status == "invalid"
+    assert any("aggregate limit" in error for error in errors)
+
+
 def test_capture_integer_fields_match_go_signed_64_bit_range(tmp_path):
+    from noca_evidence.collector import (
+        BodyDigest,
+        MAX_CAPTURE_INTEGER,
+        _validate_capture_event,
+    )
+
+    path = tmp_path / "int64-capture.jsonl"
+    journal = CaptureJournal(path, collector_id="int64-capture-test")
+    record = journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="computer-controller",
+        method="GET",
+        path="/health",
+        request_body=b"request",
+        response_body=b"response",
+        outcome="response_received",
+        status_code=200,
+    )
+    event = dict(record["event"])
+
+    assert BodyDigest("0" * 64, MAX_CAPTURE_INTEGER).byte_count == MAX_CAPTURE_INTEGER
+    with pytest.raises(ValueError):
+        BodyDigest("0" * 64, MAX_CAPTURE_INTEGER + 1)
+
+    for field in ("request_bytes", "response_bytes", "elapsed_ns"):
+        valid = dict(event)
+        valid[field] = MAX_CAPTURE_INTEGER
+        _validate_capture_event(valid)
+
+        invalid = dict(event)
+        invalid[field] = MAX_CAPTURE_INTEGER + 1
+        with pytest.raises(ValueError):
+            _validate_capture_event(invalid)
+
+
+def test_capture_journal_reports_missing_file_as_invalid_result(tmp_path):
+    path = tmp_path / "missing.jsonl"
+
+    result = verify_capture_journal(path)
+
+    assert result["valid"] is False
+    assert result["record_count"] == 0
+    assert result["errors"]
+    assert "missing.jsonl" in result["errors"][0]
+
+@pytest.mark.parametrize(
+    ("mutation", "expected_fragment"),
+    [
+        ("empty_group", "contains no observations"),
+        ("invalid_observation_payload", "invalid payload"),
+        ("orphan_observation", "without a group header"),
+    ],
+)
+def test_embedded_capture_rejects_malformed_group_boundaries(
+    tmp_path, mutation, expected_fragment
+):
+    from noca_evidence.collector import (
+        normalize_capture_journal,
+        verify_embedded_capture_events,
+    )
+
+    path = tmp_path / f"{mutation}.jsonl"
+    journal = CaptureJournal(path, collector_id=f"boundary-{mutation}")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="computer-controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    _, events, _ = normalize_capture_journal(path)
+    wrapped = [{"event": event} for event in events]
+
+    if mutation == "empty_group":
+        wrapped = wrapped[:1]
+    elif mutation == "invalid_observation_payload":
+        wrapped[1]["event"]["payload"] = {"unexpected": True}
+    else:
+        wrapped = wrapped[1:]
+
+    status, errors = verify_embedded_capture_events(wrapped)
+
+    assert status == "invalid"
+    assert any(expected_fragment in error for error in errors)
+
+(tmp_path):
     from noca_evidence.collector import (
         BodyDigest,
         MAX_CAPTURE_INTEGER,
