@@ -27,6 +27,32 @@ const format = "noca-evidence/0.1"
 const eventDomain = "NOCA-EVIDENCE-EVENT\x00v0.1\x00"
 const genesisDomain = "NOCA-EVIDENCE-GENESIS\x00v0.1\x00"
 const maxInput = 64 << 20
+const maxPublicKeyInput = 64 << 10
+
+func readBoundedFile(path string, maximum int64) ([]byte, error) {
+    file, err := os.Open(path)
+    if err != nil {
+        return nil, err
+    }
+    defer file.Close()
+
+    info, err := file.Stat()
+    if err != nil {
+        return nil, err
+    }
+    if info.Size() > maximum {
+        return nil, fmt.Errorf("file exceeds the %d-byte limit", maximum)
+    }
+
+    raw, err := io.ReadAll(io.LimitReader(file, maximum+1))
+    if err != nil {
+        return nil, err
+    }
+    if int64(len(raw)) > maximum {
+        return nil, fmt.Errorf("file exceeds the %d-byte limit", maximum)
+    }
+    return raw, nil
+}
 
 func decodeValue(d *json.Decoder) (any, error) { return decodeValueDepth(d, 0) }
 
@@ -190,7 +216,7 @@ func eventHash(runID string, seq int, prev string, event map[string]any) (string
 
 func verify(path, keyPath, expectedFP string) map[string]any {
 	errorsOut := []string{}
-	raw, err := os.ReadFile(path); if err != nil { return map[string]any{"valid": false, "errors": []string{err.Error()}} }
+	raw, err := readBoundedFile(path, maxInput); if err != nil { return map[string]any{"valid": false, "errors": []string{err.Error()}} }
 	parsed, err := decodeStrict(raw); if err != nil { return map[string]any{"valid": false, "errors": []string{err.Error()}} }
 	p, ok := obj(parsed); if !ok { return map[string]any{"valid": false, "errors": []string{"evidence package must be a JSON object"}} }
 	top := []string{"format", "run_id", "hash_algorithm", "signature_algorithm", "event_count", "genesis_hash", "final_hash", "events", "manifest", "public_key_fingerprint", "signature"}
@@ -218,7 +244,7 @@ func verify(path, keyPath, expectedFP string) map[string]any {
 		if rec["event_hash"] != calculated { errorsOut = append(errorsOut, fmt.Sprintf("event_hash mismatch at sequence %d", i)) }; prev = calculated
 	}
 	if manifest["final_hash"] != prev { errorsOut = append(errorsOut, "final_hash mismatch") }
-	keyPEM, err := os.ReadFile(keyPath)
+	keyPEM, err := readBoundedFile(keyPath, maxPublicKeyInput)
 	if err != nil { errorsOut = append(errorsOut, "could not read verification key")
 	} else {
 		block, _ := pem.Decode(keyPEM)
