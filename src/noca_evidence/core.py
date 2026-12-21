@@ -147,6 +147,12 @@ def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: s
     except (OSError, ValueError, TypeError) as exc:
         errors.append(f"could not load verification key: {exc}")
         actual_fingerprint = None
+    from .collector import verify_embedded_capture_events
+    capture_journal_status, capture_errors = verify_embedded_capture_events(events)
+    errors.extend(
+        f"embedded host capture journal: {capture_error}"
+        for capture_error in capture_errors
+    )
     valid = not errors
     source_metadata = None
     source_metadata_status = "not_verified" if not valid else "not_present"
@@ -173,7 +179,8 @@ def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: s
             "public_key_fingerprint": actual_fingerprint,
             "source_metadata": source_metadata,
             "source_metadata_status": source_metadata_status,
-            "source_authenticity": "not_established"}
+            "source_authenticity": "not_established",
+            "capture_journal_status": capture_journal_status}
 
 
 def _check_json_nesting(text: str, max_depth: int = MAX_JSON_NESTING) -> None:
