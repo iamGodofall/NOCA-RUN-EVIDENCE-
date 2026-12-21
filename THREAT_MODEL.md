@@ -34,3 +34,7 @@ Trust the public key through an independent channel, such as a pinned fingerprin
 ## NOCA import-specific limitations
 
 The adapter consumes operator-supplied CLI response JSON. A malicious operator can omit pages, fabricate records, or modify events before signing. The CLI mode therefore makes no completeness claim. Stronger provenance requires authenticated export at a trusted NOCA store boundary, verifiable snapshot/continuation semantics, and a trust anchor for the collector.
+
+## Malformed-input resource limits
+
+The verifier rejects non-JSON values and converts excessive Python recursion during canonicalisation into a validation error. This prevents deeply nested in-memory structures from escaping as an unhandled recursion exception. It is not a general memory, CPU, or input-size limit: callers handling untrusted files should impose file-size and process resource limits before parsing.
