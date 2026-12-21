@@ -315,3 +315,47 @@ def test_capture_journal_rejects_non_lf_record_separators(tmp_path):
     result = verify_capture_journal(path)
     assert result["valid"] is False
     assert any("LF-only line endings" in error for error in result["errors"])
+
+
+def test_streaming_body_digest_matches_one_shot_hash_and_rejects_late_updates(tmp_path):
+    from noca_evidence.collector import StreamingBodyDigest
+
+    payload = b'large-body-' * 10000
+    digest = StreamingBodyDigest()
+    for offset in range(0, len(payload), 137):
+        digest.update(payload[offset:offset + 137])
+    result = digest.finish()
+    assert result.sha256 == hashlib.sha256(payload).hexdigest()
+    assert result.byte_count == len(payload)
+    with pytest.raises(RuntimeError, match='finished'):
+        digest.update(b'late')
+
+
+def test_capture_journal_accepts_streamed_body_digests(tmp_path):
+    from noca_evidence.collector import StreamingBodyDigest
+
+    path = tmp_path / 'streamed-capture.jsonl'
+    request = StreamingBodyDigest()
+    response = StreamingBodyDigest()
+    request.update(b'request-')
+    request.update(b'stream')
+    response.update(b'response-')
+    response.update(b'stream')
+    request_digest = request.finish()
+    response_digest = response.finish()
+
+    journal = CaptureJournal(path, collector_id='collector-stream-test')
+    journal.append_exchange(
+        capture_type='controller_exchange', boundary='controller', method='POST',
+        path='/stream', request_body=request_digest, response_body=response_digest,
+        outcome='response_received', status_code=200,
+    )
+    raw = path.read_bytes()
+    assert b'request-stream' not in raw
+    assert b'response-stream' not in raw
+    record = json.loads(raw)
+    assert record['event']['request_sha256'] == hashlib.sha256(b'request-stream').hexdigest()
+    assert record['event']['request_bytes'] == len(b'request-stream')
+    assert record['event']['response_sha256'] == hashlib.sha256(b'response-stream').hexdigest()
+    assert record['event']['response_bytes'] == len(b'response-stream')
+    assert verify_capture_journal(path)['valid'] is True
