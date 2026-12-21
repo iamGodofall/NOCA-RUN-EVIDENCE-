@@ -2,6 +2,8 @@
 
 ## 0.6.1 (unreleased)
 
+- Run the native Go verifier CLI on Windows and macOS against a Python-signed golden package, a wrong trusted-key fingerprint and a tampered package.
+
 - Add an installed-wheel end-to-end CI smoke test proving the standalone Go verifier accepts Python-created evidence and rejects tampering.
 
 - Make prebuilt-wheel installation and checksum verification instructions cross-platform, including Windows PowerShell and macOS-compatible Python hashing.
