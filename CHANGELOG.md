@@ -10,6 +10,7 @@
 - Add a runtime-independent JSON container-depth limit to file imports and both Native/Codex and Lite SQLite adapters.
 - Keep per-request Lite records explicit about the absence of response bodies in the upstream store.
 - Add independent Go validation of embedded host-capture chains, record ordering, digest/size pairs, timestamps and outcome semantics, with a Python-generated cross-language fixture.
+- Revalidate embedded host-capture chains during Python and Go verification of signed evidence packages, rejecting nested tampering and rehashed semantic contradictions.
 - Add a streaming body-digest accumulator so host integrations can hash request/response chunks as they pass through without buffering or retaining complete payloads.
 - Allow capture-journal exchanges to accept finished digest-and-length values while preserving strict schema validation.
 - Add regression coverage for chunked digest equivalence, post-finalization update rejection, and digest-only journal export.
