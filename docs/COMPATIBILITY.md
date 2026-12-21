@@ -40,6 +40,21 @@ the Go verifier. The five standalone binaries are Windows x64, Linux x64,
 Linux ARM64, macOS Intel x64 and macOS Apple Silicon ARM64. ARM64 binaries are
 cross-compiled and format-checked, not executed by the current native CI jobs.
 
+## Continuous security analysis
+
+- CodeQL security-extended analysis runs for Python and Go on pull requests,
+  pushes to `main`, and weekly scheduled scans. The Go analysis uses
+  autobuild with Go 1.27.5.
+- `pip-audit` 2.10.1 audits the installed Python project environment.
+  A clean audit is required before distribution packaging.
+- `govulncheck` 1.1.4 scans reachable vulnerabilities in the Go verifier
+  and its standard-library dependencies.
+- Dependabot checks pip, Go modules and GitHub Actions weekly. Non-major
+  updates are grouped to keep routine maintenance reviewable.
+
+A clean scan means only that the configured tools reported no applicable
+known findings at scan time. It is not an absence-of-vulnerabilities claim.
+
 ## NVIDIA NOCA source snapshot
 
 | Item | Observed source version | Companion status |

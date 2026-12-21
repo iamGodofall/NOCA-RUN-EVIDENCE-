@@ -37,6 +37,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Semantic reconciliation across Native/Codex records, Lite sessions, host capture groups and artifact handoff checks, with explicit `corroborated`, `inconsistent`, `incomplete` and `unknown` outcomes.
 - Versioned JSON Schemas for host-capture records and reconciliation reports, validated against actual generated objects in CI.
 - Documented threat model, compatibility matrix, gateway capacity limits and independent review checklist.
+- Continuous CodeQL security-extended analysis for Python and Go, pip-audit and govulncheck vulnerability checks, and weekly Dependabot updates for Python, Go and GitHub Actions dependencies.
 
 ## Independent Go verification
 

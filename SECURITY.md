@@ -35,3 +35,16 @@ The project treats the following areas as security-sensitive:
 
 A successful signature check is not a security review. Review the threat model
 before relying on generated evidence.
+
+## Automated security checks
+
+Pull requests and main-branch updates run CodeQL analysis for Python and Go.
+The quality workflow audits the installed Python environment against the
+Python Packaging Advisory Database using pinned pip-audit 2.10.1, and scans
+reachable Go vulnerabilities using govulncheck 1.1.4. Distribution packaging
+is gated on a clean Python dependency audit. Dependabot checks Python,
+Go-module and GitHub Actions dependencies weekly.
+
+These checks cover known advisories and statically detectable code patterns.
+They do not replace threat modelling, manual review, fuzzing, penetration
+testing, key-custody review or live NOCA deployment validation.

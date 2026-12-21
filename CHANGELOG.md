@@ -2,6 +2,8 @@
 
 ## 0.6.1 (unreleased)
 
+- Add CodeQL security-extended analysis for Python and Go, pinned Python and Go vulnerability audits, and weekly Dependabot updates for pip, Go modules and GitHub Actions. Distribution packaging is gated on the Python dependency audit.
+
 - Add native Go CLI smoke testing on Linux, Windows and macOS. Each platform accepts a Python-signed golden evidence package and rejects both an incorrect trusted-key fingerprint and a package modified after signing.
 - Raise the supported Python floor to 3.11, test Python 3.11 through 3.15, and run native Windows/macOS suites on Python 3.15. Move Go validation to Go 1.27.5.
 - Independently validate the full distribution artifact, CycloneDX 1.6 SBOM, five cross-platform verifier binaries and eight SHA-256 manifest entries in CI.
