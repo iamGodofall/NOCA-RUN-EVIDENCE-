@@ -338,3 +338,49 @@ def test_load_json_rejects_unpaired_surrogates_and_float_overflow(tmp_path):
     path.write_text("1e309", encoding="utf-8")
     with pytest.raises(ValueError, match="outside the finite range"):
         load_json(str(path))
+
+
+
+def test_create_evidence_rejects_packages_above_portable_file_limit(keys, monkeypatch):
+    from noca_evidence import core
+
+    private, _ = keys
+    monkeypatch.setattr(core, "MAX_EVIDENCE_FILE_BYTES", 512)
+    events = [{"event_type": "large", "payload": {"value": "x" * 2048}}]
+    with pytest.raises(ValueError, match="portable package limit"):
+        create_evidence(events, "oversized-run", private)
+
+
+def test_create_evidence_rejects_excessive_event_count(keys, monkeypatch):
+    from noca_evidence import core
+
+    private, _ = keys
+    monkeypatch.setattr(core, "MAX_EVIDENCE_EVENTS", 2)
+    events = [
+        {"event_type": "one", "payload": {}},
+        {"event_type": "two", "payload": {}},
+        {"event_type": "three", "payload": {}},
+    ]
+    with pytest.raises(ValueError, match="event count exceeds"):
+        create_evidence(events, "too-many-events", private)
+
+
+def test_verify_evidence_rejects_oversized_in_memory_package(keys, events, monkeypatch):
+    from noca_evidence import core
+
+    private, public = keys
+    package = create_evidence(events, "oversized-verify-run", private)
+    monkeypatch.setattr(core, "MAX_EVIDENCE_FILE_BYTES", 128)
+    result = verify_evidence(package, public)
+    assert result["valid"] is False
+    assert any("portable package limit" in error for error in result["errors"])
+
+
+def test_write_json_rejects_oversized_output(tmp_path, monkeypatch):
+    from noca_evidence import core
+
+    monkeypatch.setattr(core, "MAX_EVIDENCE_FILE_BYTES", 64)
+    output = tmp_path / "oversized.json"
+    with pytest.raises(ValueError, match="JSON output exceeds"):
+        core.write_json(str(output), {"payload": "x" * 256})
+    assert not output.exists()
