@@ -1,5 +1,6 @@
 """Evidence package creation and strict verification."""
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -227,6 +228,12 @@ def parse_json_text(value: str) -> Any:
     def reject_constant(constant):
         raise ValueError(f"invalid JSON numeric constant: {constant}")
 
+    def parse_finite_float(token):
+        number = float(token)
+        if not math.isfinite(number):
+            raise ValueError("JSON floating-point value is outside the finite range")
+        return number
+
     def reject_duplicate_keys(pairs):
         result = {}
         for key, item in pairs:
@@ -235,12 +242,30 @@ def parse_json_text(value: str) -> Any:
             result[key] = item
         return result
 
+    def validate_unicode(value):
+        pending = [value]
+        while pending:
+            item = pending.pop()
+            if isinstance(item, str):
+                try:
+                    item.encode("utf-8", errors="strict")
+                except UnicodeEncodeError as exc:
+                    raise ValueError("JSON contains an invalid Unicode surrogate") from exc
+            elif isinstance(item, dict):
+                pending.extend(item.keys())
+                pending.extend(item.values())
+            elif isinstance(item, list):
+                pending.extend(item)
+
     try:
-        return json.loads(
+        parsed = json.loads(
             value,
             parse_constant=reject_constant,
+            parse_float=parse_finite_float,
             object_pairs_hook=reject_duplicate_keys,
         )
+        validate_unicode(parsed)
+        return parsed
     except (json.JSONDecodeError, RecursionError) as exc:
         raise ValueError(f"invalid or excessively nested JSON text: {exc}") from exc
 
