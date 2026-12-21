@@ -594,3 +594,37 @@ def test_reconcile_cli_refuses_invalid_signature(tmp_path):
     report = json.loads(result.stdout)
     assert report["status"] == "inconsistent"
     assert report["evidence_signature_verified"] is False
+
+
+def test_proxy_check_config_rejects_invalid_listener_tls_material(tmp_path):
+    import os
+
+    certificate = tmp_path / "certificate.pem"
+    private_key = tmp_path / "private-key.pem"
+    journal = tmp_path / "capture.jsonl"
+    config = tmp_path / "proxy.json"
+    certificate.write_text("not a certificate", encoding="utf-8")
+    private_key.write_text("not a private key", encoding="utf-8")
+    os.chmod(private_key, 0o600)
+    config.write_text(json.dumps({
+        "listen_host": "0.0.0.0",
+        "listen_port": 8443,
+        "tls_certificate": str(certificate),
+        "tls_private_key": str(private_key),
+        "routes": [{
+            "name": "computer",
+            "prefix": "/computer",
+            "upstream_url": "https://127.0.0.1:8000",
+            "capture_type": "controller_exchange",
+            "require_bearer_env": "NOCA_CAPTURE_TOKEN",
+        }],
+    }), encoding="utf-8")
+    result = run_cli(
+        "proxy",
+        "--config", config,
+        "--journal", journal,
+        "--check-config",
+    )
+    assert result.returncode == 1
+    error = json.loads(result.stderr)
+    assert "listener certificate and private key could not be loaded" in error["error"]
