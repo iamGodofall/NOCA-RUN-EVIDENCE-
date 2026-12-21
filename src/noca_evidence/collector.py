@@ -23,6 +23,7 @@ from .limits import (
     MAX_CAPTURE_TOTAL_BYTES,
     MAX_CAPTURE_RECORDS,
     MAX_CAPTURE_JOURNALS,
+    MAX_EVIDENCE_EVENTS,
 )
 
 JOURNAL_FORMAT = "noca-host-capture/0.1"
@@ -421,9 +422,12 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
     group_observations: list[dict[str, Any]] = []
     saw_capture = False
     group_index = 0
+    group_bytes = 0
+    total_capture_bytes = 0
+    total_capture_records = 0
 
     def finish_group() -> None:
-        nonlocal group_header, group_observations, group_index
+        nonlocal group_header, group_observations, group_index, group_bytes
         if group_header is None:
             return
 
@@ -486,6 +490,7 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
         group_index += 1
         group_header = None
         group_observations = []
+        group_bytes = 0
 
     for event_index, record in enumerate(events):
         if not isinstance(record, dict):
@@ -505,6 +510,15 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
                 errors.append(f"host capture group {group_index} header payload is invalid")
                 continue
             group_header = payload
+            declared_count = payload.get("record_count")
+            if (
+                isinstance(declared_count, int)
+                and not isinstance(declared_count, bool)
+                and declared_count > MAX_CAPTURE_RECORDS
+            ):
+                errors.append(
+                    f"host capture group {group_index} exceeds the {MAX_CAPTURE_RECORDS}-record limit"
+                )
         elif event_type == "host_capture_observation":
             saw_capture = True
             if group_header is None:
@@ -517,6 +531,31 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
             if not isinstance(collector_record, dict):
                 errors.append(f"host capture observation {event_index} record is not an object")
                 continue
+            try:
+                encoded_record = canonical_json(collector_record) + b"\n"
+            except (TypeError, ValueError, RecursionError) as exc:
+                errors.append(f"host capture observation {event_index} cannot be canonicalised: {exc}")
+                continue
+            group_bytes += len(encoded_record)
+            total_capture_bytes += len(encoded_record)
+            total_capture_records += 1
+            if group_bytes > MAX_CAPTURE_JOURNAL_BYTES:
+                errors.append(
+                    f"host capture group {group_index} exceeds the {MAX_CAPTURE_JOURNAL_BYTES}-byte limit"
+                )
+            if total_capture_bytes > MAX_CAPTURE_TOTAL_BYTES:
+                errors.append(
+                    f"embedded capture journals exceed the {MAX_CAPTURE_TOTAL_BYTES}-byte aggregate limit"
+                )
+            if total_capture_records > MAX_CAPTURE_RECORDS:
+                errors.append(
+                    f"embedded capture journals exceed the {MAX_CAPTURE_RECORDS}-record aggregate limit"
+                )
+            if len(events) > MAX_EVIDENCE_EVENTS:
+                errors.append(
+                    f"evidence event count exceeds the {MAX_EVIDENCE_EVENTS}-event limit"
+                )
+                return "invalid", errors
             group_observations.append(collector_record)
         else:
             # Groups are contiguous blocks. This makes ownership of each
