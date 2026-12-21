@@ -46,6 +46,8 @@ Malformed observation envelopes count toward the declared observation and aggreg
 
 Capture byte counts and elapsed-time nanoseconds are restricted to non-negative signed 64-bit integers in both runtimes. Python rejects values above 9,223,372,036,854,775,807 rather than accepting integers the Go verifier cannot represent. Streaming digest accumulation enforces the same ceiling before accepting another chunk.
 
+Malformed embedded observations count toward the aggregate 25,000-record ceiling in both implementations, including observations whose payload is not an object. Valid observations are still checked against their zero-based sequence before the count advances. This prevents malformed records from bypassing the resource limit without shifting valid sequence validation.
+
 ## Assurance boundaries
 
 A successful result proves that the package is internally consistent and that its manifest signature verifies under the supplied public key. It does not prove that the key belongs to a named person or organisation, that the source agent told the truth, that collection was complete, that a source database was authentic before capture, or that a timestamp is trusted.
