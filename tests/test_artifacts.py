@@ -1,0 +1,125 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from noca_evidence.artifacts import (
+    append_artifact_handoff_check,
+    compare_artifact,
+    make_artifact_observation,
+)
+from noca_evidence.core import create_evidence, verify_evidence
+from noca_evidence.signing import fingerprint, generate_keypair, load_public
+
+
+@pytest.fixture
+def keys(tmp_path):
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    generate_keypair(str(private), str(public))
+    return str(private), str(public)
+
+
+def test_observation_records_streamed_sha256_and_size(tmp_path):
+    artifact = tmp_path / "result.bin"
+    artifact.write_bytes(b"NOCA artifact\x00payload")
+    event = make_artifact_observation(artifact, "result-1")
+    payload = event["payload"]
+    import hashlib
+    assert payload["digest"] == hashlib.sha256(artifact.read_bytes()).hexdigest()
+    assert payload["size_bytes"] == len(artifact.read_bytes())
+    assert payload["artifact_id"] == "result-1"
+    assert payload["stage"] == "pre_handoff"
+    assert "tmp_path" not in json.dumps(payload)
+
+
+@pytest.mark.parametrize("content,expected", [
+    (b"same bytes", "unchanged"),
+    (b"different bytes", "changed"),
+])
+def test_compare_artifact_reports_byte_level_status(tmp_path, content, expected):
+    artifact = tmp_path / "report.pdf"
+    artifact.write_bytes(b"same bytes")
+    import hashlib
+    baseline = hashlib.sha256(b"same bytes").hexdigest()
+    artifact.write_bytes(content)
+    assert compare_artifact(artifact, baseline)["status"] == expected
+
+
+def test_compare_artifact_reports_missing_and_unknown(tmp_path):
+    assert compare_artifact(tmp_path / "absent", "0" * 64)["status"] == "missing"
+    assert compare_artifact(tmp_path / "absent", "invalid")["status"] == "unknown"
+
+
+def test_handoff_check_appends_signed_unchanged_result(tmp_path, keys):
+    private, public = keys
+    artifact = tmp_path / "deliverable.pdf"
+    artifact.write_bytes(b"verified PDF bytes")
+    observation = make_artifact_observation(artifact, "deliverable")
+    package = create_evidence([observation], "artifact-run", private)
+    updated, result = append_artifact_handoff_check(
+        package, artifact, "deliverable", public, private,
+        expected_fingerprint=fingerprint(load_public(public)),
+    )
+    assert result["status"] == "unchanged"
+    verified = verify_evidence(updated, public)
+    assert verified["valid"], verified["errors"]
+    assert verified["event_count"] == 2
+    assert updated["events"][-1]["event"]["event_type"] == "artifact_handoff_check"
+
+
+def test_handoff_check_detects_post_observation_change(tmp_path, keys):
+    private, public = keys
+    artifact = tmp_path / "deliverable.pdf"
+    artifact.write_bytes(b"verified bytes")
+    package = create_evidence(
+        [make_artifact_observation(artifact, "deliverable")], "artifact-run", private
+    )
+    artifact.write_bytes(b"changed after observation")
+    updated, result = append_artifact_handoff_check(
+        package, artifact, "deliverable", public, private
+    )
+    assert result["status"] == "changed"
+    assert verify_evidence(updated, public)["valid"]
+
+
+def test_handoff_check_detects_missing_artifact(tmp_path, keys):
+    private, public = keys
+    artifact = tmp_path / "deliverable.pdf"
+    artifact.write_bytes(b"verified bytes")
+    package = create_evidence(
+        [make_artifact_observation(artifact, "deliverable")], "artifact-run", private
+    )
+    artifact.unlink()
+    updated, result = append_artifact_handoff_check(
+        package, artifact, "deliverable", public, private
+    )
+    assert result["status"] == "missing"
+    assert verify_evidence(updated, public)["valid"]
+
+
+def test_handoff_check_rejects_wrong_signing_key(tmp_path, keys):
+    private, public = keys
+    artifact = tmp_path / "deliverable"
+    artifact.write_bytes(b"bytes")
+    package = create_evidence(
+        [make_artifact_observation(artifact, "a")], "run", private
+    )
+    other_private, other_public = tmp_path / "other-private.pem", tmp_path / "other-public.pem"
+    generate_keypair(str(other_private), str(other_public))
+    with pytest.raises(ValueError, match="does not match"):
+        append_artifact_handoff_check(
+            package, artifact, "a", public, str(other_private)
+        )
+
+
+def test_handoff_check_records_unknown_when_observation_is_ambiguous(tmp_path, keys):
+    private, public = keys
+    artifact = tmp_path / "deliverable"
+    artifact.write_bytes(b"bytes")
+    observation = make_artifact_observation(artifact, "a")
+    package = create_evidence([observation, observation], "run", private)
+    updated, result = append_artifact_handoff_check(
+        package, artifact, "a", public, private
+    )
+    assert result["status"] == "unknown"
+    assert verify_evidence(updated, public)["valid"]
