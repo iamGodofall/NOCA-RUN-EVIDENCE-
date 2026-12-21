@@ -39,6 +39,10 @@ The adapter consumes operator-supplied CLI response JSON. A malicious operator c
 
 A successful verification may report NOCA export-header fields as `signed_and_chain_verified`. This means only that those metadata bytes are covered by the validated event chain and manifest signature. The `source_authenticity` result remains `not_established`: the signature does not prove that the collector actually queried the claimed source, that the source was genuine, or that the metadata assertions are truthful. Consumers must not treat a signed completeness claim as independently proven completeness.
 
+## Artifact digest observations and handoff checks
+
+Artifact observations bind a SHA-256 digest and byte count to the signed event chain. A handoff check rehashes the named file and appends a signed status: `unchanged`, `changed`, `missing`, or `unknown`. This detects byte-level drift between the two reads when the collector and signing key are trusted. It does not prove that the agent originally observed those bytes, that the file path identifies the intended business artifact, or that the file was atomically snapshotted. The implementation checks file identity, size, and modification time before and after streaming; a hostile filesystem or privileged writer may defeat such checks. File contents are not copied into the evidence package. The displayed basename and caller-provided artifact ID are labels, not authenticated filesystem identities.
+
 ## Malformed-input resource limits
 
 The CLI JSON loader rejects duplicate object keys, non-standard numeric constants, invalid UTF-8, excessively nested JSON, and files larger than 64 MiB before parsing. The canonicaliser also converts excessive Python recursion during validation into a structured validation error. The byte cap bounds the raw input buffer, not total parser memory or CPU; callers handling hostile files should still impose operating-system process resource limits.
