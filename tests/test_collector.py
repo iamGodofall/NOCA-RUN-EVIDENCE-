@@ -1,6 +1,32 @@
 import hashlib
 import json
 
+def _sign_evidence_without_builder_capture_preflight(events, run_id, private_key_path):
+    from noca_evidence.chain import FORMAT, build_chain, genesis_hash
+    from noca_evidence.signing import fingerprint, load_private, sign_manifest
+
+    private_key = load_private(str(private_key_path))
+    linked = build_chain(run_id, events)
+    genesis = genesis_hash(run_id)
+    final_hash = linked[-1]["event_hash"] if linked else genesis
+    manifest = {
+        "format": FORMAT,
+        "run_id": run_id,
+        "hash_algorithm": "sha256",
+        "signature_algorithm": "ed25519",
+        "event_count": len(linked),
+        "genesis_hash": genesis,
+        "final_hash": final_hash,
+    }
+    return {
+        **manifest,
+        "events": linked,
+        "manifest": manifest,
+        "public_key_fingerprint": fingerprint(private_key.public_key()),
+        "signature": sign_manifest(manifest, private_key),
+    }
+
+
 import pytest
 
 from noca_evidence.collector import CaptureJournal, verify_capture_journal
@@ -394,7 +420,7 @@ def test_verifier_rejects_semantically_invalid_outcome_even_with_recomputed_chai
     assert any("transport_error" in error for error in result["errors"])
 
 
-def test_signed_package_rejects_rehashed_but_semantically_invalid_capture(tmp_path):
+def test_package_builder_and_verifier_reject_rehashed_but_semantically_invalid_capture(tmp_path):
     from noca_evidence.collector import normalize_capture_journal, _event_hash
     from noca_evidence.core import create_evidence, verify_evidence
     from noca_evidence.signing import generate_keypair
@@ -424,14 +450,20 @@ def test_signed_package_rejects_rehashed_but_semantically_invalid_capture(tmp_pa
     private_key = tmp_path / "private.pem"
     public_key = tmp_path / "public.pem"
     generate_keypair(str(private_key), str(public_key))
-    package = create_evidence(events, run_id, str(private_key))
+    with pytest.raises(ValueError, match="transport_error"):
+        create_evidence(events, run_id, str(private_key))
+
+    # Exercise the independent verifier with a valid outer signature around
+    # an intentionally invalid nested collector record. This bypasses the
+    # package builder's new pre-signing capture validation.
+    package = _sign_evidence_without_builder_capture_preflight(events, run_id, private_key)
     result = verify_evidence(package, str(public_key))
     assert result["valid"] is False
     assert result["capture_journal_status"] == "invalid"
     assert any("transport_error" in error for error in result["errors"])
 
 
-def test_signed_package_rejects_host_capture_hash_mismatch(tmp_path):
+def test_package_builder_and_verifier_reject_host_capture_hash_mismatch(tmp_path):
     from noca_evidence.collector import normalize_capture_journal
     from noca_evidence.core import create_evidence, verify_evidence
     from noca_evidence.signing import generate_keypair
@@ -454,7 +486,10 @@ def test_signed_package_rejects_host_capture_hash_mismatch(tmp_path):
     private_key = tmp_path / "private.pem"
     public_key = tmp_path / "public.pem"
     generate_keypair(str(private_key), str(public_key))
-    package = create_evidence(events, run_id, str(private_key))
+    with pytest.raises(ValueError, match="hash mismatch"):
+        create_evidence(events, run_id, str(private_key))
+
+    package = _sign_evidence_without_builder_capture_preflight(events, run_id, private_key)
     result = verify_evidence(package, str(public_key))
     assert result["valid"] is False
     assert result["capture_journal_status"] == "invalid"
