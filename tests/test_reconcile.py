@@ -413,3 +413,37 @@ def test_reconcile_rejects_missing_payload_for_known_event_type(tmp_path):
         item["code"] == "MALFORMED_EVIDENCE_EVENT_PAYLOAD"
         for item in report["findings"]
     )
+
+
+
+def test_reconcile_rejects_verification_receipt_for_different_package(tmp_path):
+    package, verification, _ = build_package(tmp_path)
+    other_package, _, _ = build_package(
+        tmp_path / "other",
+        correlation_id="different-link",
+    )
+    report = reconcile_evidence(other_package, verification)
+
+    assert report["status"] == "inconsistent"
+    assert report["evidence_signature_verified"] is False
+    assert report["findings"][0]["code"] == "VERIFICATION_PACKAGE_MISMATCH"
+
+
+def test_reconcile_rejects_unbound_legacy_verification_result(tmp_path):
+    package, _, _ = build_package(tmp_path)
+    report = reconcile_evidence(package, {"valid": True, "errors": []})
+
+    assert report["status"] == "inconsistent"
+    assert report["evidence_signature_verified"] is False
+    assert report["findings"][0]["code"] == "VERIFICATION_PACKAGE_MISMATCH"
+
+
+def test_verification_receipt_contains_canonical_package_digest(tmp_path):
+    package, verification, _ = build_package(tmp_path)
+
+    expected = hashlib.sha256(
+        __import__("noca_evidence.canonical", fromlist=["canonical_json"])
+        .canonical_json(package)
+    ).hexdigest()
+
+    assert verification["package_sha256"] == expected
