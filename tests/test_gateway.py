@@ -1455,6 +1455,13 @@ def test_gateway_strips_inbound_credentials_cookies_and_forwarded_identity_heade
             "X-Forwarded-Host": "attacker.example",
             "X-Forwarded-Proto": "https",
             "X-Real-IP": "203.0.113.8",
+            "X-Authenticated-User": "admin@example.test",
+            "X-Remote-User": "root",
+            "X-Envoy-External-Address": "203.0.113.9",
+            "CF-Connecting-IP": "203.0.113.10",
+            "True-Client-IP": "203.0.113.11",
+            "X-Task-ID": "trusted-task-spoof",
+            "X-Run-ID": "trusted-run-spoof",
         },
         method="POST",
     )
@@ -1467,6 +1474,8 @@ def test_gateway_strips_inbound_credentials_cookies_and_forwarded_identity_heade
             "x-api-key", "api-key", "x-goog-api-key", "x-access-token",
             "x-auth-token", "x-session-token", "cookie", "forwarded",
             "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip",
+            "x-authenticated-user", "x-remote-user", "x-envoy-external-address",
+            "cf-connecting-ip", "true-client-ip", "x-task-id", "x-run-id",
         ):
             assert name not in forwarded
         assert forwarded["content-type"] == "application/json"
@@ -1475,10 +1484,46 @@ def test_gateway_strips_inbound_credentials_cookies_and_forwarded_identity_heade
             b"private-api-key-value", b"private-api-key-value-2",
             b"private-google-key", b"private-access-token",
             b"private-auth-token", b"private-session-token", b"private-cookie",
-            b"203.0.113.8", b"attacker.example",
+            b"203.0.113.8", b"attacker.example", b"admin@example.test",
+            b"trusted-task-spoof", b"trusted-run-spoof",
         ):
             assert secret not in raw_journal
         assert verify_capture_journal(journal_path)["valid"] is True
     finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_connection_header_cannot_nominate_identity_header_for_upstream_forwarding(tmp_path):
+    from http.client import HTTPConnection
+
+    def responder(_request):
+        return 200, {"Content-Type": "text/plain"}, b"ok"
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "connection-nominated-header.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-connection-nominated-header")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    host, port = base.removeprefix("http://").rsplit(":", 1)
+    conn = HTTPConnection(host, int(port), timeout=3)
+    try:
+        conn.putrequest("GET", "/v1/health")
+        conn.putheader("Connection", "X-Authenticated-User, X-Task-ID")
+        conn.putheader("X-Authenticated-User", "spoofed-admin")
+        conn.putheader("X-Task-ID", "spoofed-task")
+        conn.endheaders()
+        response = conn.getresponse()
+        assert response.status == 200
+        assert response.read() == b"ok"
+        forwarded = {key.lower() for key in upstream.observed[0]["headers"]}
+        assert "x-authenticated-user" not in forwarded
+        assert "x-task-id" not in forwarded
+        assert "connection" not in forwarded
+        assert b"spoofed-admin" not in journal_path.read_bytes()
+        assert b"spoofed-task" not in journal_path.read_bytes()
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        conn.close()
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
