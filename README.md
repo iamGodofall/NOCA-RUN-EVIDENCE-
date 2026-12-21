@@ -130,6 +130,7 @@ The test suite covers cryptographic tampering, malformed inputs, CLI workflows, 
 
 ## Project documents
 
+- [Changelog](CHANGELOG.md)
 - [Specification](SPECIFICATION.md)
 - [Threat model](THREAT_MODEL.md)
 - [NOCA integration notes](NOCA_INTEGRATION.md)
