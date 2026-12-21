@@ -51,7 +51,7 @@ status = verify_capture_journal("capture.jsonl")
 if not status["valid"]:
     raise RuntimeError(status["errors"])
 
-run_id, events, source_summary = normalize_capture_journal("capture.jsonl")
+run_id, events, source_summary = normalize_capture_journal("capture.jsonl", run_id="noca-task-123")
 package = create_evidence(events, run_id, "private.pem")
 ```
 
