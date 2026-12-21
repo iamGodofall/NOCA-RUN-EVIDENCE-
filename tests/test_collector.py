@@ -797,3 +797,33 @@ def test_embedded_capture_verifier_enforces_collector_group_limit(tmp_path, monk
     verification = verify_evidence(package, str(public))
     assert verification["valid"] is False
     assert any("collector limit" in error for error in verification["errors"])
+
+
+def test_embedded_capture_verifier_enforces_maximum_collector_groups(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+    from noca_evidence.collector import normalize_capture_journals, verify_embedded_capture_events
+
+    paths = []
+    for index in range(33):
+        path = tmp_path / f"group-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id=f"group-collector-{index}")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="computer-controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        paths.append(path)
+
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNALS", 33)
+    _, events, _ = normalize_capture_journals(paths, run_id="noca-task-too-many-groups")
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNALS", 32)
+    status, errors = verify_embedded_capture_events([
+        {"event": event} for event in events
+    ])
+    assert status == "invalid"
+    assert any("32-group limit" in error for error in errors)
