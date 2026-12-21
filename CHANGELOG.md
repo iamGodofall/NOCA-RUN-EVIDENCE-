@@ -2,7 +2,7 @@
 
 ## 0.2.5
 
-- Add optional independent Ed25519 public-key fingerprint pinning to the verification API and CLI (`--expected-fingerprint`).
+- Add optional independent Ed25519 public-key fingerprint pinning to the verification API and CLI (`--expected-fingerprint`), plus a `fingerprint` command to display the key's SHA-256 fingerprint.
 - Reject malformed pins and verification keys that do not match the independently supplied fingerprint.
 - Document the distinction between package fingerprint consistency and an external trust anchor.
 
