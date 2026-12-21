@@ -511,6 +511,10 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
         if event_type == "host_capture_journal_header":
             saw_capture = True
             finish_group()
+            if group_index >= MAX_CAPTURE_JOURNALS:
+                errors.append(
+                    f"embedded capture journals exceed the {MAX_CAPTURE_JOURNALS}-collector limit"
+                )
             if not isinstance(payload, dict):
                 errors.append(f"host capture group {group_index} header payload is invalid")
                 continue
