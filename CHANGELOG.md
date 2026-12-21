@@ -26,6 +26,7 @@
 - Keep gateway concurrency slots reserved until buffered evidence is committed and response delivery finishes, so the configured concurrency budget bounds retained payload memory.
 - Reject duplicate Transfer-Encoding headers, non-decimal Content-Length values and malformed upstream response header names.
 - Replace broad X-header forwarding with a strict response-header allowlist. Drop arbitrary X- headers and Set-Cookie to prevent provider/controller metadata and session-cookie leakage.
+- Strip inbound API-key, cookie, access-token, session-token and forwarded-identity headers by default, alongside the existing Authorization isolation.
 - Add a streaming body-digest accumulator so host integrations can hash request/response chunks as they pass through without buffering or retaining complete payloads.
 - Allow capture-journal exchanges to accept finished digest-and-length values while preserving strict schema validation.
 - Add regression coverage for chunked digest equivalence, post-finalization update rejection, and digest-only journal export.
