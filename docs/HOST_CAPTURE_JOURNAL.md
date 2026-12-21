@@ -172,7 +172,10 @@ noca-evidence proxy \
 The gateway supports explicit route allowlists, upstream TLS verification,
 separate inbound and upstream bearer credentials, protected credential files,
 bounded request and response sizes, and journal fsync before releasing a
-complete response. It does not retry state-changing calls.
+complete response. In-flight slots remain reserved until buffered
+responses are delivered or discarded. Only selected standard response headers
+and X-Request-ID/X-RateLimit metadata are forwarded. Arbitrary X- headers and
+Set-Cookie are stripped. The gateway does not retry state-changing calls.
 
 The gateway also bounds active worker connections independently from
 in-flight upstream requests. Excess TCP connections are closed before HTTP
