@@ -21,7 +21,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - SHA-256 hash chain over ordered event records.
 - Ed25519 signature over the evidence manifest.
 - Offline verification; no hosted service required.
-- Import from one or more paginated `noca-agent events` JSON responses.
+- Import from one or more paginated `noca task events` JSON responses.
 - Read-only SQLite import from a NOCA `tasks.sqlite3` database.
 - Preservation of NOCA's original event sequence numbers, kinds, and payloads.
 - Explicitly scoped completeness claims for SQLite snapshots; CLI page imports do not claim completeness.
@@ -91,7 +91,7 @@ The handoff event reports `unchanged`, `changed`, `missing`, or `unknown`. It co
 
 ### Import exported CLI event pages
 
-Export events using NOCA's `noca-agent events` command, save the JSON responses, then pass the response files to `create-noca`:
+Export the current task-event JSON response through NOCA's public `noca task events` command while the sandbox still exists, then pass the saved response to `create-noca`:
 
 ```bash
 noca-evidence create-noca \
@@ -102,7 +102,7 @@ noca-evidence create-noca \
 
 The adapter checks task identity and strictly increasing source sequence numbers. Gaps are allowed because NOCA event sequence numbers are global to the database and other tasks can occupy intervening values. The CLI response envelope does not establish that every page was exported, so this mode records `completeness_claimed=false`.
 
-### Import directly from the SQLite task store
+### Experimental fallback: import directly from the SQLite task store
 
 ```bash
 noca-evidence create-noca-db \
@@ -114,7 +114,7 @@ noca-evidence create-noca-db \
 
 The adapter opens SQLite read-only, enables query-only mode, and reads task metadata and matching events within one read transaction. Its completeness statement is limited to all matching task rows visible in that database snapshot. It does not prove the database was authentic or unmodified before collection.
 
-See [NOCA_INTEGRATION.md](NOCA_INTEGRATION.md) for details and limitations.
+See [NOCA_INTEGRATION.md](NOCA_INTEGRATION.md) for details and limitations. The current upstream task-event export and its compatibility gaps are tracked in [docs/NOCA_WATCH.md](docs/NOCA_WATCH.md).
 
 ## Verification model
 
@@ -177,6 +177,7 @@ See [WHY_EVIDENCE.md](docs/WHY_EVIDENCE.md) for practical use cases and assuranc
 - [Specification](SPECIFICATION.md)
 - [Threat model](THREAT_MODEL.md)
 - [NOCA integration notes](NOCA_INTEGRATION.md)
+- [NOCA upstream watch](docs/NOCA_WATCH.md)
 - [Upstream research proposal](UPSTREAM_PROPOSAL.md)
 - [JSON Schema](schemas/evidence-v0.1.schema.json)
 
