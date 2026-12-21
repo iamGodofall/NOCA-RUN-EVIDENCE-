@@ -1,0 +1,10 @@
+# Merge these entries into the [services] section of the NOCA agent TOML.
+# Use a managed NOCA credential reference for auth_token_ref. Do not paste the
+# token into this file. The CA bundle must trust the gateway listener certificate.
+
+[services]
+computer_use_url = "https://target-vm.example.internal:8443/computer"
+browser_url = "https://target-vm.example.internal:8443/browser"
+terminal_use_url = "https://target-vm.example.internal:8443/terminal"
+ca_file = "/etc/ssl/certs/noca-capture-proxy-ca.pem"
+auth_token_ref = "REPLACE_WITH_MANAGED_CAPTURE_TOKEN_REFERENCE"

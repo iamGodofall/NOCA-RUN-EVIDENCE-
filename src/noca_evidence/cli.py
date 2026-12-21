@@ -2,12 +2,14 @@
 import argparse
 import json
 import sys
-from .core import create_evidence, verify_evidence, load_json, write_json
+from pathlib import Path
+from .core import create_evidence, verify_evidence, load_json, load_json_bounded, write_json
 from .signing import generate_keypair, load_public, fingerprint
 from .noca import normalize_noca_pages, normalize_noca_sqlite
 from .lite import normalize_noca_lite_sqlite
 from .artifacts import make_artifact_observation, append_artifact_observation, append_artifact_handoff_check
-from .collector import normalize_capture_journal
+from .collector import normalize_capture_journals
+from .limits import MAX_SOURCE_EXPORT_BYTES, MAX_SOURCE_EVENT_PAGES
 
 
 def main() -> None:
@@ -32,16 +34,45 @@ def main() -> None:
     create_noca_db.add_argument("--task-id", required=True)
     create_noca_db.add_argument("--output", required=True)
     create_noca_db.add_argument("--private-key", required=True)
+    create_noca_full = sub.add_parser(
+        "create-noca-evidence",
+        help="Combine a Native/Codex task snapshot with independently captured host journals",
+    )
+    create_noca_full.add_argument("--state-dir", required=True)
+    create_noca_full.add_argument("--task-id", required=True)
+    create_noca_full.add_argument(
+        "--capture-journal", required=True, nargs="+",
+        help="One or more host capture JSONL journals from model/router and target hosts",
+    )
+    create_noca_full.add_argument("--output", required=True)
+    create_noca_full.add_argument("--private-key", required=True)
     create_noca_lite = sub.add_parser("create-noca-lite", help="Import a NOCA Lite session from lite.sqlite3")
     create_noca_lite.add_argument("--state-dir", required=True, help="NOCA agent state directory containing lite.sqlite3")
     create_noca_lite.add_argument("--session-id", required=True)
     create_noca_lite.add_argument("--output", required=True)
     create_noca_lite.add_argument("--private-key", required=True)
+    create_noca_lite_full = sub.add_parser(
+        "create-noca-lite-evidence",
+        help="Combine a NOCA Lite session snapshot with independent host capture journals",
+    )
+    create_noca_lite_full.add_argument("--state-dir", required=True)
+    create_noca_lite_full.add_argument("--session-id", required=True)
+    create_noca_lite_full.add_argument(
+        "--capture-journal", required=True, nargs="+",
+        help="One or more digest-only host capture journals",
+    )
+    create_noca_lite_full.add_argument("--output", required=True)
+    create_noca_lite_full.add_argument("--private-key", required=True)
     create_capture = sub.add_parser("create-capture", help="Verify a host capture journal and package it as signed evidence")
-    create_capture.add_argument("--input", required=True, help="Digest-only host capture JSONL journal")
+    create_capture.add_argument("--input", required=True, nargs="+", help="One or more digest-only host capture JSONL journals")
     create_capture.add_argument("--output", required=True)
     create_capture.add_argument("--private-key", required=True)
     create_capture.add_argument("--run-id", default=None, help="Optional NOCA task/run correlation ID")
+    proxy = sub.add_parser("proxy", help="Run a bounded digest-only HTTP capture gateway")
+    proxy.add_argument("--config", required=True, help="Strict JSON proxy route configuration")
+    proxy.add_argument("--journal", required=True, help="New or empty capture journal JSONL path")
+    proxy.add_argument("--collector-id", default=None)
+    proxy.add_argument("--check-config", action="store_true", help="Validate and print non-secret listener/route metadata without starting")
     verify = sub.add_parser("verify")
     verify.add_argument("--input", required=True)
     verify.add_argument("--public-key", required=True)
@@ -64,6 +95,14 @@ def main() -> None:
     artifact_handoff.add_argument("--private-key", required=True)
     artifact_handoff.add_argument("--expected-fingerprint", default=None)
     artifact_handoff.add_argument("--output", required=True)
+    reconcile = sub.add_parser(
+        "reconcile",
+        help="Compare NOCA task records with independently captured host observations",
+    )
+    reconcile.add_argument("--input", required=True)
+    reconcile.add_argument("--public-key", required=True)
+    reconcile.add_argument("--expected-fingerprint", default=None)
+    reconcile.add_argument("--output", default=None, help="Optional JSON report output path")
     inspect = sub.add_parser("inspect")
     inspect.add_argument("--input", required=True)
     args = parser.parse_args()
@@ -88,7 +127,28 @@ def main() -> None:
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, "event_count": len(events)}))
         elif args.command == "create-noca":
-            raw_pages = [load_json(path) for path in args.input]
+            if len(args.input) > MAX_SOURCE_EVENT_PAGES:
+                raise ValueError(
+                    f"NOCA event import exceeds the {MAX_SOURCE_EVENT_PAGES}-page limit"
+                )
+            total_input_bytes = 0
+            raw_pages = []
+            for source_path in args.input:
+                remaining_bytes = MAX_SOURCE_EXPORT_BYTES - total_input_bytes
+                try:
+                    page, bytes_read = load_json_bounded(
+                        source_path,
+                        max_bytes=remaining_bytes,
+                    )
+                except ValueError as exc:
+                    if "JSON input exceeds" in str(exc):
+                        raise ValueError(
+                            f"NOCA event files exceed the {MAX_SOURCE_EXPORT_BYTES}-byte "
+                            f"aggregate source limit (remaining budget: {remaining_bytes} bytes)"
+                        ) from None
+                    raise
+                total_input_bytes += bytes_read
+                raw_pages.append(page)
             raw = raw_pages[0] if len(raw_pages) == 1 else raw_pages
             run_id, events, source_info = normalize_noca_pages(raw)
             package = create_evidence(events, run_id, args.private_key)
@@ -99,6 +159,24 @@ def main() -> None:
             package = create_evidence(events, run_id, args.private_key)
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
+        elif args.command == "create-noca-evidence":
+            run_id, events, task_info = normalize_noca_sqlite(args.state_dir, args.task_id)
+            capture_run_id, capture_events, capture_info = normalize_capture_journals(
+                args.capture_journal, run_id=run_id
+            )
+            if capture_run_id != run_id:
+                raise ValueError("host capture journals did not bind to the requested NOCA task ID")
+            events.extend(capture_events)
+            package = create_evidence(events, run_id, args.private_key)
+            write_json(args.output, package)
+            print(json.dumps({
+                "created": True,
+                "output": args.output,
+                "run_id": run_id,
+                "task": task_info,
+                "capture": capture_info,
+                "combined_event_count": len(events),
+            }))
         elif args.command == "artifact-capture":
             if args.input:
                 if not args.public_key:
@@ -130,17 +208,66 @@ def main() -> None:
             package = create_evidence(events, run_id, args.private_key)
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
+        elif args.command == "create-noca-lite-evidence":
+            run_id, events, session_info = normalize_noca_lite_sqlite(args.state_dir, args.session_id)
+            capture_run_id, capture_events, capture_info = normalize_capture_journals(
+                args.capture_journal, run_id=run_id
+            )
+            if capture_run_id != run_id:
+                raise ValueError("host capture journals did not bind to the requested NOCA Lite session ID")
+            events.extend(capture_events)
+            package = create_evidence(events, run_id, args.private_key)
+            write_json(args.output, package)
+            print(json.dumps({
+                "created": True,
+                "output": args.output,
+                "run_id": run_id,
+                "session": session_info,
+                "capture": capture_info,
+                "combined_event_count": len(events),
+            }))
         elif args.command == "create-capture":
-            run_id, events, source_info = normalize_capture_journal(args.input, run_id=args.run_id)
+            run_id, events, source_info = normalize_capture_journals(args.input, run_id=args.run_id)
             package = create_evidence(events, run_id, args.private_key)
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
+        elif args.command == "proxy":
+            from .gateway import CaptureProxyConfig, serve_capture_proxy
+            config = CaptureProxyConfig.load(args.config)
+            if args.check_config:
+                config.validate_runtime()
+                print(json.dumps({
+                    "valid": True,
+                    "listen_host": config.listen_host,
+                    "listen_port": config.listen_port,
+                    "tls": config.tls_certificate is not None,
+                    "route_names": [route.name for route in config.routes],
+                    "capture_types": [route.capture_type for route in config.routes],
+                }, indent=2))
+            else:
+                serve_capture_proxy(config, args.journal, collector_id=args.collector_id)
         elif args.command == "verify":
             result = verify_evidence(load_json(args.input), args.public_key,
                                      expected_fingerprint=args.expected_fingerprint)
             print(json.dumps(result, indent=2))
             if not result["valid"]:
                 sys.exit(2)
+        elif args.command == "reconcile":
+            from .reconcile import verify_and_reconcile_evidence
+            package = load_json(args.input)
+            verification, report = verify_and_reconcile_evidence(
+                package,
+                args.public_key,
+                expected_fingerprint=args.expected_fingerprint,
+            )
+            if args.output:
+                write_json(args.output, report)
+            print(json.dumps(report, indent=2))
+            if not verification["valid"]:
+                sys.exit(2)
+            exit_codes = {"inconsistent": 3, "incomplete": 4, "unknown": 5}
+            if report["status"] in exit_codes:
+                sys.exit(exit_codes[report["status"]])
         elif args.command == "inspect":
             package = load_json(args.input)
             if not isinstance(package, dict):
