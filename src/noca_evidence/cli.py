@@ -151,7 +151,7 @@ def main() -> None:
                             "source", "adapter", "adapter_format", "task_id", "session_id",
                             "capture_method", "database", "database_schema_version",
                             "session_status_at_export", "session_started_at", "session_ended_at",
-                            "session_replaced_by", "request_count", "first_request_seq", "last_request_seq",
+                            "session_replaced_by", "request_count", "error_count", "first_request_seq", "last_request_seq",
                             "response_bodies_in_source_store", "source_authenticity",
                             "task_status_at_export", "task_revision_at_export",
                             "page_count", "source_event_count", "first_source_seq",
