@@ -30,6 +30,8 @@ def main() -> None:
     verify = sub.add_parser("verify")
     verify.add_argument("--input", required=True)
     verify.add_argument("--public-key", required=True)
+    verify.add_argument("--expected-fingerprint", default=None,
+                        help="Independently trusted SHA-256 fingerprint of the Ed25519 public key")
     inspect = sub.add_parser("inspect")
     inspect.add_argument("--input", required=True)
     args = parser.parse_args()
@@ -64,7 +66,8 @@ def main() -> None:
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
         elif args.command == "verify":
-            result = verify_evidence(load_json(args.input), args.public_key)
+            result = verify_evidence(load_json(args.input), args.public_key,
+                                     expected_fingerprint=args.expected_fingerprint)
             print(json.dumps(result, indent=2))
             if not result["valid"]:
                 sys.exit(2)
