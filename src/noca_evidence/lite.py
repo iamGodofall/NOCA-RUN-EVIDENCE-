@@ -73,7 +73,7 @@ def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
             ).fetchone()
             if request_count > MAX_SOURCE_EXPORT_ROWS:
                 raise ValueError(
-                    f"NOCA Lite export exceeds the {MAX_SOURCE_EXPORT_ROWS}-record source limit"
+                    f"NOCA Lite export exceeds the source record limit of {MAX_SOURCE_EXPORT_ROWS}"
                 )
             if request_bytes > MAX_SOURCE_EXPORT_BYTES:
                 raise ValueError(
