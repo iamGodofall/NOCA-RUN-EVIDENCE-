@@ -628,3 +628,47 @@ def test_proxy_check_config_rejects_invalid_listener_tls_material(tmp_path):
     assert result.returncode == 1
     error = json.loads(result.stderr)
     assert "listener certificate and private key could not be loaded" in error["error"]
+
+
+def test_create_noca_cli_preflights_aggregate_page_file_size(tmp_path):
+    source = tmp_path / "oversized-page.json"
+    with source.open("wb") as stream:
+        stream.truncate(24 * 1024 * 1024 + 1)
+    output = tmp_path / "should-not-exist.json"
+    private = tmp_path / "private.pem"
+    public = tmp_path / "public.pem"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+
+    result = run_cli(
+        "create-noca",
+        "--input", source,
+        "--output", output,
+        "--private-key", private,
+    )
+    assert result.returncode == 1
+    error = json.loads(result.stderr)
+    assert "aggregate source limit" in error["error"]
+    assert not output.exists()
+
+
+def test_create_noca_cli_preflights_event_page_count(tmp_path):
+    pages = []
+    for index in range(33):
+        path = tmp_path / f"page-{index}.json"
+        path.write_text(
+            json.dumps({"task_id": "too-many-pages", "events": []}),
+            encoding="utf-8",
+        )
+        pages.append(path)
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    output = tmp_path / "should-not-exist.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    result = run_cli(
+        "create-noca",
+        "--input", *pages,
+        "--output", output,
+        "--private-key", private,
+    )
+    assert result.returncode == 1
+    assert "page limit" in json.loads(result.stderr)["error"]
+    assert not output.exists()
