@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -21,7 +22,6 @@ JOURNAL_FORMAT = "noca-host-capture/0.1"
 GENESIS_DOMAIN = b"NOCA-HOST-CAPTURE-GENESIS\x00v0.1\x00"
 EVENT_DOMAIN = b"NOCA-HOST-CAPTURE-EVENT\x00v0.1\x00"
 MAX_LINE_BYTES = 1024 * 1024
-_ALLOWED_CAPTURE_TYPES = {"controller_exchange", "model_exchange", "approval_decision"}
 _ALLOWED_OUTCOMES = {"response_received", "transport_error", "not_attempted"}
 
 
@@ -209,7 +209,9 @@ def _verify_capture_bytes(raw: bytes) -> dict[str, Any]:
             errors.append(f"record {index} has an invalid field set")
             continue
         current_id = record.get("collector_id")
-        if not isinstance(current_id, str) or not current_id:
+        try:
+            _safe_text(current_id, "collector_id", 128)
+        except ValueError:
             errors.append(f"record {index} has an invalid collector_id")
             continue
         if collector_id is None:
@@ -228,6 +230,10 @@ def _verify_capture_bytes(raw: bytes) -> dict[str, Any]:
             errors.append(f"record {index} event is not an object")
             continue
         try:
+            _validate_capture_event(event)
+        except (TypeError, ValueError, RecursionError) as exc:
+            errors.append(f"record {index} has an invalid capture event: {exc}")
+        try:
             expected = _event_hash(collector_id, index, previous, event)
         except (TypeError, ValueError, RecursionError) as exc:
             errors.append(f"record {index} cannot be canonically hashed: {exc}")
@@ -243,6 +249,65 @@ def _verify_capture_bytes(raw: bytes) -> dict[str, Any]:
         "final_hash": previous,
         "collector_authenticity": "not_established",
     }
+
+
+def _validate_capture_event(event: dict[str, Any]) -> None:
+    expected = {
+        "schema", "capture_type", "provenance", "boundary", "method", "path",
+        "request_sha256", "request_bytes", "response_sha256", "response_bytes",
+        "http_status", "outcome", "correlation_id", "target_label", "observed_at",
+        "elapsed_ns",
+    }
+    if set(event) != expected:
+        raise ValueError("capture event has an invalid field set")
+    if event["schema"] != JOURNAL_FORMAT or event["provenance"] != "observed":
+        raise ValueError("capture event schema or provenance is invalid")
+    if event["capture_type"] not in {"controller_exchange", "model_exchange"}:
+        raise ValueError("capture event type is invalid")
+    _safe_text(event["boundary"], "boundary", 128)
+    method = _safe_text(event["method"], "method", 16)
+    if method != method.upper() or not method.isascii() or not method.isalpha():
+        raise ValueError("capture event method is invalid")
+    path = _safe_text(event["path"], "path", 2048)
+    if not path.startswith("/") or path.startswith("//") or "?" in path or "#" in path:
+        raise ValueError("capture event path is invalid")
+    for digest_field, size_field in (
+        ("request_sha256", "request_bytes"),
+        ("response_sha256", "response_bytes"),
+    ):
+        digest = event[digest_field]
+        size = event[size_field]
+        if digest is None:
+            if size is not None:
+                raise ValueError(f"{size_field} must be null when {digest_field} is null")
+        elif not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+            raise ValueError(f"{digest_field} must be lowercase SHA-256 hex or null")
+        if size is not None and (isinstance(size, bool) or not isinstance(size, int) or size < 0):
+            raise ValueError(f"{size_field} must be a non-negative integer or null")
+    outcome = event["outcome"]
+    status = event["http_status"]
+    if outcome not in _ALLOWED_OUTCOMES:
+        raise ValueError("capture event outcome is invalid")
+    if outcome == "response_received":
+        if isinstance(status, bool) or not isinstance(status, int) or not 100 <= status <= 599:
+            raise ValueError("response_received requires a valid HTTP status")
+        if event["response_sha256"] is None:
+            raise ValueError("response_received requires a response digest")
+    elif status is not None:
+        raise ValueError("status must be null without a received response")
+    if outcome == "not_attempted" and event["response_sha256"] is not None:
+        raise ValueError("not_attempted cannot contain a response digest")
+    for field, maximum in (("correlation_id", 256), ("target_label", 128)):
+        value = event[field]
+        if value is not None:
+            _safe_text(value, field, maximum)
+    timestamp = _safe_text(event["observed_at"], "observed_at", 64)
+    parsed_timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    if parsed_timestamp.tzinfo is None:
+        raise ValueError("observed_at must include a timezone")
+    elapsed = event["elapsed_ns"]
+    if elapsed is not None and (isinstance(elapsed, bool) or not isinstance(elapsed, int) or elapsed < 0):
+        raise ValueError("elapsed_ns must be a non-negative integer or null")
 
 
 def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
