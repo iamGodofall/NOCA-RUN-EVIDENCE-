@@ -33,13 +33,21 @@ func TestFloatCanonicalizationRejectsOverflowAndNonFinite(t *testing.T) {
 }
 
 func TestLiteralSurrogateEscapeTextIsPreserved(t *testing.T) {
-    for _, raw := range []string{`"\\\\ud800"`, `"prefix \\\\udc00 suffix"`} {
-        value, err := decodeStrict([]byte(raw))
+    cases := []struct {
+        raw  string
+        want string
+    }{
+        {`"\\ud800"`, `\ud800`},
+        {`"prefix \\udc00 suffix"`, `prefix \udc00 suffix`},
+    }
+    for _, test := range cases {
+        value, err := decodeStrict([]byte(test.raw))
         if err != nil {
-            t.Fatalf("literal surrogate-looking text rejected: %s: %v", raw, err)
+            t.Fatalf("literal surrogate-looking text rejected: %s: %v", test.raw, err)
         }
-        if _, ok := value.(string); !ok {
-            t.Fatalf("expected string value, got %T", value)
+        got, ok := value.(string)
+        if !ok || got != test.want {
+            t.Fatalf("literal escape text mismatch: got=%q want=%q", got, test.want)
         }
     }
 }
