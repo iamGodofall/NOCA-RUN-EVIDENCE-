@@ -23,10 +23,10 @@ exact tested commit.
 
 ## Companion test matrix
 
-| Resource limits | 64 MiB standalone JSON/evidence input, 24 MiB source export aggregate, 25,000 SQLite source rows, 32 CLI event pages, 16 MiB per capture journal, 24 MiB combined journal bytes, 25,000 aggregate capture records and 32 collectors | Limits are tested with boundary and oversized fixtures |
-| Key and output files | 64 KiB key-file cap, no-follow private-key reads where supported, owner-only POSIX permissions, exclusive key creation and atomic owner-only evidence output | Windows ACL configuration and production key custody require deployment review |
 | Component | Automated validation | Live validation |
 |---|---|---|
+| Resource limits | 64 MiB standalone JSON/evidence input, 24 MiB source export aggregate, 25,000 SQLite/source event rows, 32 CLI event pages, 16 MiB per capture journal, 24 MiB combined journal bytes, 25,000 aggregate capture records, 32 collectors and 55,000 outer evidence events | Boundary and oversized fixtures in CI |
+| Key and output files | 64 KiB key-file cap, no-follow private-key reads where supported, owner-only POSIX permissions, exclusive key creation and atomic owner-only evidence output | Windows ACL configuration and production key custody require deployment review |
 | Python package | Python 3.10, 3.11, 3.12 and 3.13 compile and full pytest suite | Clean wheel install and CLI smoke test are required by the distribution job |
 | Evidence package v0.1 | Python creation and verification, malformed input and tamper tests | Independent machine rehearsal still required |
 | Go verifier | Go 1.23 compiler, go vet, test suite and standalone binary build | Independent machine rehearsal still required |
