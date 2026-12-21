@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.2.2
+
+- Support importing multiple NOCA CLI page files directly with `create-noca --input page1.json page2.json`.
+- Return structured verification errors for malformed, non-integer, boolean, or unhashable event sequence values rather than raising an unexpected exception.
+- Add regression coverage for multi-file pagination and malformed sequence inputs.
+- Correct the SQLite CLI examples to use the implemented `--state-dir` option.
+- Clarify that tests use synthetic NOCA fixtures and do not establish live-installation compatibility.
+
+## 0.2.1
+
+- Initial public companion implementation with SHA-256 event chaining, Ed25519 manifest signatures, offline verification, and NOCA CLI/SQLite adapters.
