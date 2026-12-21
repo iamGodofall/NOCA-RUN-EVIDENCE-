@@ -1,0 +1,319 @@
+package main
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const (
+	hostCaptureFormat       = "noca-host-capture/0.1"
+	hostCaptureGenesisDomain = "NOCA-HOST-CAPTURE-GENESIS\x00v0.1\x00"
+	hostCaptureEventDomain   = "NOCA-HOST-CAPTURE-EVENT\x00v0.1\x00"
+)
+
+var lowerSHA256 = regexp.MustCompile("^[0-9a-f]{64}$")
+
+func safeCaptureString(value any, field string, maximum int) (string, error) {
+	textValue, ok := str(value)
+	if !ok || textValue == "" || len([]rune(textValue)) > maximum {
+		return "", fmt.Errorf("%s must be a non-empty string of at most %d characters", field, maximum)
+	}
+	for _, r := range textValue {
+		if r < 32 || r == 127 {
+			return "", fmt.Errorf("%s contains a control character", field)
+		}
+	}
+	return textValue, nil
+}
+
+func nullableDigestAndSize(event map[string]any, digestField, sizeField string) error {
+	digest := event[digestField]
+	size := event[sizeField]
+	if (digest == nil) != (size == nil) {
+		return fmt.Errorf("%s and %s must both be null or both be present", digestField, sizeField)
+	}
+	if digest != nil {
+		textValue, ok := str(digest)
+		if !ok || !lowerSHA256.MatchString(textValue) {
+			return fmt.Errorf("%s must be lowercase SHA-256 hex or null", digestField)
+		}
+	}
+	if size != nil {
+		n, ok := integer(size)
+		if !ok || n < 0 {
+			return fmt.Errorf("%s must be a non-negative integer or null", sizeField)
+		}
+	}
+	return nil
+}
+
+func validateHostCaptureEvent(event map[string]any) error {
+	fields := []string{
+		"schema", "capture_type", "provenance", "boundary", "method", "path",
+		"request_sha256", "request_bytes", "response_sha256", "response_bytes",
+		"http_status", "outcome", "correlation_id", "target_label", "observed_at",
+		"elapsed_ns",
+	}
+	if !exactKeys(event, fields...) {
+		return fmt.Errorf("capture event has an invalid field set")
+	}
+	if event["schema"] != hostCaptureFormat || event["provenance"] != "observed" {
+		return fmt.Errorf("capture event schema or provenance is invalid")
+	}
+	captureType, ok := str(event["capture_type"])
+	if !ok || (captureType != "controller_exchange" && captureType != "model_exchange") {
+		return fmt.Errorf("capture event type is invalid")
+	}
+	if _, err := safeCaptureString(event["boundary"], "boundary", 128); err != nil {
+		return err
+	}
+	method, err := safeCaptureString(event["method"], "method", 16)
+	if err != nil {
+		return err
+	}
+	if method != strings.ToUpper(method) {
+		return fmt.Errorf("capture event method is invalid")
+	}
+	for _, b := range []byte(method) {
+		if !((b >= 'A' && b <= 'Z')) {
+			return fmt.Errorf("capture event method is invalid")
+		}
+	}
+	path, err := safeCaptureString(event["path"], "path", 2048)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.ContainsAny(path, "?#") {
+		return fmt.Errorf("capture event path is invalid")
+	}
+	if err := nullableDigestAndSize(event, "request_sha256", "request_bytes"); err != nil {
+		return err
+	}
+	if err := nullableDigestAndSize(event, "response_sha256", "response_bytes"); err != nil {
+		return err
+	}
+
+	outcome, ok := str(event["outcome"])
+	if !ok {
+		return fmt.Errorf("capture event outcome is invalid")
+	}
+	statusRaw := event["http_status"]
+	var status int64
+	if statusRaw != nil {
+		var statusOK bool
+		status, statusOK = integer(statusRaw)
+		if !statusOK {
+			return fmt.Errorf("capture event HTTP status is invalid")
+		}
+	}
+	switch outcome {
+	case "response_received":
+		if status < 100 || status > 599 || event["http_status"] == nil {
+			return fmt.Errorf("response_received requires a valid HTTP status")
+		}
+		if event["response_sha256"] == nil {
+			return fmt.Errorf("response_received requires a response digest")
+		}
+	case "transport_error":
+		if event["http_status"] != nil {
+			return fmt.Errorf("status must be null without a received response")
+		}
+		if event["response_sha256"] != nil {
+			return fmt.Errorf("transport_error cannot contain a received response digest")
+		}
+	case "not_attempted":
+		if event["http_status"] != nil {
+			return fmt.Errorf("status must be null without a received response")
+		}
+		if event["request_sha256"] != nil || event["response_sha256"] != nil {
+			return fmt.Errorf("not_attempted cannot contain transmitted request or response digests")
+		}
+	default:
+		return fmt.Errorf("capture event outcome is invalid")
+	}
+
+	for _, item := range []struct {
+		field string
+		max   int
+	}{{"correlation_id", 256}, {"target_label", 128}} {
+		value := event[item.field]
+		if value != nil {
+			if _, err := safeCaptureString(value, item.field, item.max); err != nil {
+				return err
+			}
+		}
+	}
+	timestamp, err := safeCaptureString(event["observed_at"], "observed_at", 64)
+	if err != nil {
+		return err
+	}
+	if _, err := time.Parse(time.RFC3339Nano, timestamp); err != nil {
+		return fmt.Errorf("observed_at must be an ISO-8601 timestamp with timezone")
+	}
+	if event["elapsed_ns"] != nil {
+		elapsed, ok := integer(event["elapsed_ns"])
+		if !ok || elapsed < 0 {
+			return fmt.Errorf("elapsed_ns must be a non-negative integer or null")
+		}
+	}
+	return nil
+}
+
+func validateHostCaptureRecord(record map[string]any, expectedCollector string, expectedSequence int64, previousHash string) (string, error) {
+	if !exactKeys(record, "collector_id", "sequence", "previous_hash", "event", "record_hash") {
+		return "", fmt.Errorf("record fields do not match host capture v0.1")
+	}
+	collectorID, err := safeCaptureString(record["collector_id"], "collector_id", 128)
+	if err != nil {
+		return "", err
+	}
+	if expectedCollector != "" && collectorID != expectedCollector {
+		return "", fmt.Errorf("record changes collector_id")
+	}
+	sequence, ok := integer(record["sequence"])
+	if !ok || sequence != expectedSequence {
+		return "", fmt.Errorf("record sequence mismatch")
+	}
+	if record["previous_hash"] != previousHash {
+		return "", fmt.Errorf("record previous_hash mismatch")
+	}
+	event, ok := obj(record["event"])
+	if !ok {
+		return "", fmt.Errorf("record event must be an object")
+	}
+	if err := validateHostCaptureEvent(event); err != nil {
+		return "", err
+	}
+	body := map[string]any{
+		"format": hostCaptureFormat,
+		"collector_id": collectorID,
+		"sequence": record["sequence"],
+		"previous_hash": previousHash,
+		"event": event,
+	}
+	canonicalBody, err := canonical(body)
+	if err != nil {
+		return "", err
+	}
+	calculated := sha(append([]byte(hostCaptureEventDomain), canonicalBody...))
+	supplied, ok := str(record["record_hash"])
+	if !ok || !lowerSHA256.MatchString(supplied) || supplied != calculated {
+		return "", fmt.Errorf("record hash mismatch")
+	}
+	return calculated, nil
+}
+
+// verifyEmbeddedHostCapture checks the second, collector-local hash chain
+// embedded inside an ordinary noca-evidence/0.1 package. The outer Ed25519
+// signature does not substitute for this independent inner-chain validation.
+func verifyEmbeddedHostCapture(events []any) (string, []string) {
+	var header map[string]any
+	var headerPayload map[string]any
+	var collectorID string
+	var previousHash string
+	var recordCount int64
+	var observationCount int64
+	errorsOut := []string{}
+
+	for index, raw := range events {
+		outer, ok := obj(raw)
+		if !ok {
+			continue
+		}
+		event, ok := obj(outer["event"])
+		if !ok {
+			continue
+		}
+		eventType, _ := str(event["event_type"])
+		payload, _ := obj(event["payload"])
+
+		switch eventType {
+		case "host_capture_journal_header":
+			if header != nil {
+				errorsOut = append(errorsOut, "multiple host capture journal headers")
+				continue
+			}
+			if observationCount != 0 {
+				errorsOut = append(errorsOut, "host capture journal header appears after observations")
+			}
+			header = event
+			if payload == nil || !exactKeys(payload,
+				"journal_format", "collector_id", "record_count", "journal_final_hash",
+				"journal_integrity", "collector_authenticity", "payload_retention") {
+				errorsOut = append(errorsOut, "host capture journal header has an invalid field set")
+				continue
+			}
+			formatValue, _ := str(payload["journal_format"])
+			if formatValue != hostCaptureFormat {
+				errorsOut = append(errorsOut, "unsupported host capture journal format")
+			}
+			collectorID, _ = str(payload["collector_id"])
+			if _, err := safeCaptureString(collectorID, "collector_id", 128); err != nil {
+				errorsOut = append(errorsOut, "host capture header has an invalid collector_id")
+			}
+			var countOK bool
+			recordCount, countOK = integer(payload["record_count"])
+			if !countOK || recordCount < 1 {
+				errorsOut = append(errorsOut, "host capture header has an invalid record_count")
+			}
+			finalHash, finalOK := str(payload["journal_final_hash"])
+			if !finalOK || !lowerSHA256.MatchString(finalHash) {
+				errorsOut = append(errorsOut, "host capture header has an invalid final hash")
+			}
+			if payload["journal_integrity"] != "verified" ||
+				payload["collector_authenticity"] != "not_established" ||
+				payload["payload_retention"] != "digest_only" {
+				errorsOut = append(errorsOut, "host capture header assurance fields are invalid")
+			}
+			previousHash = sha([]byte(hostCaptureGenesisDomain + collectorID))
+		case "host_capture_observation":
+			if header == nil || headerPayload == nil && payload == nil {
+				// The second clause catches malformed observation payloads while
+				// keeping a missing header explicit.
+				if header == nil {
+					errorsOut = append(errorsOut, "host capture observation appears without a header")
+				}
+			}
+			if payload == nil || !exactKeys(payload, "collector_record") {
+				errorsOut = append(errorsOut, fmt.Sprintf("host capture observation %d has an invalid payload", index))
+				continue
+			}
+			record, ok := obj(payload["collector_record"])
+			if !ok {
+				errorsOut = append(errorsOut, fmt.Sprintf("host capture observation %d record is not an object", index))
+				continue
+			}
+			calculated, err := validateHostCaptureRecord(record, collectorID, observationCount, previousHash)
+			if err != nil {
+				errorsOut = append(errorsOut, fmt.Sprintf("host capture observation %d: %v", index, err))
+				continue
+			}
+			previousHash = calculated
+			observationCount++
+		}
+	}
+
+	hasHeader := header != nil
+	if !hasHeader && observationCount == 0 {
+		return "not_present", nil
+	}
+	if !hasHeader {
+		return "invalid", append(errorsOut, "host capture observations are missing their header")
+	}
+	headerPayload, _ = obj(header["payload"])
+	if headerPayload == nil {
+		return "invalid", append(errorsOut, "host capture header payload is invalid")
+	}
+	if recordCount != observationCount {
+		errorsOut = append(errorsOut, "host capture record_count does not match observations")
+	}
+	if headerPayload["journal_final_hash"] != previousHash {
+		errorsOut = append(errorsOut, "host capture final hash does not match observations")
+	}
+	if len(errorsOut) != 0 {
+		return "invalid", errorsOut
+	}
+	return "verified", nil
+}
