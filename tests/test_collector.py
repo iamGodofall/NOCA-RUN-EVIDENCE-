@@ -149,3 +149,55 @@ def test_invalid_path_and_capture_type_rejected(tmp_path):
         journal.append_exchange(capture_type="controller_exchange", path="//evil.test/path", **common)
     with pytest.raises(ValueError):
         journal.append_exchange(capture_type="approval_decision", path="/approve", **common)
+
+
+def test_capture_journal_exports_to_signed_evidence(tmp_path):
+    from noca_evidence.collector import normalize_capture_journal
+    from noca_evidence.core import create_evidence, verify_evidence
+    from noca_evidence.signing import generate_keypair
+
+    journal_path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="collector-signed-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="terminal-controller",
+        method="POST",
+        path="/execute",
+        request_body=b"command",
+        response_body=b"completed",
+        outcome="response_received",
+        status_code=200,
+    )
+    run_id, events, source = normalize_capture_journal(journal_path)
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    generate_keypair(str(private_key), str(public_key))
+    package = create_evidence(events, run_id, str(private_key))
+    result = verify_evidence(package, str(public_key))
+    assert result["valid"] is True
+    assert result["source_authenticity"] == "not_established"
+    assert source["capture_record_count"] == 1
+    assert events[0]["event_type"] == "host_capture_journal_header"
+    assert events[1]["payload"]["collector_record"]["event"]["provenance"] == "observed"
+
+
+def test_invalid_capture_journal_cannot_be_exported(tmp_path):
+    from noca_evidence.collector import normalize_capture_journal
+
+    journal_path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="collector-tamper-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="browser-controller",
+        method="GET",
+        path="/",
+        request_body=None,
+        response_body=b"page",
+        outcome="response_received",
+        status_code=200,
+    )
+    record = json.loads(journal_path.read_text())
+    record["event"]["response_bytes"] = 999
+    journal_path.write_text(json.dumps(record) + "\\n")
+    with pytest.raises(ValueError, match="verification failed"):
+        normalize_capture_journal(journal_path)
