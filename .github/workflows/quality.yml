@@ -41,6 +41,10 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -55,6 +59,8 @@ jobs:
       - name: Build standalone verifier
         working-directory: go-verifier
         run: go build -trimpath -buildvcs=false -o noca-evidence-verify ./cmd/noca-evidence-verify
+      - name: Exercise the built Go verifier CLI
+        run: python scripts/verify_cli_smoke.py --binary go-verifier/noca-evidence-verify
 
   native-platform:
     name: Native Windows and macOS compatibility
@@ -97,6 +103,7 @@ jobs:
           if [[ "$RUNNER_OS" == "Windows" ]]; then suffix=".exe"; fi
           (cd go-verifier && go build -trimpath -buildvcs=false -o "../noca-evidence-verify${suffix}" ./cmd/noca-evidence-verify)
           test -s "noca-evidence-verify${suffix}"
+          python scripts/verify_cli_smoke.py --binary "noca-evidence-verify${suffix}"
 
   package:
     name: Build and install distribution

@@ -70,9 +70,18 @@ with CGO disabled:
 | macOS Apple Silicon | `noca-evidence-verify-darwin-arm64` |
 
 Each binary is cross-compiled in CI and checked for embedded Go build metadata.
-The build matrix is not a substitute for running the executable on each target
-operating system. Native execution, packaging and OS-specific filesystem
-behavior still require platform rehearsal.
+The Linux, Windows and macOS CI jobs also execute the locally built native
+verifier against a checked-in Python-signed golden package. The smoke test
+confirms that a correct independently supplied fingerprint is accepted, that
+a wrong fingerprint is rejected with a failing exit status, and that a
+modified package is rejected. This exercises the actual CLI process and JSON
+result contract on all three operating systems, rather than only calling
+internal Go functions.
+
+The other cross-compiled architecture combinations are format/build checked,
+not executed on every target architecture. ARM64 execution and platform-
+specific filesystem/ACL behavior still require dedicated target hardware or
+virtual-machine rehearsals.
 
 On Windows PowerShell:
 
