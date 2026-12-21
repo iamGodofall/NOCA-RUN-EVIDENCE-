@@ -330,3 +330,37 @@ def test_opaque_identifier_hashing_handles_lone_surrogates():
     assert len(digest) == 64
     assert digest == _opaque_id(malformed)
     assert all(character in "0123456789abcdef" for character in digest)
+
+def test_reconcile_rejects_malformed_event_envelopes(tmp_path):
+    package, _, _ = build_package(tmp_path)
+    events = [record["event"] for record in package["events"]]
+    events.append({"payload": {"unclassified": True}})
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    resigned = create_evidence(events, package["run_id"], str(private_key))
+    verified = verify_evidence(resigned, str(public_key))
+    assert verified["valid"] is True
+
+    report = reconcile_evidence(resigned, verified)
+
+    assert report["status"] == "inconsistent"
+    assert any(item["code"] == "MALFORMED_EVIDENCE_EVENT" for item in report["findings"])
+
+
+def test_reconcile_rejects_missing_payload_for_known_event_type(tmp_path):
+    package, _, _ = build_package(tmp_path)
+    events = [record["event"] for record in package["events"]]
+    events.append({"event_type": "noca_event"})
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    resigned = create_evidence(events, package["run_id"], str(private_key))
+    verified = verify_evidence(resigned, str(public_key))
+    assert verified["valid"] is True
+
+    report = reconcile_evidence(resigned, verified)
+
+    assert report["status"] == "inconsistent"
+    assert any(
+        item["code"] == "MALFORMED_EVIDENCE_EVENT_PAYLOAD"
+        for item in report["findings"]
+    )
