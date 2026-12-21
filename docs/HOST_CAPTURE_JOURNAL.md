@@ -33,8 +33,9 @@ use route templates and must not place secrets in path segments, labels, or
 correlation IDs.
 
 Each record has a collector-local sequence and a domain-separated SHA-256
-chain. Appends are serialized among threads using one journal object, flushed,
-and fsynced. Use one writer process per journal file. Existing non-empty files
+chain. The journal uses strict LF-only JSONL framing; CR and CRLF separators
+are rejected to avoid ambiguous record boundaries. Appends are serialized
+among threads using one journal object, flushed, and fsynced. Use one writer process per journal file. Existing non-empty files
 are deliberately refused: automatic append/recovery is not implemented, so a
 possibly truncated or attacker-modified journal cannot silently become a
 trusted continuation.
