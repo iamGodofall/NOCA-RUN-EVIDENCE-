@@ -2,6 +2,8 @@
 
 ## 0.6.1 (unreleased)
 
+- Make prebuilt-wheel installation and checksum verification instructions cross-platform, including Windows PowerShell and macOS-compatible Python hashing.
+
 - Document a prebuilt-wheel installation path, package checksum verification and a separate editable development install path.
 
 - Verify the published SLSA provenance and CycloneDX SBOM attestations in the main workflow using the GitHub CLI and the expected signer workflow identity.
