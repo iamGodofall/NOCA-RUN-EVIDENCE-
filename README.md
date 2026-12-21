@@ -1,10 +1,10 @@
 # NOCA Run Evidence
 
-**Independent, offline-verifiable evidence envelopes for NOCA computer-agent runs.**
+**Independent, offline-first evidence and provenance infrastructure for computer-use agents.**
 
-NOCA Run Evidence packages exported agent events into a tamper-evident record using a SHA-256 hash chain and an Ed25519 signature. It includes adapters for NOCA's documented event CLI output and SQLite task store.
+NOCA Run Evidence combines imported NOCA task/session records, independently captured host-side HTTP observations, approval records available in the source store, and artifact byte-digest checks into portable signed evidence packages. It provides offline Python and Go verification plus semantic reconciliation across the evidence sources.
 
-> **Project status:** experimental companion tooling, version 0.6.0. This is an independent community project—not an official NVIDIA product, integration, or endorsement. Synthetic fixtures and regression tests target the documented interfaces; live-installation compatibility has not yet been verified.
+> **Project status:** experimental development branch. Package metadata remains at 0.6.0 while the unreleased 0.6.1 work is being validated. The project is independent and is not an official NVIDIA product, integration or endorsement. Synthetic fixtures and mock-service tests pass across the supported Python matrix and the Go verifier. Live NOCA and target-VM compatibility has not yet been verified.
 
 ## Why this exists
 
@@ -23,7 +23,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Offline verification; no hosted service required.
 - Independent standard-library Go verifier for the v0.1 evidence format; no third-party Go modules. It also independently validates the embedded host-capture hash chain and event semantics.
 - Import from operator-supplied `noca task events` JSON responses; multiple files can be combined when their source sequence numbers are strictly increasing (this is not a claim of upstream pagination support).
-- Read-only SQLite import from NOCA Native/Codex `tasks.sqlite3` and Lite `lite.sqlite3` databases.
+- Read-only SQLite import from NOCA Native/Codex `tasks.sqlite3` and Lite `lite.sqlite3` databases, with separate one-command package builders for each source mode.
 - Native/Codex task snapshots covering task metadata, every step revision, request records, approval payloads and decisions, and ordered task events.
 - Preservation of NOCA's original event sequence numbers, kinds, payloads, and complete CLI event objects.
 - Explicitly scoped completeness claims for SQLite snapshots; CLI event imports do not claim authenticated completeness.
@@ -33,6 +33,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Published canonical JSON and complete hash-chain vectors with exact preimages and SHA-256 digests.
 - Signed artifact byte-digest observations and signed handoff rechecks that report unchanged, changed, missing, or unknown.
 - Digest-only host capture journal and bounded HTTP capture gateway for model/controller exchanges. Protected credential files support per-request token rotation. Multiple host journals retain separate collector chains inside one signed run package. Python and the independent Go verifier revalidate every nested chain after signing. Incomplete upstream responses are explicitly marked and are never reported as fully captured.
+- Semantic reconciliation across Native/Codex records, Lite sessions, host capture groups and artifact handoff checks, with explicit `corroborated`, `inconsistent`, `incomplete` and `unknown` outcomes.
 - JSON Schema and documented threat model.
 
 ## Independent Go verification
@@ -346,8 +347,10 @@ See [WHY_EVIDENCE.md](docs/WHY_EVIDENCE.md) for practical use cases and assuranc
 - [Threat model](THREAT_MODEL.md)
 - [NOCA integration notes](NOCA_INTEGRATION.md)
 - [NOCA upstream watch](docs/NOCA_WATCH.md)
-- [External capture research and implementation direction](docs/EXTERNAL_CAPTURE_RESEARCH.md)
+- [External capture research and implementation status](docs/EXTERNAL_CAPTURE_RESEARCH.md)
+- [NOCA Model Router and controller gateway integration](docs/NOCA_PROXY_INTEGRATION.md)
 - [Host-side capture journal: API, CLI and assurance limits](docs/HOST_CAPTURE_JOURNAL.md)
+- [Semantic evidence reconciliation](docs/RECONCILIATION.md)
 - [Upstream research proposal](UPSTREAM_PROPOSAL.md)
 - [JSON Schema](schemas/evidence-v0.1.schema.json)
 
