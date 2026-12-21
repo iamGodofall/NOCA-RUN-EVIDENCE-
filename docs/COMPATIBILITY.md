@@ -47,7 +47,7 @@ cross-compiled and format-checked, not executed by the current native CI jobs.
   autobuild with Go 1.27.5.
 - `pip-audit` 2.10.1 audits the installed Python project environment.
   A clean audit is required before distribution packaging.
-- `govulncheck` 1.1.4 scans reachable vulnerabilities in the Go verifier
+- `govulncheck` 1.11.0 scans reachable vulnerabilities in the Go verifier
   and its standard-library dependencies.
 - Dependabot checks pip, Go modules and GitHub Actions weekly. Non-major
   updates are grouped to keep routine maintenance reviewable.

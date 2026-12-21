@@ -59,7 +59,7 @@ jobs:
       - name: Scan reachable Go vulnerabilities
         working-directory: go-verifier
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           "$(go env GOPATH)/bin/govulncheck" ./...
       - name: Build standalone verifier
         working-directory: go-verifier
@@ -125,8 +125,29 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install . "pip-audit==2.10.1"
-      - name: Audit installed Python environment
-        run: pip-audit --strict
+      - name: Build installed third-party dependency manifest
+        run: |
+          python - <<'PY'
+          import re
+          from importlib.metadata import distributions
+          from pathlib import Path
+
+          requirements = []
+          for dist in distributions():
+              name = dist.metadata.get("Name", "")
+              canonical = re.sub(r"[-_.]+", "-", name).lower()
+              if canonical == "noca-run-evidence":
+                  continue
+              requirements.append(f"{canonical}=={dist.version}")
+
+          target = Path("/tmp/noca-audit-requirements.txt")
+          target.write_text("\\n".join(sorted(set(requirements))) + "\\n", encoding="utf-8")
+          if not requirements:
+              raise SystemExit("No installed third-party dependencies were found")
+          print(f"Auditing {len(set(requirements))} installed third-party distributions")
+          PY
+      - name: Audit installed Python dependencies
+        run: pip-audit --strict --requirement /tmp/noca-audit-requirements.txt
 
   package:
     name: Build and install distribution

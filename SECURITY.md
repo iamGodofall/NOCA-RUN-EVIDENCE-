@@ -41,7 +41,7 @@ before relying on generated evidence.
 Pull requests and main-branch updates run CodeQL analysis for Python and Go.
 The quality workflow audits the installed Python environment against the
 Python Packaging Advisory Database using pinned pip-audit 2.10.1, and scans
-reachable Go vulnerabilities using govulncheck 1.1.4. Distribution packaging
+reachable Go vulnerabilities using govulncheck 1.11.0. Distribution packaging
 is gated on a clean Python dependency audit. Dependabot checks Python,
 Go-module and GitHub Actions dependencies weekly.
 
