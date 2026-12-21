@@ -2,6 +2,8 @@
 
 ## 0.6.1 (unreleased)
 
+- Verify the published SLSA provenance and CycloneDX SBOM attestations in the main workflow using the GitHub CLI and the expected signer workflow identity.
+
 - Document commands for consumers to verify SLSA build provenance and CycloneDX SBOM attestations using the GitHub CLI.
 
 - Fix deterministic CycloneDX SBOM serialization so the emitted JSON has a real trailing newline and remains parseable before attestation.
