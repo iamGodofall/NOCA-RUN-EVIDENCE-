@@ -835,6 +835,7 @@ def test_embedded_capture_verifier_enforces_maximum_collector_groups(tmp_path, m
     [
         "2026-12-21T12:34:56Z",
         "2026-12-21T12:34:56.123456789+02:00",
+        "2026-12-21T12:34:56.12345678901234567890Z",
         "2026-12-21T12:34:56-05:30",
     ],
 )
@@ -866,7 +867,8 @@ def test_capture_event_accepts_rfc3339_timestamps(tmp_path, timestamp):
         "2026-12-21T12:34:56",
         "2026-12-21t12:34:56z",
         "2026-12-21T12:34:56+0000",
-        "2026-12-21T12:34:56.12345678901234567890Z",
+        "2026-12-21T12:34:56+24:00",
+        "2026-12-21T12:34:56+23:60",
     ],
 )
 def test_capture_event_rejects_non_rfc3339_timestamp_forms(tmp_path, timestamp):
