@@ -21,8 +21,12 @@ def _strict_json(value: str) -> Any:
 
 def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
     """Import one Lite session and all request rows visible in one DB snapshot."""
-    if not isinstance(session_id, str) or not session_id.strip():
-        raise ValueError("session_id must be a non-empty string")
+    if (
+        not isinstance(session_id, str)
+        or not session_id.strip()
+        or len(session_id.encode("utf-8", errors="strict")) > 256
+    ):
+        raise ValueError("session_id must be a non-empty string of at most 256 UTF-8 bytes")
 
     db_path = Path(state_dir).expanduser().resolve() / "lite.sqlite3"
     if not db_path.is_file():
@@ -66,6 +70,7 @@ def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
                        COUNT(*),
                        COALESCE(SUM(CASE WHEN error IS NOT NULL OR COALESCE(status_code, 0) >= 400 THEN 1 ELSE 0 END), 0),
                        COALESCE(SUM(
+                           length(CAST(session_id AS BLOB)) +
                            length(CAST(started_at AS BLOB)) +
                            length(CAST(service AS BLOB)) +
                            length(CAST(method AS BLOB)) +
