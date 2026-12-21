@@ -4,7 +4,7 @@
 
 NOCA Run Evidence combines imported NOCA task/session records, independently captured host-side HTTP observations, approval records available in the source store, and artifact byte-digest checks into portable signed evidence packages. It provides offline Python and Go verification plus semantic reconciliation across the evidence sources.
 
-> **Project status:** experimental 0.6.1 release candidate. Automated validation passed on commit `97da972f35a8ed0ec6fa9db2d7bd26044f9567b7`: 305 tests on each of Python 3.10, 3.11, 3.12 and 3.13, independent Go verification, and source/wheel build plus clean-install checks. The project is independent and is not an official NVIDIA product, integration or endorsement. Live NOCA, target-VM, OpenShell bypass and separate-host rehearsals remain unverified release gates. Package metadata remains at 0.6.0 until a release is approved.
+> **Project status:** experimental 0.6.1 release candidate. Automated validation passed on commit `49ae9a5bdd79751285067ecdd281e38af895a902`: 305 tests on each of Python 3.10, 3.11, 3.12 and 3.13, independent Go verification, and source/wheel build plus clean-install checks. The project is independent and is not an official NVIDIA product, integration or endorsement. Live NOCA, target-VM, OpenShell bypass and separate-host rehearsals remain unverified release gates. Package metadata remains at 0.6.0 until a release is approved.
 
 ## Why this exists
 
