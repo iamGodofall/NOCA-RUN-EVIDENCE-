@@ -2,6 +2,8 @@
 
 ## 0.6.1 (unreleased)
 
+- Add cross-runtime JSON parser vectors proving escaped literal text such as `\\ud800` is preserved while actual unpaired surrogate escapes are rejected.
+
 - Align the independent Go JSON parser with Python's exact 1,000-container nesting boundary. Both accept 1,000 nested containers and reject 1,001, with explicit cross-runtime boundary regression tests.
 
 - Align Python and Go collector-group accounting for malformed headers and emit one bounded group-limit diagnostic even when hostile input contains many excess headers.
