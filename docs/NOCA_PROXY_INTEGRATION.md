@@ -161,8 +161,13 @@ policy tests exist, the collector's coverage claim is unknown, not complete.
 ## 4. Streaming and size limits
 
 The gateway currently buffers a complete response in memory, hashes it, fsyncs
-the journal record, then releases the response to the caller. This preserves
-response bytes and SSE framing, but it does not preserve time-to-first-token.
+the journal record, then releases the response to the caller. The in-flight
+request slot remains reserved until buffered response delivery or discard,
+keeping retained payload memory within the configured concurrency budget.
+Only a strict set of standard response headers and selected X-Request-ID and
+X-RateLimit headers are forwarded. Arbitrary X- headers and Set-Cookie are
+stripped. This preserves response bytes and SSE framing, but does not preserve
+time-to-first-token.
 Streaming responses are therefore not suitable for latency-sensitive model
 routes yet. Keep NOCA's streaming mode disabled for the capture route until a
 streaming capture design is implemented and tested.
