@@ -351,6 +351,7 @@ See [WHY_EVIDENCE.md](docs/WHY_EVIDENCE.md) for practical use cases and assuranc
 - [NOCA Model Router and controller gateway integration](docs/NOCA_PROXY_INTEGRATION.md)
 - [Host-side capture journal: API, CLI and assurance limits](docs/HOST_CAPTURE_JOURNAL.md)
 - [Semantic evidence reconciliation](docs/RECONCILIATION.md)
+- [NOCA compatibility and release validation matrix](docs/COMPATIBILITY.md)
 - [Upstream research proposal](UPSTREAM_PROPOSAL.md)
 - [JSON Schema](schemas/evidence-v0.1.schema.json)
 
