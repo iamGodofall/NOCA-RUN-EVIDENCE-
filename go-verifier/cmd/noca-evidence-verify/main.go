@@ -100,22 +100,22 @@ func quoteString(s string) ([]byte, error) {
 	for _, r := range s {
 		switch r {
 		case '"':
-			b.WriteString(\`"\`)
+			b.WriteString("\\\"")
 		case '\\':
-			b.WriteString(\`\\\`)
+			b.WriteString("\\\\")
 		case '\b':
-			b.WriteString(\`\b\`)
+			b.WriteString("\\b")
 		case '\f':
-			b.WriteString(\`\f\`)
+			b.WriteString("\\f")
 		case '\n':
-			b.WriteString(\`\n\`)
+			b.WriteString("\\n")
 		case '\r':
-			b.WriteString(\`\r\`)
+			b.WriteString("\\r")
 		case '\t':
-			b.WriteString(\`\t\`)
+			b.WriteString("\\t")
 		default:
 			if r < 0x20 {
-				fmt.Fprintf(&b, \`\u%04x\`, r)
+				fmt.Fprintf(&b, "\\u%04x", r)
 			} else {
 				b.WriteRune(r)
 			}
