@@ -5,7 +5,7 @@ import hashlib
 from noca_evidence.collector import CaptureJournal, normalize_capture_journals
 from noca_evidence.canonical import canonical_json
 from noca_evidence.core import create_evidence, verify_evidence
-from noca_evidence.reconcile import reconcile_evidence
+from noca_evidence.reconcile import reconcile_evidence, verify_and_reconcile_evidence
 from noca_evidence.signing import generate_keypair
 
 
@@ -488,3 +488,19 @@ def test_event_parts_reports_linked_evidence_sequence():
     assert event_type == "noca_event"
     assert payload == {}
     assert sequence == 7
+
+
+
+def test_verify_and_reconcile_api_binds_verification_to_package(tmp_path):
+    package, _, public_key = build_package(tmp_path)
+
+    verification, report = verify_and_reconcile_evidence(
+        package,
+        str(public_key),
+    )
+
+    assert verification["valid"] is True
+    assert verification["package_sha256"] == hashlib.sha256(
+        canonical_json(package)
+    ).hexdigest()
+    assert report["evidence_signature_verified"] is True
