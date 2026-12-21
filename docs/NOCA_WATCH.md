@@ -12,7 +12,7 @@
 - Current documented task events response is a JSON envelope with `command`, `task_id`, `ok`, and `data.events`; event rows contain `seq`, `kind`, and `data`.
 - Native task state is normally stored under `/app/.noca_runs/tasks.sqlite3` inside the sandbox. Sandbox teardown removes the task store, making timely export important.
 - The current CLI reference says omitting `--limit` returns the whole task event log; `--limit N` returns only the most recent N events. Prefer no limit for a whole-log snapshot. This is still a point-in-time response without an authenticated checkpoint or continuation cursor, and there is no documented external JSONL sink/webhook.
-- Current NOCA has three execution modes: Native, Codex and Lite. Lite request/session history is stored separately in `lite.sqlite3`; the companion's new v0.4.0 adapter supports the documented version-1 `lite.sqlite3` schema for one selected session. It records session metadata and persisted request rows, but response bodies are not stored upstream, request bodies are redacted/truncated, and screenshot/artifact references are not copied or hashed. This is a compatibility-sensitive schema adapter, not a public export API.
+- Current NOCA has three execution modes: Native, Codex and Lite. Lite request/session history is stored separately in `lite.sqlite3`; the companion's v0.5.0 release includes an independent Go verifier; its v0.4.0 adapter supports the documented version-1 `lite.sqlite3` schema for one selected session. It records session metadata and persisted request rows, but response bodies are not stored upstream, request bodies are redacted and truncated to 4,000 characters, and screenshot/artifact references are not copied or hashed. Upstream notes that configured secret values are not scrubbed from free-form request fields. This is a compatibility-sensitive schema adapter, not a public export API.
 - Current architecture documents host-managed artifact transfers through a transfer broker, with SHA-256 transfer verification and `noca transfer list/status`. This is not equivalent to the proposed observation-time digest binding and handoff recheck in issue #80.
 
 ## High-priority upstream discussions
@@ -31,7 +31,7 @@ https://github.com/NVIDIA/NOCA/issues/80
 
 Opened 2026-12-20. The proposal records an artifact SHA-256 alongside an observation and rechecks the file at handoff, reporting `unchanged`, `changed`, `missing`, or `unknown`. At the time checked: open, no assignee, no milestone, no comments.
 
-**Companion response:** v0.3.0 adds explicit signed artifact observations and signed handoff rechecks. This is a generic companion workflow, not a patch to NOCA's observation/transfer lifecycle. It does not yet automatically bind a digest to a native NOCA observation ID or transfer event.
+**Companion response:** v0.3.0 adds explicit signed artifact observations and signed handoff rechecks; v0.5.0 adds an independent Go verifier for the existing evidence format. This is a generic companion workflow, not a patch to NOCA's observation/transfer lifecycle. It does not yet automatically bind a digest to a native NOCA observation ID or transfer event.
 
 ## Contribution policy
 
