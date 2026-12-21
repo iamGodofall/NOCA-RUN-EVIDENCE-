@@ -174,6 +174,14 @@ separate inbound and upstream bearer credentials, protected credential files,
 bounded request and response sizes, and journal fsync before releasing a
 complete response. It does not retry state-changing calls.
 
+The gateway also bounds active worker connections independently from
+in-flight upstream requests. Excess TCP connections are closed before HTTP
+parsing and counted by the local health endpoint. Such a rejected connection
+has no parsed task/request identity and is not misrepresented as a task
+capture record. The loopback-only health endpoint reports route names,
+rejected connections and diagnostic retention. At most 128 redacted
+diagnostic records are held in memory.
+
 Protected bearer files must be regular non-symlink files. On POSIX systems,
 group and other permissions are rejected. Files are opened with no-follow
 semantics and checked again before their contents are read. Tokens are not
