@@ -9,6 +9,8 @@ from .chain import FORMAT, build_chain, genesis_hash, event_hash
 from .signing import load_private, load_public, fingerprint, sign_manifest
 
 MAX_JSON_INPUT_BYTES = 64 * 1024 * 1024  # 64 MiB; bounded before JSON parsing.
+MAX_JSON_NESTING = 1000
+
 
 TOP_LEVEL_KEYS = {"format", "run_id", "hash_algorithm", "signature_algorithm",
                   "event_count", "genesis_hash", "final_hash", "events",
@@ -174,12 +176,39 @@ def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: s
             "source_authenticity": "not_established"}
 
 
-def load_json(path: str) -> Any:
-    """Load strict JSON while bounding input bytes before parsing.
+def _check_json_nesting(text: str, max_depth: int = MAX_JSON_NESTING) -> None:
+    """Reject excessive container nesting independently of Python runtime limits."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > max_depth:
+                raise ValueError(
+                    f"excessively nested JSON input exceeds {max_depth} levels"
+                )
+        elif char in "]}":
+            depth -= 1
 
-    The limit is intentionally fixed for this CLI release. It bounds the raw
-    input buffer, not total parser memory or CPU; callers should still apply
-    operating-system resource limits when processing hostile files.
+
+def load_json(path: str) -> Any:
+    """Load strict JSON with byte and structural-nesting limits.
+
+    The limits are intentionally fixed for this CLI release. They bound the
+    raw input and container depth, not total parser memory or CPU. Callers
+    processing hostile files should still apply operating-system resource
+    limits.
     """
     def reject_constant(value):
         raise ValueError(f"invalid JSON numeric constant: {value}")
@@ -200,6 +229,7 @@ def load_json(path: str) -> Any:
         )
     try:
         decoded = raw.decode("utf-8", errors="strict")
+        _check_json_nesting(decoded)
         return json.loads(
             decoded,
             parse_constant=reject_constant,
