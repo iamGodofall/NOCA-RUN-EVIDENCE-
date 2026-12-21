@@ -1,0 +1,340 @@
+import hashlib
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import pytest
+
+from noca_evidence.collector import CaptureJournal, verify_capture_journal
+from noca_evidence.gateway import CaptureProxyConfig, create_capture_proxy_server
+
+
+def start_upstream(responder):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *_args):
+            return
+
+        def do_GET(self):
+            self._respond()
+
+        def do_POST(self):
+            self._respond()
+
+        def do_PUT(self):
+            self._respond()
+
+        def _respond(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(length) if length else b""
+            self.server.observed.append({
+                "method": self.command,
+                "path": self.path,
+                "headers": dict(self.headers.items()),
+                "body": body,
+            })
+            status, headers, response_body = responder(self)
+            self.send_response(status)
+            for key, value in headers.items():
+                self.send_header(key, value)
+            self.send_header("Content-Length", str(len(response_body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(response_body)
+            self.close_connection = True
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.observed = []
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread
+
+
+def start_proxy(config, journal, monkeypatch=None):
+    server = create_capture_proxy_server(config, journal)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    host, port = server.server_address[:2]
+    return server, thread, f"http://{host}:{port}"
+
+
+def stop_server(server, thread):
+    server.shutdown()
+    server.server_close()
+    thread.join(timeout=2)
+
+
+def proxy_config(upstream_url, **route_overrides):
+    route = {
+        "name": "model-provider",
+        "prefix": "/v1",
+        "upstream_url": upstream_url,
+        "capture_type": "model_exchange",
+        "strip_prefix": False,
+    }
+    route.update(route_overrides)
+    return CaptureProxyConfig.from_dict({
+        "listen_host": "127.0.0.1",
+        "listen_port": 0,
+        "max_request_bytes": 1024 * 1024,
+        "max_response_bytes": 1024 * 1024,
+        "timeout_seconds": 2,
+        "max_concurrent_requests": 2,
+        "routes": [route],
+    })
+
+
+def test_proxy_forwards_and_records_digests_without_payloads_or_credentials(tmp_path, monkeypatch):
+    upstream_state = {}
+
+    def responder(_request):
+        return 201, {"Content-Type": "application/json", "X-Request-ID": "upstream-id"}, b'{"answer":"private response"}'
+
+    upstream, upstream_thread = start_upstream(responder)
+    monkeypatch.setenv("NOCA_PROXY_TOKEN", "proxy-secret-value")
+    monkeypatch.setenv("ACTUAL_PROVIDER_TOKEN", "actual-provider-secret")
+    config = proxy_config(
+        f"http://127.0.0.1:{upstream.server_port}",
+        require_bearer_env="NOCA_PROXY_TOKEN",
+        upstream_bearer_env="ACTUAL_PROVIDER_TOKEN",
+        forward_authorization=False,
+        target_label="test-model-provider",
+    )
+    journal_path = tmp_path / "proxy.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-model-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request_body = b'{"prompt":"sensitive user prompt"}'
+    request = Request(
+        base + "/v1/chat/completions?api_key=never-store-this",
+        data=request_body,
+        headers={
+            "Authorization": "Bearer proxy-secret-value",
+            "Content-Type": "application/json",
+            "X-Request-ID": "task-correlation-17",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=3) as response:
+            assert response.status == 201
+            assert response.read() == b'{"answer":"private response"}'
+        observed = upstream.observed[0]
+        assert observed["path"] == "/v1/chat/completions?api_key=never-store-this"
+        assert observed["body"] == request_body
+        assert observed["headers"]["Authorization"] == "Bearer actual-provider-secret"
+
+        raw = journal_path.read_bytes()
+        assert verify_capture_journal(journal_path)["valid"] is True
+        assert request_body not in raw
+        assert b"private response" not in raw
+        assert b"api_key" not in raw
+        assert b"proxy-secret-value" not in raw
+        assert b"actual-provider-secret" not in raw
+
+        record = json.loads(raw.splitlines()[0])
+        event = record["event"]
+        assert event["capture_type"] == "model_exchange"
+        assert event["outcome"] == "response_received"
+        assert event["http_status"] == 201
+        assert event["request_sha256"] == hashlib.sha256(request_body).hexdigest()
+        assert event["response_sha256"] == hashlib.sha256(b'{"answer":"private response"}').hexdigest()
+        assert event["correlation_id"] == "task-correlation-17"
+        assert event["path"] == "/v1/chat/completions"
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_controller_prefix_routes_to_local_service_and_preserves_service_auth(tmp_path, monkeypatch):
+    def responder(_request):
+        return 200, {"Content-Type": "application/json"}, b'{"ok":true}'
+
+    upstream, upstream_thread = start_upstream(responder)
+    monkeypatch.setenv("NOCA_SERVICE_TOKEN", "controller-auth-token")
+    config = CaptureProxyConfig.from_dict({
+        "listen_host": "127.0.0.1",
+        "listen_port": 0,
+        "routes": [{
+            "name": "computer-controller",
+            "prefix": "/computer",
+            "upstream_url": f"http://127.0.0.1:{upstream.server_port}",
+            "capture_type": "controller_exchange",
+            "strip_prefix": True,
+            "require_bearer_env": "NOCA_SERVICE_TOKEN",
+            "target_label": "test-vm",
+        }],
+    })
+    journal_path = tmp_path / "controller.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-controller-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request = Request(
+        base + "/computer/actions/click?secret=query-value",
+        data=b'{"target":"button-1"}',
+        headers={"Authorization": "Bearer controller-auth-token", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=3) as response:
+            assert response.status == 200
+            assert json.loads(response.read()) == {"ok": True}
+        observed = upstream.observed[0]
+        assert observed["path"] == "/actions/click?secret=query-value"
+        assert observed["headers"]["Authorization"] == "Bearer controller-auth-token"
+        raw = journal_path.read_bytes()
+        record = json.loads(raw.splitlines()[0])
+        assert record["event"]["capture_type"] == "controller_exchange"
+        assert record["event"]["boundary"] == "computer-controller"
+        assert record["event"]["target_label"] == "test-vm"
+        assert record["event"]["path"] == "/computer/actions/click"
+        assert b"secret=query-value" not in raw
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_auth_failure_is_not_forwarded_and_is_recorded_as_not_attempted(tmp_path, monkeypatch):
+    def responder(_request):
+        return 200, {}, b"should not be reached"
+
+    upstream, upstream_thread = start_upstream(responder)
+    monkeypatch.setenv("NOCA_PROXY_TOKEN", "right-token")
+    config = proxy_config(
+        f"http://127.0.0.1:{upstream.server_port}",
+        require_bearer_env="NOCA_PROXY_TOKEN",
+    )
+    journal_path = tmp_path / "denied.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-denied-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request = Request(base + "/v1/chat/completions", data=b"secret", method="POST")
+    try:
+        with pytest.raises(HTTPError) as error:
+            urlopen(request, timeout=3)
+        assert error.value.code == 401
+        assert upstream.observed == []
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["outcome"] == "not_attempted"
+        assert record["event"]["request_sha256"] is None
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_upstream_transport_failure_is_recorded_without_retry(tmp_path):
+    config = proxy_config("http://127.0.0.1:1", timeout_seconds=0.2)
+    journal_path = tmp_path / "failed.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-transport-error-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request_body = b'{"command":"no-retry"}'
+    request = Request(base + "/v1/chat/completions", data=request_body, method="POST")
+    try:
+        with pytest.raises(HTTPError) as error:
+            urlopen(request, timeout=3)
+        assert error.value.code == 502
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["outcome"] == "transport_error"
+        assert record["event"]["request_sha256"] == hashlib.sha256(request_body).hexdigest()
+        assert record["event"]["response_sha256"] is None
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+
+
+def test_oversized_upstream_response_is_digest_captured_then_rejected(tmp_path):
+    def responder(_request):
+        return 200, {"Content-Type": "application/octet-stream"}, b"0123456789"
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = CaptureProxyConfig.from_dict({
+        "listen_host": "127.0.0.1",
+        "listen_port": 0,
+        "max_response_bytes": 4,
+        "routes": [{
+            "name": "bounded-provider",
+            "prefix": "/v1",
+            "upstream_url": f"http://127.0.0.1:{upstream.server_port}",
+            "capture_type": "model_exchange",
+            "strip_prefix": False,
+        }],
+    })
+    journal_path = tmp_path / "large-response.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-oversize-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request = Request(base + "/v1/chat/completions", data=b"{}", method="POST")
+    try:
+        with pytest.raises(HTTPError) as error:
+            urlopen(request, timeout=3)
+        assert error.value.code == 502
+        response = json.loads(error.value.read())
+        assert response["error"] == "upstream_response_exceeds_capture_limit"
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["outcome"] == "response_received"
+        assert record["event"]["response_bytes"] == 10
+        assert record["event"]["response_sha256"] == hashlib.sha256(b"0123456789").hexdigest()
+        assert b"0123456789" not in journal_path.read_bytes()
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_sse_response_framing_is_preserved_after_capture_commit(tmp_path):
+    sse = b"event: message_start\ndata: {\"type\":\"message_start\"}\n\nevent: done\ndata: [DONE]\n\n"
+
+    def responder(_request):
+        return 200, {"Content-Type": "text/event-stream"}, sse
+
+    upstream, upstream_thread = start_upstream(responder)
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "stream.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-sse-test")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    request = Request(base + "/v1/chat/completions", data=b'{"stream":true}', method="POST")
+    try:
+        with urlopen(request, timeout=3) as response:
+            assert response.headers["Content-Type"] == "text/event-stream"
+            assert response.read() == sse
+        record = json.loads(journal_path.read_text().splitlines()[0])
+        assert record["event"]["response_sha256"] == hashlib.sha256(sse).hexdigest()
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
+
+
+def test_non_loopback_listener_requires_tls_and_route_authentication():
+    with pytest.raises(ValueError, match="non-loopback listeners require TLS"):
+        CaptureProxyConfig.from_dict({
+            "listen_host": "0.0.0.0",
+            "listen_port": 8000,
+            "routes": [{
+                "name": "computer",
+                "prefix": "/computer",
+                "upstream_url": "https://127.0.0.1:8100",
+                "capture_type": "controller_exchange",
+            }],
+        })
+
+
+def test_plain_http_upstream_must_be_loopback():
+    with pytest.raises(ValueError, match="plain HTTP upstreams are restricted"):
+        proxy_config("http://example.com/api")
+
+
+def test_unknown_proxy_configuration_fields_fail_closed():
+    with pytest.raises(ValueError, match="unknown proxy configuration fields"):
+        CaptureProxyConfig.from_dict({
+            "listen_host": "127.0.0.1",
+            "listen_port": 8091,
+            "allow_any_upstream": True,
+            "routes": [{
+                "name": "test",
+                "prefix": "/v1",
+                "upstream_url": "http://127.0.0.1:9000",
+                "capture_type": "model_exchange",
+            }],
+        })
