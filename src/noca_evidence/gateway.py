@@ -143,6 +143,12 @@ def _regular_file_path(value: Any, field: str, *, private: bool = False) -> Path
         raise ValueError(f"{field} must be a regular file")
     if private and os.name != "nt" and metadata.st_mode & 0o077:
         raise ValueError(f"{field} permissions must not grant group or other access")
+    if private and os.name == "nt":
+        from .windows_acl import validate_private_file
+        try:
+            validate_private_file(path)
+        except ValueError:
+            raise ValueError(f"{field} ACL must grant access only to its owner and SYSTEM") from None
     return path.resolve()
 
 
@@ -162,6 +168,12 @@ def _secret_file(value: Any, field: str) -> Path | None:
         raise ValueError(f"{field} must be a regular file")
     if os.name != "nt" and metadata.st_mode & 0o077:
         raise ValueError(f"{field} permissions must not grant group or other access")
+    if os.name == "nt":
+        from .windows_acl import validate_private_file
+        try:
+            validate_private_file(path)
+        except ValueError:
+            raise ValueError(f"{field} ACL must grant access only to its owner and SYSTEM") from None
     return path.resolve()
 
 
@@ -177,6 +189,12 @@ def _read_secret_file(path: Path) -> str:
             return ""
         if os.name != "nt" and metadata.st_mode & 0o077:
             return ""
+        if os.name == "nt":
+            from .windows_acl import validate_private_file_fd
+            try:
+                validate_private_file_fd(descriptor)
+            except ValueError:
+                return ""
         with os.fdopen(descriptor, "rb", closefd=True) as stream:
             descriptor = -1
             raw = stream.read(4097)

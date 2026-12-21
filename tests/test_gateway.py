@@ -1,5 +1,7 @@
 import hashlib
 import json
+import os
+import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
@@ -9,6 +11,12 @@ import pytest
 
 from noca_evidence.collector import CaptureJournal, verify_capture_journal
 from noca_evidence.gateway import CaptureProxyConfig, create_capture_proxy_server, serve_capture_proxy
+
+
+def _secure_windows_private_file(path):
+    if os.name == "nt":
+        from noca_evidence.windows_acl import restrict_private_file
+        restrict_private_file(path)
 
 
 def start_upstream(responder):
@@ -372,6 +380,7 @@ def test_protected_bearer_file_authenticates_and_injects_without_persisting_secr
     secret_path = tmp_path / "capture-token"
     secret_path.write_text("dedicated-controller-capture-token\n", encoding="utf-8")
     os.chmod(secret_path, 0o600)
+    _secure_windows_private_file(secret_path)
     config = CaptureProxyConfig.from_dict({
         "listen_host": "127.0.0.1",
         "listen_port": 0,
@@ -415,6 +424,7 @@ def test_protected_bearer_file_rotation_takes_effect_without_restart(tmp_path):
     secret_path = tmp_path / "rotating-token"
     secret_path.write_text("first-token\n", encoding="utf-8")
     os.chmod(secret_path, 0o600)
+    _secure_windows_private_file(secret_path)
     config = CaptureProxyConfig.from_dict({
         "listen_host": "127.0.0.1",
         "listen_port": 0,
@@ -439,6 +449,7 @@ def test_protected_bearer_file_rotation_takes_effect_without_restart(tmp_path):
 
         secret_path.write_text("rotated-token\n", encoding="utf-8")
         os.chmod(secret_path, 0o600)
+        _secure_windows_private_file(secret_path)
         request = Request(base + "/computer/health", headers={"Authorization": "Bearer rotated-token"})
         with urlopen(request, timeout=3) as response:
             assert response.status == 200
@@ -449,10 +460,7 @@ def test_protected_bearer_file_rotation_takes_effect_without_restart(tmp_path):
         stop_server(upstream, upstream_thread)
 
 
-@pytest.mark.skipif(
-    __import__("os").name == "nt",
-    reason="POSIX mode bits are not equivalent to Windows ACLs",
-)
+@pytest.mark.skipif(os.name == "nt", reason="Windows uses explicit DACL validation")
 def test_bearer_file_with_group_or_other_permissions_is_rejected(tmp_path):
     import os
 
@@ -466,12 +474,60 @@ def test_bearer_file_with_group_or_other_permissions_is_rejected(tmp_path):
         )
 
 
+
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows ACL test")
+def test_bearer_file_rejects_explicit_everyone_acl(tmp_path):
+    secret_path = tmp_path / "everyone-token"
+    secret_path.write_text("unsafe-token\n", encoding="utf-8")
+    _secure_windows_private_file(secret_path)
+    subprocess.run(
+        ["icacls", str(secret_path), "/grant", "*S-1-1-0:(F)"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    with pytest.raises(ValueError, match="owner and SYSTEM"):
+        proxy_config("http://127.0.0.1:9000", require_bearer_file=str(secret_path))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows ACL test")
+def test_listener_private_key_rejects_explicit_everyone_acl(tmp_path):
+    certificate = tmp_path / "listener-cert.pem"
+    private_key = tmp_path / "listener-key.pem"
+    certificate.write_text("not-parsed-during-config-load", encoding="utf-8")
+    private_key.write_text("not-parsed-during-config-load", encoding="utf-8")
+    _secure_windows_private_file(private_key)
+    subprocess.run(
+        ["icacls", str(private_key), "/grant", "*S-1-1-0:(F)"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    with pytest.raises(ValueError, match="owner and SYSTEM"):
+        CaptureProxyConfig.from_dict({
+            "listen_host": "0.0.0.0",
+            "listen_port": 8443,
+            "tls_certificate": str(certificate),
+            "tls_private_key": str(private_key),
+            "routes": [{
+                "name": "computer",
+                "prefix": "/computer",
+                "upstream_url": "https://127.0.0.1:8000",
+                "capture_type": "controller_exchange",
+                "require_bearer_env": "CAPTURE_TOKEN",
+            }],
+        })
+
+
 def test_symlink_bearer_file_is_rejected(tmp_path):
     import os
 
     secret_path = tmp_path / "real-token"
     secret_path.write_text("secret\n", encoding="utf-8")
     os.chmod(secret_path, 0o600)
+    _secure_windows_private_file(secret_path)
     link_path = tmp_path / "token-link"
     link_path.symlink_to(secret_path)
     with pytest.raises(ValueError, match="non-symlink"):
@@ -620,8 +676,10 @@ def test_committed_controller_gateway_example_validates_with_fixture_credentials
     ca_bundle.write_bytes(certificate_bytes)
     private_key.write_bytes(key_bytes)
     os.chmod(private_key, 0o600)
+    _secure_windows_private_file(private_key)
     token_file.write_text("test-token\n", encoding="utf-8")
     os.chmod(token_file, 0o400)
+    _secure_windows_private_file(token_file)
     raw["tls_certificate"] = str(certificate)
     raw["tls_private_key"] = str(private_key)
     for route in raw["routes"]:
@@ -973,10 +1031,7 @@ def test_loopback_health_reports_bounded_capacity_without_journaling(tmp_path):
         stop_server(upstream, upstream_thread)
 
 
-@pytest.mark.skipif(
-    __import__("os").name == "nt",
-    reason="POSIX mode bits are not equivalent to Windows ACLs",
-)
+@pytest.mark.skipif(os.name == "nt", reason="Windows uses explicit DACL validation")
 def test_listener_private_key_rejects_group_or_other_permissions(tmp_path):
     import os
 
@@ -1008,6 +1063,7 @@ def test_listener_tls_files_reject_symlinks(tmp_path):
     key.write_text("private key", encoding="utf-8")
     import os
     os.chmod(key, 0o600)
+    _secure_windows_private_file(key)
     cert_link = tmp_path / "certificate-link.pem"
     cert_link.symlink_to(certificate)
     with pytest.raises(ValueError, match="tls_certificate must be a regular non-symlink"):
@@ -1033,6 +1089,7 @@ def test_check_config_rejects_invalid_listener_certificate_material(tmp_path):
     certificate.write_text("not a PEM certificate", encoding="utf-8")
     private_key.write_text("not a PEM private key", encoding="utf-8")
     os.chmod(private_key, 0o600)
+    _secure_windows_private_file(private_key)
     config = CaptureProxyConfig.from_dict({
         "listen_host": "0.0.0.0",
         "listen_port": 8443,
@@ -1402,6 +1459,7 @@ def test_gateway_serves_verified_https_and_proxies_to_upstream(tmp_path):
     cert_path.write_bytes(cert_bytes)
     key_path.write_bytes(key_bytes)
     os.chmod(key_path, 0o600)
+    _secure_windows_private_file(key_path)
 
     config = CaptureProxyConfig.from_dict({
         "listen_host": "127.0.0.1",

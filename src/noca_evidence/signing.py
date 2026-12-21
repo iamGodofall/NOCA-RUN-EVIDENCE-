@@ -27,6 +27,9 @@ def _read_key_file(path: str | os.PathLike[str], *, private: bool) -> bytes:
             raise ValueError("key file must be a regular file")
         if private and os.name != "nt" and metadata.st_mode & 0o077:
             raise ValueError("private key file permissions must not grant group or other access")
+        if private and os.name == "nt":
+            from .windows_acl import validate_private_file_fd
+            validate_private_file_fd(descriptor)
         with os.fdopen(descriptor, "rb", closefd=True) as stream:
             descriptor = -1
             raw = stream.read(MAX_KEY_FILE_BYTES + 1)
@@ -40,10 +43,13 @@ def _read_key_file(path: str | os.PathLike[str], *, private: bool) -> bytes:
             os.close(descriptor)
 
 
-def _write_exclusive(path: Path, data: bytes, mode: int) -> None:
+def _write_exclusive(path: Path, data: bytes, mode: int, *, private: bool = False) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(path, flags, mode)
     try:
+        if private and os.name == "nt":
+            from .windows_acl import restrict_private_file
+            restrict_private_file(path)
         with os.fdopen(descriptor, "wb", closefd=True) as stream:
             descriptor = -1
             written = stream.write(data)
@@ -86,7 +92,7 @@ def generate_keypair(private_path: str, public_path: str) -> None:
 
     created: list[Path] = []
     try:
-        _write_exclusive(private_target, private_bytes, 0o600)
+        _write_exclusive(private_target, private_bytes, 0o600, private=True)
         created.append(private_target)
         _write_exclusive(public_target, public_data, 0o644)
         created.append(public_target)

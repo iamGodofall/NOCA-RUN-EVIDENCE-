@@ -133,6 +133,9 @@ def test_keygen_creates_private_key_with_restrictive_permissions(tmp_path):
     generate_keypair(str(private), str(public))
     if os.name == "posix":
         assert private.stat().st_mode & 0o777 == 0o600
+    else:
+        from noca_evidence.windows_acl import validate_private_file
+        validate_private_file(private)
 
 def test_noncanonical_signature_hex_rejected(keys, events):
     private, public = keys
@@ -414,6 +417,24 @@ def test_generated_private_key_is_owner_only(tmp_path):
     assert private.is_file()
     if os.name != "nt":
         assert private.stat().st_mode & 0o077 == 0
+
+
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows ACL test")
+def test_private_key_loader_rejects_explicit_everyone_acl(keys):
+    import subprocess
+    from noca_evidence.signing import load_private
+
+    private, _ = keys
+    subprocess.run(
+        ["icacls", private, "/grant", "*S-1-1-0:(F)"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    with pytest.raises(ValueError, match="owner and SYSTEM"):
+        load_private(private)
 
 
 @pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX permission bits are not equivalent to Windows ACLs")
