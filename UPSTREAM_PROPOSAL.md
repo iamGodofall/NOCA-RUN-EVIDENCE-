@@ -1,30 +1,30 @@
-# Upstream research proposal: verifiable exports of NOCA task events
+# Upstream research proposal: verifiable NOCA run evidence
 
 ## Summary
 
-NOCA records task and audit events in SQLite and exposes them through `noca-agent events`. Its audit records are diagnostic; they do not prove task success or authorize replay. This independent companion demonstrates one possible additional capability: export existing event records into an offline-verifiable Ed25519-signed package with a SHA-256 hash chain, preserving original seq, kind and data.
+NOCA records task and audit events inside its sandbox runtime. This independent companion demonstrates an offline-verifiable evidence layer: exported events are bound to a SHA-256 hash chain and an Ed25519-signed manifest. It also supports byte-level artifact observations and handoff rechecks, so a reviewer can detect when a deliverable differs from the bytes recorded earlier.
 
-## Existing NOCA behavior researched
+## Current upstream context — checked 2026-12-21
 
-- `Store._event` inserts task events into SQLite's `events(task_id, kind, payload)` table.
-- `Store.events` returns seq, kind and decoded data ordered by seq, using an exclusive after cursor and bounded limit.
-- `noca-agent events` wraps results in a CLI envelope with command, task_id, ok and data.events.
-- NOCA also verifies signed agent images and signed VM service-package manifests.
+- The current operator-facing read command is `noca task events <target> --task-id <id> [--limit N]`; the CLI protocol describes JSON payload output for read commands.
+- The agent's task event store is under the sandbox state directory, normally `/app/.noca_runs/tasks.sqlite3`. The task store is removed when the sandbox is torn down.
+- NVIDIA/NOCA issue [#73](https://github.com/NVIDIA/NOCA/issues/73), opened 2026-12-20, proposes a stable event export or hook for external audit consumers, including task events, exact-call approvals and completion evidence. It was open with no assignee or milestone when checked.
+- NVIDIA/NOCA issue [#80](https://github.com/NVIDIA/NOCA/issues/80), opened 2026-12-20, proposes recording an artifact SHA-256 at verification and rechecking it at handoff. It was open with no assignee or milestone when checked.
+- The current upstream contribution policy says external pull requests are not being accepted; do not open a PR unless maintainers invite it or the policy changes.
 
-Relevant source:
-- https://github.com/NVIDIA/NOCA/blob/main/agent/src/noca_agent/store.py
-- https://github.com/NVIDIA/NOCA/blob/main/agent/src/noca_agent/cli.py
-- https://github.com/NVIDIA/NOCA/blob/main/agent/docs/guides/budgets-and-audit.md
-- https://github.com/NVIDIA/NOCA/blob/main/docs/signed-agent.md
+## What this companion implements
 
-## Proposed narrow capability
-
-An optional export command or documented extension point could emit a stable, versioned evidence package from existing task events. Requirements should include task ID and format version in a signed manifest; preservation of source sequence and event data; explicit snapshot and pagination semantics; explicit completeness; private keys outside the agent sandbox; offline verification against an independently trusted public key; privacy filtering; and separation from task-success assessment and replay authorization.
+- Import of the current documented task-event JSON envelope while preserving source sequence, kind and data.
+- Explicit non-completeness for operator-supplied event snapshots.
+- A compatibility-sensitive, read-only SQLite fallback with snapshot-scoped completeness.
+- SHA-256 event chaining, Ed25519 manifest signatures and independent public-key fingerprint pinning.
+- Published canonical JSON and hash-chain test vectors.
+- Signed artifact digest observations and signed handoff checks reporting `unchanged`, `changed`, `missing`, or `unknown`.
 
 ## What this prototype does not establish
 
-The CLI adapter signs only supplied JSON and sets `completeness_claimed=false`. The SQLite adapter claims completeness only for rows matching one task and visible in one read-only transaction. Neither authenticates the database, proves events truthful, or attests to the collector. A modified database can still be signed.
+The adapter signs only the records supplied by the operator. It does not authenticate the source JSON or database, prove that every approval or completion record was exported, prove event truth, or attest to the collector. The artifact feature compares bytes at two explicit local reads; it is not yet wired into NOCA's agent observation or artifact-transfer lifecycle.
 
 ## Contribution status
 
-This is a research proposal and independent companion implementation, not an upstream patch. NVIDIA/NOCA's published contribution policy has stated that external pull requests are not being accepted. Do not open a PR unless maintainers invite it or the policy changes.
+This is an independent research companion, not an upstream patch or NVIDIA-endorsed integration. NVIDIA/NOCA's current [CONTRIBUTING.md](https://github.com/NVIDIA/NOCA/blob/main/CONTRIBUTING.md) states that external pull requests are not being accepted. Issues may be opened for reproducible bugs or feature requests. Do not open a PR unless maintainers invite it or the policy changes.
