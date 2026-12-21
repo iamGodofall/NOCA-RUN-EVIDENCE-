@@ -77,9 +77,32 @@ def main() -> None:
                 sys.exit(2)
         elif args.command == "inspect":
             package = load_json(args.input)
-            print(json.dumps({key: package.get(key) for key in (
+            if not isinstance(package, dict):
+                raise ValueError("evidence package must be a JSON object")
+            summary = {key: package.get(key) for key in (
                 "format", "run_id", "event_count", "hash_algorithm", "signature_algorithm",
-                "final_hash", "public_key_fingerprint")}, indent=2))
+                "final_hash", "public_key_fingerprint")}
+            summary["integrity_status"] = "not_verified"
+            summary["verification_performed"] = False
+            summary["source_summary"] = None
+            events = package.get("events")
+            if isinstance(events, list) and events:
+                first = events[0]
+                if isinstance(first, dict) and isinstance(first.get("event"), dict):
+                    header = first["event"]
+                    payload = header.get("payload")
+                    if header.get("event_type") == "noca_export_header" and isinstance(payload, dict):
+                        fields = (
+                            "source", "adapter", "adapter_format", "task_id",
+                            "capture_method", "database_schema_version",
+                            "task_status_at_export", "task_revision_at_export",
+                            "page_count", "source_event_count", "first_source_seq",
+                            "last_source_seq", "completeness_claimed",
+                            "completeness_scope", "scope")
+                        summary["source_summary"] = {
+                            key: payload[key] for key in fields if key in payload
+                        }
+            print(json.dumps(summary, indent=2))
     except Exception as exc:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         sys.exit(1)
