@@ -51,6 +51,9 @@ jobs:
       - name: Run Go tests
         working-directory: go-verifier
         run: go test ./...
+      - name: Build standalone verifier
+        working-directory: go-verifier
+        run: go build -trimpath -buildvcs=false -o noca-evidence-verify ./cmd/noca-evidence-verify
 
   package:
     name: Build and install distribution
