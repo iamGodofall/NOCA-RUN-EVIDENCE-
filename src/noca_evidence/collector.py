@@ -448,7 +448,7 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
         errors.append("host capture header assurance fields are invalid")
 
     try:
-        raw = b"".join(canonical_json(record) + b"\\n" for record in observations)
+        raw = b"".join(canonical_json(record) + b"\n" for record in observations)
         result = _verify_capture_bytes(raw)
     except (TypeError, ValueError, RecursionError) as exc:
         return "invalid", errors + [f"host capture records cannot be canonicalised: {exc}"]
