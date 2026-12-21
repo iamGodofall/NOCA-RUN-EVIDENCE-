@@ -54,8 +54,12 @@ def normalize_noca_pages(raw: Any) -> tuple[str, list[dict[str, Any]], dict[str,
             raise ValueError(f"NOCA page {page_index} is not a successful CLI response")
 
         page_task = page.get("task_id")
-        if not isinstance(page_task, str) or not page_task.strip():
-            raise ValueError(f"NOCA page {page_index} has no valid task_id")
+        if (
+            not isinstance(page_task, str)
+            or not page_task.strip()
+            or len(page_task.encode("utf-8", errors="strict")) > 256
+        ):
+            raise ValueError(f"NOCA page {page_index} has no valid task_id of at most 256 UTF-8 bytes")
         if task_id is None:
             task_id = page_task
         elif page_task != task_id:
@@ -150,8 +154,12 @@ def normalize_noca_sqlite(state_dir: str, task_id: str):
     from contextlib import closing
     from pathlib import Path
 
-    if not isinstance(task_id, str) or not task_id.strip():
-        raise ValueError("task_id must be a non-empty string")
+    if (
+        not isinstance(task_id, str)
+        or not task_id.strip()
+        or len(task_id.encode("utf-8", errors="strict")) > 256
+    ):
+        raise ValueError("task_id must be a non-empty string of at most 256 UTF-8 bytes")
     db_path = Path(state_dir).expanduser().resolve() / "tasks.sqlite3"
     if not db_path.is_file():
         raise ValueError(f"NOCA task database not found: {db_path}")
@@ -184,18 +192,21 @@ def normalize_noca_sqlite(state_dir: str, task_id: str):
             # Check counts and aggregate raw JSON bytes before fetchall. These
             # queries run inside the same read transaction as the export.
             step_count, step_bytes = db.execute(
-                "SELECT COUNT(*), COALESCE(SUM(length(CAST(result AS BLOB))), 0) "
+                "SELECT COUNT(*), COALESCE(SUM(length(CAST(id AS BLOB)) + "
+                "length(CAST(result AS BLOB))), 0) "
                 "FROM steps WHERE task_id=?",
                 (task_id,),
             ).fetchone()
             request_count, request_bytes = db.execute(
-                "SELECT COUNT(*), COALESCE(SUM(length(CAST(payload AS BLOB)) + "
+                "SELECT COUNT(*), COALESCE(SUM(length(CAST(id AS BLOB)) + "
+                "length(CAST(kind AS BLOB)) + length(CAST(payload AS BLOB)) + "
                 "COALESCE(length(CAST(response AS BLOB)), 0)), 0) "
                 "FROM requests WHERE task_id=?",
                 (task_id,),
             ).fetchone()
             event_count, event_bytes = db.execute(
-                "SELECT COUNT(*), COALESCE(SUM(length(CAST(payload AS BLOB))), 0) "
+                "SELECT COUNT(*), COALESCE(SUM(length(CAST(kind AS BLOB)) + "
+                "length(CAST(payload AS BLOB))), 0) "
                 "FROM events WHERE task_id=?",
                 (task_id,),
             ).fetchone()
