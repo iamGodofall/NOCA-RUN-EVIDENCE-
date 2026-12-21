@@ -495,6 +495,8 @@ def verify_embedded_capture_events(events: list[dict[str, Any]]) -> tuple[str, l
             errors.extend(f"{label}: {error}" for error in result.get("errors", []))
         if result.get("collector_id") != collector_id:
             errors.append(f"{label} collector_id does not match its records")
+        if not group_observations:
+            errors.append(f"{label} contains no observations")
         if record_count != len(group_observations):
             errors.append(f"{label} record_count does not match observations")
         if result.get("final_hash") != final_hash:
