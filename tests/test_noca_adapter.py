@@ -192,3 +192,59 @@ def test_sqlite_import_rejects_excessively_nested_task_plan(tmp_path):
         db.execute("UPDATE tasks SET plan=? WHERE id='task-db'", (nested,))
     with pytest.raises(ValueError, match="excessively nested JSON"):
         normalize_noca_sqlite(str(tmp_path), "task-db")
+
+
+def test_native_event_page_count_is_bounded(monkeypatch):
+    import noca_evidence.noca as adapter
+
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EVENT_PAGES", 1)
+    with pytest.raises(ValueError, match="page limit"):
+        normalize_noca_pages([
+            page(events=[{"seq": 1, "kind": "created", "data": {}}]),
+            page(events=[{"seq": 2, "kind": "audit", "data": {}}]),
+        ])
+
+
+def test_native_event_import_aggregate_source_bytes_are_bounded(monkeypatch):
+    import noca_evidence.noca as adapter
+
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_BYTES", 128)
+    raw = page(events=[{"seq": 1, "kind": "audit", "data": {"value": "x" * 512}}])
+    with pytest.raises(ValueError, match="aggregate source limit"):
+        normalize_noca_pages(raw)
+
+
+def test_native_event_import_total_rows_are_bounded(monkeypatch):
+    import noca_evidence.noca as adapter
+
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_ROWS", 1)
+    raw = page(events=[
+        {"seq": 1, "kind": "created", "data": {}},
+        {"seq": 2, "kind": "audit", "data": {}},
+    ])
+    with pytest.raises(ValueError, match="record limit"):
+        normalize_noca_pages(raw)
+
+
+def test_sqlite_import_preflights_aggregate_payload_bytes(tmp_path, monkeypatch):
+    import sqlite3
+    import noca_evidence.noca as adapter
+
+    make_noca_db(tmp_path)
+    with sqlite3.connect(tmp_path / "tasks.sqlite3") as db:
+        db.execute(
+            "UPDATE steps SET result=? WHERE task_id='task-db'",
+            ('{"payload":"' + ("x" * 2048) + '"}',),
+        )
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_BYTES", 512)
+    with pytest.raises(ValueError, match="aggregate source limit"):
+        normalize_noca_sqlite(str(tmp_path), "task-db")
+
+
+def test_sqlite_import_preflights_aggregate_row_count(tmp_path, monkeypatch):
+    import noca_evidence.noca as adapter
+
+    make_noca_db(tmp_path)
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_ROWS", 1)
+    with pytest.raises(ValueError, match="record limit"):
+        normalize_noca_sqlite(str(tmp_path), "task-db")
