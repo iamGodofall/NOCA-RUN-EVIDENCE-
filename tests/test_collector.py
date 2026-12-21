@@ -120,6 +120,7 @@ def test_journal_refuses_existing_file_to_avoid_unverified_append(tmp_path):
         {"outcome": "response_received", "status_code": None, "response_body": b""},
         {"outcome": "transport_error", "status_code": 503, "response_body": None},
         {"outcome": "response_received", "status_code": 200, "response_body": None},
+        {"outcome": "not_attempted", "status_code": None, "response_body": b"unexpected"},
     ],
 )
 def test_invalid_exchange_outcome_combinations_rejected(tmp_path, kwargs):
