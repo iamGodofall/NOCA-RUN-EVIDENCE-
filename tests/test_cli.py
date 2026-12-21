@@ -198,3 +198,22 @@ def test_artifact_handoff_cli_rejects_untrusted_input_package(tmp_path):
     )
     assert checked.returncode == 1
     assert "failed verification" in checked.stderr
+
+def test_artifact_capture_can_extend_existing_noca_evidence(tmp_path):
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    artifact = tmp_path / "output.bin"
+    artifact.write_bytes(b"deliverable")
+    source = ROOT / "examples" / "noca-task-events-v0.0.1.json"
+    base, extended = tmp_path / "base.json", tmp_path / "extended.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    created = run_cli("create-noca", "--input", source, "--output", base, "--private-key", private)
+    assert created.returncode == 0, created.stderr
+    captured = run_cli(
+        "artifact-capture", "--input", base, "--public-key", public,
+        "--path", artifact, "--artifact-id", "output-1",
+        "--private-key", private, "--output", extended,
+    )
+    assert captured.returncode == 0, captured.stderr
+    verified = run_cli("verify", "--input", extended, "--public-key", public)
+    assert verified.returncode == 0, verified.stdout + verified.stderr
+    assert json.loads(verified.stdout)["event_count"] == 3
