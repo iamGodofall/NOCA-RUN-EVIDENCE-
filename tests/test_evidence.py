@@ -198,3 +198,24 @@ def test_verifier_rejects_invalid_unicode_run_id_without_crashing(keys, events):
     result = verify_evidence(package, public)
     assert result["valid"] is False
     assert any("invalid run_id encoding" in error for error in result["errors"])
+
+
+def test_canonical_json_rejects_excessive_nesting_without_leaking_recursion_error():
+    from noca_evidence.canonical import canonical_json
+    value = None
+    for _ in range(2000):
+        value = [value]
+    with pytest.raises(ValueError, match="not canonicalisable JSON"):
+        canonical_json(value)
+
+
+def test_verifier_rejects_excessively_nested_event_without_crashing(keys, events):
+    private, public = keys
+    package = create_evidence(events, "test-run", private)
+    deeply_nested = None
+    for _ in range(2000):
+        deeply_nested = [deeply_nested]
+    package["events"][1]["event"]["payload"]["hostile"] = deeply_nested
+    result = verify_evidence(package, public)
+    assert result["valid"] is False
+    assert any("invalid event" in error for error in result["errors"])
