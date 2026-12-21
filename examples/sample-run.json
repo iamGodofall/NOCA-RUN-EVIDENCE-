@@ -1,0 +1,10 @@
+{
+  "run_id": "demo-calculator-001",
+  "events": [
+    {"event_type": "run_started", "payload": {"task": "Open calculator and enter 2 + 2"}},
+    {"event_type": "approval_recorded", "payload": {"approval": "granted", "scope": "calculator launch"}},
+    {"event_type": "action_recorded", "payload": {"action": "launch_application", "target": "calculator"}},
+    {"event_type": "observation_recorded", "payload": {"visible_result": "4"}},
+    {"event_type": "run_completed", "payload": {"status": "success"}}
+  ]
+}
