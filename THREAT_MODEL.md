@@ -1,48 +1,294 @@
-# Threat Model
+# Threat model
+
+## Purpose and security claim
+
+NOCA Run Evidence is an offline-first evidence packaging, verification and
+reconciliation system for computer-use agents. It binds supplied source
+records and host-side observations into a portable package using a
+project-defined SHA-256 event chain and an Ed25519 manifest signature.
+
+The security claim is deliberately narrow:
+
+A valid package demonstrates that the records inside the package are
+internally consistent with the v0.1 canonicalisation, hash-chain and
+signature rules, relative to the public key supplied to the verifier. An
+embedded host-capture journal must also pass its own nested chain and semantic
+checks in both the Python and independent Go verifiers.
+
+This is not a claim of source authenticity, event truth, full collection
+coverage, operator non-repudiation, trusted time, or proof of real-world
+action.
 
 ## Assets
 
-- Integrity of exported event bytes and ordering.
+- Integrity and ordering of exported evidence events.
 - Binding between a run identifier and its event sequence.
-- Authenticity of the manifest relative to a trusted Ed25519 public key.
+- Ed25519 signature validity relative to a supplied public key.
+- Integrity of each embedded host collector's local sequence and hash chain.
+- Correct representation of incomplete, failed and not-attempted exchanges.
+- Byte-level binding between a recorded artifact observation and a later
+  handoff recheck.
+- Confidentiality of model prompts, controller payloads, approval material,
+  credentials and other operational data during capture and export.
+- Correct distinction between corroborated, inconsistent, incomplete and
+  unknown reconciliation results.
 
-## In-scope threats
+## Trust boundaries and components
 
-- Accidental or malicious modification of event payloads.
-- Event insertion, deletion, reordering or duplication.
-- Manifest field substitution.
-- Verification with the wrong public key.
-- Corrupt or malformed evidence packages.
+### NOCA source stores
 
-## Out of scope / not solved
+Native/Codex task databases, Lite session databases and CLI event responses
+are imported source material. The adapters read SQLite in read-only
+transactions and preserve declared scope. They do not authenticate the
+database file, prove the database was not edited before collection, or prove
+an operator supplied every required source record.
 
-- A compromised agent or collector fabricating events before signing.
-- A compromised signing host or stolen private key.
-- A malicious trusted operator signing false evidence.
-- Proof that an action happened in the physical world.
-- Trusted wall-clock time, secure timestamping or rollback prevention.
-- Confidentiality, access control, availability or durable retention.
+The Native/Codex database snapshot covers the selected task row, visible
+step revisions, requests and matching task events in one read transaction.
+Lite has a separate session/request schema. Lite response bodies are not
+persisted in the source database and are not reconstructed.
+
+### Host capture gateways
+
+The model-router gateway and target-controller gateway observe traffic only
+when the relevant request traverses those gateway processes. Each host has
+its own collector identity, sequence and local hash chain. The gateways
+buffer bounded HTTP request and response bodies in process memory, compute
+digests and byte counts, commit the record to the journal and fsync before
+releasing a complete response.
+
+Raw request and response bodies and authorization values are not written to
+the capture journal. They may still exist in source services, process memory,
+network buffers, operating-system caches, logs outside this application or
+upstream providers. The gateway does not erase those copies.
+
+The gateways do not configure firewall rules, OpenShell network policy,
+namespace routing or provider/controller ACLs. They do not prove that direct
+traffic paths are blocked. A task able to bypass the gateway has incomplete
+or unknown host capture coverage.
+
+### Evidence packaging and signing
+
+The package builder receives source events and optional host journals, checks
+the local collector chains, constructs the outer event chain and signs the
+manifest using a local Ed25519 private-key file.
+
+A signature protects the package after signing. A hash chain protects record
+ordering and detects alterations relative to its retained predecessor hashes.
+Neither mechanism proves that the source records were genuine before
+collection or that the collector told the truth.
+
+### Verification
+
+Python and Go independently validate the outer package and embedded host
+journal groups. The Go verifier uses the standard library and does not call
+the Python implementation. Independent implementations reduce shared-code
+risk, but they still implement the same project-defined format and are not a
+formal proof of implementation correctness.
+
+The verifier must receive a public key and should receive an expected
+fingerprint obtained through an independent authenticated channel. A
+public-key fingerprint embedded in the package is not a trust anchor.
+
+### Semantic reconciliation
+
+Reconciliation runs only after successful cryptographic verification. It
+compares source-store records, task lifecycle events, host capture groups and
+artifact handoff events. A shared identifier is only a link hint. The result
+corroborated means explicit identifier agreement, not causality or proof that
+two records represent the same physical action.
+
+## In-scope threats and mitigations
+
+### Modification after evidence packaging
+
+Threat: An attacker alters, inserts, removes or reorders package events,
+changes manifest fields, substitutes digests or replaces the signature.
+
+Mitigation: The outer SHA-256 chain and Ed25519 manifest signature bind the
+ordered package. The verifier checks exact field sets, chain links, duplicated
+manifest fields, signature and key fingerprint. An independently supplied
+fingerprint pin protects against accidental or malicious substitution of the
+verification key.
+
+### Modification of an embedded collector journal
+
+Threat: A journal record, digest, sequence, outcome or collector-local link
+is changed after capture or during package preparation.
+
+Mitigation: Each journal has a domain-separated local hash chain. Python and
+Go revalidate the nested group after packaging. They check sequence, genesis,
+previous hashes, record hashes, final hash, digest/length pairing, timestamps
+and response-outcome semantics.
+
+Limitation: Anyone able to rewrite the entire journal before packaging can
+recompute the local chain. The outer signature then authenticates the
+packager's statement about the rewritten bytes, not the original observation.
+
+### Incorrect outcome semantics
+
+Threat: A collector labels an incomplete or failed exchange as a complete
+response, or records bytes for a request which was never attempted.
+
+Mitigation: Journal creation, Python verification and Go verification enforce
+the explicit outcomes response_received, response_incomplete, transport_error
+and not_attempted. Oversized and truncated responses record only the captured
+prefix digest and are not delivered as complete responses. Requests rejected
+before forwarding are marked not_attempted. No automatic retries are applied
+to state-changing operations.
+
+### Credential crossover and disclosure
+
+Threat: Agent bearer credentials, provider keys or controller tokens leak
+between trust boundaries or enter logs and evidence.
+
+Mitigation: Authorization forwarding is disabled by default. Routes may use
+separate inbound and upstream credentials. Protected credential files reject
+symlinks and broad POSIX permissions, are opened with no-follow semantics
+where supported, and are read per request to allow rotation. Diagnostics
+exclude headers, payloads, token values, full exception text and full paths.
+
+Limitations: Host administrators, privileged processes, debuggers, memory
+dumps and the operating system remain able to access process memory or
+credential files. Windows file permission handling is not equivalent to
+POSIX mode-bit enforcement and requires deployment-specific ACL review.
+
+### Malicious or malformed HTTP input
+
+Threat: Oversized bodies, slow clients, duplicate authentication headers,
+path traversal, malformed content lengths, protocol upgrades or connection
+floods consume resources or alter routing.
+
+Mitigation: The gateway uses bounded request and response sizes, aggregate
+buffer budget, request concurrency limit, worker connection cap, incoming
+socket timeout, strict origin-form path validation, nested percent-decoding
+checks, duplicate Content-Length and Authorization rejection, no-follow
+credential opens, and explicit rejection of chunked request bodies,
+Expect: 100-continue and upgrades.
+
+Limitations: The gateway is not a general-purpose internet-facing reverse
+proxy. It has not passed a dedicated external penetration test, protocol
+fuzz campaign or live NOCA transport compatibility rehearsal.
+
+### Upstream redirect and route escape
+
+Threat: An upstream redirects the agent to an unobserved endpoint, allowing
+the following request to bypass the gateway.
+
+Mitigation: The gateway does not forward upstream Location headers and
+converts redirect responses into an explicit failure. The agent's configured
+routes should point only to the gateway.
+
+Limitation: The gateway does not by itself block direct network access to
+other endpoints. Firewall and OpenShell enforcement plus bypass attempts
+from the actual sandbox namespace are mandatory release gates.
+
+### Artifact replacement or symlink substitution
+
+Threat: A file path changes during digest calculation, resolves through a
+symlink to an unintended file, or is replaced between observation and
+handoff.
+
+Mitigation: Artifact hashing uses no-follow opens where available, requires a
+regular file, and checks file identity, size and modification time before and
+after the read. The handoff check rehashes bytes and compares digest and byte
+count against the recorded baseline.
+
+Limitations: These checks do not supply an atomic filesystem snapshot or
+prove the identity of the process which created, selected or delivered the
+file. Privileged writers, hostile filesystems and platform-specific races
+remain outside the current assurance model. Artifact references in Lite
+source records are not automatically fetched or hashed.
+
+### Reconciliation false positives
+
+Threat: An ordinary NOCA request ID, timestamp proximity or similar metadata
+is incorrectly interpreted as proof that a host observation belongs to a
+specific task action.
+
+Mitigation: Only explicit correlation_id or request_id_ref fields are used as
+cross-source candidates. Ordinary request_id fields are not automatically
+treated as cross-source links. The report returns unknown when there is no
+explicit shared identifier. Gaps in NOCA event sequence values are permitted
+because the source sequence is global across tasks.
+
+Limitation: A shared identifier is caller-supplied metadata unless its
+generation and propagation are independently authenticated. It is not proof
+of causality, exact pairing or action completion.
+
+## Out of scope and not solved
+
+- A compromised NOCA agent, controller, provider or collector fabricating
+  records before export.
+- A compromised collector host, kernel, privileged administrator or process.
+- A malicious trusted operator approving or signing false evidence.
+- Stolen signing keys, signing-key compromise or malicious key custody.
+- Proof that an action happened in the physical world or achieved its goal.
+- Authenticated source database snapshots or authenticated CLI export
+  checkpoints.
+- Trusted timestamps, anti-rollback storage or cross-host clock integrity.
+- Complete network coverage, absence of direct-route bypass or capture of
+  manual activity outside configured HTTP routes.
+- Human operator identity for a decision persisted in NOCA's requests table.
+- Response-body recovery for Lite source requests.
+- WebSocket capture, chunked request-body support or latency-preserving
+  streaming capture.
+- Confidentiality, access control, availability or durable retention of
+  exported evidence once the package leaves the collector.
 
 ## Key custody
 
-The private key must be held by a trusted signing component outside the untrusted agent process and sandbox. Production deployments should use hardware-backed key storage or a dedicated signing service with narrowly scoped authorization. This v0.4.0 implementation uses an unencrypted PEM key for local development only; it is not a production key-management system.
+The private key must be held outside the untrusted agent process and sandbox.
+The current local PEM workflow is intended for development and controlled
+experiments. Production use requires independent key custody, narrow signing
+authorization, rotation and revocation procedures, secure backup, audit of
+signing operations and preferably hardware-backed keys or an independently
+administered signing service.
 
-## Verification rule
-
-Trust the public key through an independent channel, such as an organisational key directory. The CLI supports `--expected-fingerprint` to pin the loaded key to a separately obtained SHA-256 fingerprint. Never trust a public key or fingerprint merely because it is bundled beside the evidence it verifies. Manual pinning does not provide rotation, expiry, revocation, or identity lifecycle management.
+Manual fingerprint pinning does not provide key lifecycle management.
+Consumers must distribute or compare the public-key fingerprint through a
+trusted channel independent of the evidence package.
 
 ## NOCA import-specific limitations
 
-The native/Codex adapter consumes operator-supplied CLI response JSON. A malicious operator can fabricate or modify events before signing. An unbounded noca task events response is documented to return the whole task event log; a bounded --limit response returns only the most recent N events. Neither response authenticates the source or provides an independently verifiable snapshot checkpoint. The Lite adapter reads the separate version-1 lite.sqlite3 store and scopes completeness to one selected session's request rows visible in a read transaction. It depends on an internal schema and does not recover response bodies, which NOCA does not persist there. Stronger provenance requires authenticated export at a trusted NOCA store boundary, verifiable snapshot/continuation semantics, and a trust anchor for the collector.
+The Native CLI adapter accepts the current flat task_id/events response and
+the earlier wrapped response. It preserves the complete event objects but
+does not authenticate the source JSON or prove every event was exported.
+SQLite adapters depend on internal versioned schemas. Their completeness
+claims are limited to the selected task/session rows visible in one
+read-only transaction.
 
-## Signed source metadata versus source authenticity
+NOCA Lite stores sessions and request metadata in a separate lite.sqlite3
+database. Response bodies are not persisted there. Request bodies are
+redacted/truncated upstream, and free-form secrets might survive. Lite
+screenshot/artifact references are metadata only.
 
-A successful verification may report NOCA native-task or Lite export-header fields as `signed_and_chain_verified`. This means only that those metadata bytes are covered by the validated event chain and manifest signature. The `source_authenticity` result remains `not_established`: the signature does not prove that the collector actually queried the claimed source, that the source was genuine, or that the metadata assertions are truthful. Consumers must not treat a signed completeness claim as independently proven completeness.
+A source export header may be covered by the signed package and reported as
+signed_and_chain_verified. This means only that the metadata bytes are in the
+validated chain and signed manifest. It does not prove the collector actually
+queried the source, that the source database is authentic, or that a source
+completeness assertion is truthful.
 
-## Artifact digest observations and handoff checks
+## Release requirements
 
-Artifact observations bind a SHA-256 digest and byte count to the signed event chain. A handoff check rehashes the named file and appends a signed status: `unchanged`, `changed`, `missing`, or `unknown`. This detects byte-level drift between the two reads when the collector and signing key are trusted. It does not prove that the agent originally observed those bytes, that the file path identifies the intended business artifact, or that the file was atomically snapshotted. The implementation checks file identity, size, and modification time before and after streaming; a hostile filesystem or privileged writer may defeat such checks. File contents are not copied into the evidence package. Lite screenshot/artifact references are metadata only and are not fetched or hashed by the Lite adapter. Lite request bodies are redacted by key name and truncated to 4,000 characters by NOCA; truncation can make the stored body invalid JSON. Upstream documents that configured secret values are not scrubbed from free-form request fields, so secrets may remain in those fields. Treat Lite evidence as potentially sensitive and protect it accordingly. The displayed basename and caller-provided artifact ID are labels, not authenticated filesystem identities.
+Before public release as a serious NOCA integration, complete and retain:
 
-## Malformed-input resource limits
+1. A live Native task using a pinned NOCA commit, actual Model Router and real
+   Computer, Browser and Terminal controller services through both gateways.
+2. A separate Codex and Lite rehearsal against pinned versions.
+3. Firewall and OpenShell policy tests proving direct provider/controller
+   bypass is blocked from the real sandbox namespace.
+4. Token rotation, TLS validation, upstream refusal, timeout, truncation,
+   size-limit, collector-write failure and process restart tests.
+5. A real approval workflow with an independently authenticated operator
+   identity mechanism, or explicitly keep operator identity out of scope.
+6. Cross-source correlation proven by an upstream-supported task-scoped
+   identifier or hook, otherwise retain unknown reconciliation outcomes.
+7. Independent-machine verification with public-key fingerprint distributed
+   separately.
+8. Security review, transport/protocol fuzzing, reproducible release
+   artifacts, SBOM and signed release provenance.
 
-The CLI JSON loader rejects duplicate object keys, non-standard numeric constants, invalid UTF-8, excessively nested JSON, and files larger than 64 MiB before parsing. The canonicaliser also converts excessive Python recursion during validation into a structured validation error. The byte cap bounds the raw input buffer, not total parser memory or CPU; callers handling hostile files should still impose operating-system process resource limits.
+Until those gates pass, describe the project as experimental evidence and
+provenance tooling with mock-service tests, not a production-certified audit
+or non-repudiation system.
