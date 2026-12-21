@@ -583,3 +583,88 @@ def test_incomplete_response_requires_http_status_and_response_digest(tmp_path):
             outcome="response_incomplete",
             status_code=200,
         )
+
+
+def test_capture_journal_writer_enforces_size_limit_without_poisoning_writer(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+
+    path = tmp_path / "bounded-journal.jsonl"
+    journal = CaptureJournal(path, collector_id="bounded-writer-test")
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNAL_BYTES", 1)
+    options = dict(
+        capture_type="controller_exchange",
+        boundary="terminal-controller",
+        method="POST",
+        path="/command/execute",
+        request_body=b"command",
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    with pytest.raises(ValueError, match="capture journal exceeds"):
+        journal.append_exchange(**options)
+    assert path.stat().st_size == 0
+
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNAL_BYTES", 1024 * 1024)
+    journal.append_exchange(**options)
+    assert verify_capture_journal(path)["valid"] is True
+
+
+def test_capture_journal_reader_rejects_oversized_files(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+
+    path = tmp_path / "oversized-capture.jsonl"
+    path.write_bytes(b"x" * 33)
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNAL_BYTES", 32)
+    result = verify_capture_journal(path)
+    assert result["valid"] is False
+    assert "32-byte limit" in result["errors"][0]
+
+
+def test_capture_package_enforces_aggregate_journal_bytes(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+    from noca_evidence.collector import normalize_capture_journals
+
+    paths = []
+    for index in range(2):
+        path = tmp_path / f"aggregate-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id=f"aggregate-collector-{index}")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="browser-controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        paths.append(path)
+    total_bytes = sum(path.stat().st_size for path in paths)
+    monkeypatch.setattr(collector, "MAX_CAPTURE_TOTAL_BYTES", total_bytes - 1)
+    with pytest.raises(ValueError, match="aggregate limit"):
+        normalize_capture_journals(paths, run_id="noca-task-aggregate")
+
+
+def test_capture_package_enforces_aggregate_record_count(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+    from noca_evidence.collector import normalize_capture_journals
+
+    paths = []
+    for index in range(2):
+        path = tmp_path / f"records-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id=f"records-collector-{index}")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="computer-controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        paths.append(path)
+    monkeypatch.setattr(collector, "MAX_CAPTURE_RECORDS", 1)
+    with pytest.raises(ValueError, match="record aggregate limit"):
+        normalize_capture_journals(paths, run_id="noca-task-records")
