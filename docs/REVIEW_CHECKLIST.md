@@ -38,7 +38,10 @@ go build -o noca-evidence-verify ./cmd/noca-evidence-verify
 ~~~
 
 Record verifier versions, commands, outputs and all errors. Python and Go
-must agree on package and nested collector verification. A valid result means
+must agree on package and nested collector verification. For a release review,
+also install the built wheel in a clean virtual environment and verify the
+installed console entry points, then compare its SHA-256 checksum with the
+published release manifest. A valid result means
 the package is internally consistent and signed by the key corresponding to
 the supplied public key. Trust still depends on independent key distribution.
 
