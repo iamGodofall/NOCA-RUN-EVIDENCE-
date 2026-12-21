@@ -28,20 +28,22 @@ _FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400
 _FILE_ATTRIBUTE_DIRECTORY = 0x00000010
 _ACL_SIZE_INFORMATION_CLASS = 2
 _INHERITED_ACE = 0x10
+_INHERITANCE_FLAGS = 0x0F
+_SE_DACL_PROTECTED = 0x1000
 _ACE_OBJECT_TYPE_PRESENT = 0x01
 _ACE_INHERITED_OBJECT_TYPE_PRESENT = 0x02
 _FILE_READ_DATA = 0x0001
 _GENERIC_READ = 0x80000000
 
-_ALLOWED_ACE_TYPES = frozenset({0, 5, 9, 11})
-_DENIED_ACE_TYPES = frozenset({1, 6, 10, 12})
+_ALLOWED_ACE_TYPES = frozenset({0})
+_DENIED_ACE_TYPES = frozenset({1})
 
 
 class _SID_AND_ATTRIBUTES(ctypes.Structure):
     _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", wintypes.DWORD)]
 
 
-class _TOKEN_USER(ctypes.Structure):
+class _TOKEN_USER_STRUCT(ctypes.Structure):
     _fields_ = [("User", _SID_AND_ATTRIBUTES)]
 
 
@@ -119,6 +121,12 @@ def _apis():
         ctypes.POINTER(wintypes.BOOL),
     ]
     advapi.GetSecurityDescriptorDacl.restype = wintypes.BOOL
+    advapi.GetSecurityDescriptorControl.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(wintypes.WORD),
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi.GetSecurityDescriptorControl.restype = wintypes.BOOL
     advapi.GetAclInformation.argtypes = [
         ctypes.c_void_p,
         ctypes.c_void_p,
@@ -190,15 +198,15 @@ def _current_user_sid(advapi, kernel):
         raise ValueError("current Windows user identity could not be read")
     try:
         needed = wintypes.DWORD()
-        advapi.GetTokenInformation(token, _TOKEN_USER, None, 0, ctypes.byref(needed))
-        if needed.value < ctypes.sizeof(_TOKEN_USER):
+        advapi.GetTokenInformation(token, _TOKEN_INFORMATION_CLASS_USER, None, 0, ctypes.byref(needed))
+        if needed.value < ctypes.sizeof(_TOKEN_USER_STRUCT):
             raise ValueError("current Windows user identity could not be read")
         buffer = ctypes.create_string_buffer(needed.value)
         if not advapi.GetTokenInformation(
-            token, _TOKEN_USER, buffer, needed.value, ctypes.byref(needed)
+            token, _TOKEN_INFORMATION_CLASS_USER, buffer, needed.value, ctypes.byref(needed)
         ):
             raise ValueError("current Windows user identity could not be read")
-        user = ctypes.cast(buffer, ctypes.POINTER(_TOKEN_USER)).contents.User.Sid
+        user = ctypes.cast(buffer, ctypes.POINTER(_TOKEN_USER_STRUCT)).contents.User.Sid
         if not user or not advapi.IsValidSid(user):
             raise ValueError("current Windows user identity is invalid")
         return buffer, user
@@ -242,6 +250,15 @@ def _validate_handle(handle) -> None:
         raise ValueError("private file security descriptor could not be read")
 
     try:
+        control = wintypes.WORD()
+        revision = wintypes.DWORD()
+        if not advapi.GetSecurityDescriptorControl(
+            descriptor, ctypes.byref(control), ctypes.byref(revision)
+        ):
+            raise ValueError("private file security descriptor control flags could not be read")
+        if not control.value & _SE_DACL_PROTECTED:
+            raise ValueError("private file DACL must be protected from inherited grants")
+
         user_sid_buffer, user_sid = _current_user_sid(advapi, kernel)
         if not advapi.EqualSid(owner, user_sid):
             raise ValueError("private file owner must be the current Windows user")
@@ -274,25 +291,13 @@ def _validate_handle(handle) -> None:
             header = ctypes.cast(ace_pointer, ctypes.POINTER(_ACE_HEADER)).contents
             ace_type = int(header.AceType)
 
+            if header.AceFlags & (_INHERITED_ACE | _INHERITANCE_FLAGS):
+                raise ValueError("private file DACL must not contain inherited or inheritable entries")
             if ace_type in _DENIED_ACE_TYPES:
                 continue
             if ace_type not in _ALLOWED_ACE_TYPES:
                 raise ValueError("private file DACL contains an unsupported access entry")
-            if header.AceFlags & _INHERITED_ACE:
-                raise ValueError("private file DACL must not inherit access grants")
-
-            if ace_type in (5, 11):
-                if header.AceSize < 12:
-                    raise ValueError("private file DACL contains a malformed access entry")
-                object_flags = ctypes.c_uint32.from_address(address + 8).value
-                sid_offset = 12
-                if object_flags & _ACE_OBJECT_TYPE_PRESENT:
-                    sid_offset += 16
-                if object_flags & _ACE_INHERITED_OBJECT_TYPE_PRESENT:
-                    sid_offset += 16
-            else:
-                sid_offset = 8
-
+            sid_offset = 8
             if header.AceSize < sid_offset + 8:
                 raise ValueError("private file DACL contains a malformed access entry")
             mask = ctypes.c_uint32.from_address(address + 4).value

@@ -156,8 +156,12 @@ exclude headers, payloads, token values, full exception text and full paths.
 
 Limitations: Host administrators, privileged processes, debuggers, memory
 dumps and the operating system remain able to access process memory or
-credential files. Windows file permission handling is not equivalent to
-POSIX mode-bit enforcement and requires deployment-specific ACL review.
+credential files. On Windows, private key and credential files are checked against a protected
+DACL. The current policy requires the file owner to be the current process
+user, rejects inherited/inheritable and unsupported access entries, and permits
+explicit grants only to the owner-rights SID and LocalSystem. This is a
+host-local file ACL control, not protection from an administrator, SYSTEM,
+malware running as the same user, or a compromised process.
 
 ### Malicious or malformed HTTP input
 
@@ -247,15 +251,17 @@ of causality, exact pairing or action completion.
 The private key must be held outside the untrusted agent process and sandbox.
 The current PEM workflow is intended for development and controlled
 experiments. Private-key reads require a regular non-symlink file, enforce a
-64 KiB input cap, and reject POSIX permissions granting group or other access.
+64 KiB input cap, reject POSIX permissions granting group or other access, and
+on Windows require a protected owner/SYSTEM-only DACL.
 New key pairs use exclusive file creation, owner-only private-key permissions,
 file fsync and directory fsync where supported.
 
 Evidence JSON outputs are written to owner-only temporary files in the
 destination directory, fsynced, atomically replaced, and followed by a
-directory fsync on POSIX. These controls reduce accidental disclosure and
-partial-file exposure. They do not encrypt private keys, enforce Windows ACLs,
-protect against privileged administrators or compromised accounts, or control
+directory fsync on POSIX. On Windows, new private keys receive a protected
+owner/SYSTEM-only DACL before key bytes are written. These controls reduce
+accidental disclosure and partial-file exposure. They do not encrypt private
+keys or protect against privileged administrators or compromised accounts, or control
 access after the evidence file is delivered.
 
 Production use requires independent key custody, narrow signing

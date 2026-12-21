@@ -81,7 +81,7 @@ exact tested commit.
 | Component | Automated validation | Live validation |
 |---|---|---|
 | Resource limits | 64 MiB standalone JSON/evidence input, 24 MiB source export aggregate, 25,000 source rows including the selected task/session row, 32 CLI event pages, 16 MiB per capture journal, 24 MiB combined journal bytes, 25,000 aggregate capture records, 32 collectors and 55,000 outer evidence events | Boundary and oversized fixtures in CI |
-| Key and output files | 64 KiB key-file cap, no-follow private-key reads where supported, owner-only POSIX permissions, exclusive key creation and atomic owner-only evidence output | Windows ACL configuration and production key custody require deployment review |
+| Key and output files | 64 KiB key-file cap, no-follow private-key reads where supported, owner-only POSIX permissions, protected Windows owner/SYSTEM DACLs, exclusive key creation and atomic owner-only evidence output | Windows native CI tests explicit Everyone grants for signing keys, listener TLS keys and bearer files. Production key custody still requires deployment review |
 | Python package | Full pytest suite on Python 3.11, 3.12, 3.13, 3.14 and 3.15 on Ubuntu, plus Python 3.15 full suite on native Windows and macOS runners | Clean wheel install. Windows ACL semantics are not asserted through POSIX mode bits. |
 | Evidence package v0.1 | Python creation and verification, malformed input and tamper tests | Independent machine rehearsal still required |
 | Go verifier | Go 1.27.5 compiler, go vet, tests and native CLI smoke test on Linux, Windows and macOS. Cross-platform release binaries are also built for Windows x64, Linux x64/ARM64 and macOS x64/ARM64. | Native ARM64 execution and deployment-specific compatibility rehearsal still required |

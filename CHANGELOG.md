@@ -2,6 +2,8 @@
 
 ## 0.6.1 (unreleased)
 
+- Add Windows protected-DACL enforcement for signing private keys, proxy TLS keys and bearer credential files. Windows validation requires current-user ownership, a protected DACL and explicit owner/SYSTEM-only grants, with native negative tests for Everyone access.
+
 - Add CodeQL security-extended analysis for Python and Go, pinned Python and Go vulnerability audits, and weekly Dependabot updates for pip, Go modules and GitHub Actions. Distribution packaging is gated on the Python dependency audit.
 
 - Add native Go CLI smoke testing on Linux, Windows and macOS. Each platform accepts a Python-signed golden evidence package and rejects both an incorrect trusted-key fingerprint and a package modified after signing.
