@@ -60,6 +60,7 @@ The CLI equivalent is:
 ```bash
 noca-evidence create-capture \
   --input capture.jsonl \
+  --run-id noca-task-123 \
   --output host-capture-evidence.json \
   --private-key private.pem
 
