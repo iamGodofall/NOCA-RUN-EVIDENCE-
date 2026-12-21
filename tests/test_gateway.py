@@ -869,8 +869,14 @@ def test_gateway_does_not_forward_content_length_for_bodyless_statuses(tmp_path,
     proxy, proxy_thread, base = start_proxy(config, journal)
     request = Request(base + "/v1/resource", method="GET")
     try:
-        with urlopen(request, timeout=3) as response:
-            assert response.status == status_code
+        if status_code == 304:
+            with pytest.raises(HTTPError) as error:
+                urlopen(request, timeout=3)
+            response = error.value
+        else:
+            response = urlopen(request, timeout=3)
+        with response:
+            assert response.code == status_code
             assert "Content-Length" not in response.headers
             assert response.read() == b""
         record = json.loads(journal_path.read_text().splitlines()[0])
