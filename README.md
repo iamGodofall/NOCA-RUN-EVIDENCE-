@@ -32,7 +32,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Verification reports signed source metadata separately from source authenticity.
 - Published canonical JSON and complete hash-chain vectors with exact preimages and SHA-256 digests.
 - Signed artifact byte-digest observations and signed handoff rechecks that report unchanged, changed, missing, or unknown.
-- Digest-only host capture journal and bounded HTTP capture gateway for model/controller exchanges. Multiple host journals retain separate collector chains inside one signed run package. Python and the independent Go verifier revalidate every nested chain after signing. StreamingBodyDigest supports chunk-by-chunk hashing without retaining request/response bodies.
+- Digest-only host capture journal and bounded HTTP capture gateway for model/controller exchanges. Protected credential files support per-request token rotation. Multiple host journals retain separate collector chains inside one signed run package. Python and the independent Go verifier revalidate every nested chain after signing. Incomplete upstream responses are explicitly marked and are never reported as fully captured.
 - JSON Schema and documented threat model.
 
 ## Independent Go verification
@@ -118,34 +118,58 @@ The capture command verifies the existing package and requires the same signing 
 
 ## Host-side digest capture
 
-Version 0.6.0 adds a digest-only host capture journal. It records request and
-response byte lengths and SHA-256 digests at a boundary controlled by the
-collector, without retaining the raw payloads. The journal has its own
-sequence and hash chain; it can then be packaged into the existing signed
-evidence format:
+The host capture subsystem records HTTP request and response digests, byte
+counts, route identity, outcome and timing metadata without retaining raw
+payloads. The bounded HTTP gateway is available through the CLI:
 
-```bash
-noca-evidence create-capture \
-  --input capture.jsonl \
-  --run-id noca-task-123 \
-  --output host-capture-evidence.json \
+~~~bash
+noca-evidence proxy \
+  --config examples/capture-proxy-model.json \
+  --journal model-router.jsonl \
+  --collector-id model-router-host
+~~~
+
+The gateway supports explicit route allowlists, verified upstream TLS,
+separate inbound and upstream bearer credentials, protected credential files,
+bounded request and response sizes, and a fsynced journal commit before
+releasing a complete response. It does not retry state-changing calls.
+Responses exceeding the capture limit or interrupted upstream responses are
+recorded as response_incomplete. They are not delivered as complete
+responses. Streaming responses are buffered until capture completes, so
+time-to-first-token is not preserved. Do not use this gateway for
+latency-sensitive streaming tasks yet.
+
+For NOCA, run one gateway beside the host Model Router and another beside the
+target VM controllers. Each host has its own collector ID and hash chain.
+The evidence package retains these as separate groups rather than inferring
+global order from unsynchronised host clocks.
+
+Create one signed package from the Native/Codex task database plus the model
+and controller capture journals:
+
+~~~bash
+noca-evidence create-noca-evidence \
+  --state-dir /path/to/noca/state \
+  --task-id YOUR_NOCA_TASK_ID \
+  --capture-journal model-router.jsonl target-vm.jsonl \
+  --output task-evidence.json \
   --private-key signing-key.pem
+~~~
 
-noca-evidence verify \
-  --input host-capture-evidence.json \
-  --public-key verify-key.pem \
-  --expected-fingerprint YOUR_TRUSTED_FINGERPRINT
-```
+Verify the result locally and with the independent Go verifier. The Python
+and Go verifiers validate each embedded collector chain after packaging.
+The task database snapshot includes task metadata, step revisions, request
+records and persisted approval decisions. The complete export is sensitive
+operational data and must be protected accordingly.
 
-This is a capture primitive, not yet a running reverse proxy. It does not
-force controller/model traffic through the collector, capture human approval
-decisions, or reconcile host observations with NOCA's task history. The
-journal chain detects accidental or partial modification, but a person who
-can rewrite the entire journal can recompute it. The signed package protects
-the exported record after signing; neither mechanism establishes collector
-identity or proves the truth of an observation. See
-[HOST_CAPTURE_JOURNAL.md](docs/HOST_CAPTURE_JOURNAL.md) for the API and
-assurance boundaries.
+The gateway and multi-source packaging are covered by deterministic mock
+service tests. A live NOCA installation, target VM, TLS deployment, OpenShell
+network policy and no-bypass rehearsal are still required before production
+claims. The gateway does not itself enforce the host firewall or prove
+exclusive network-path coverage. See
+[NOCA_PROXY_INTEGRATION.md](docs/NOCA_PROXY_INTEGRATION.md) and
+[HOST_CAPTURE_JOURNAL.md](docs/HOST_CAPTURE_JOURNAL.md) for deployment details,
+trade-offs and assurance limits.
 
 ## NOCA adapters
 
