@@ -581,10 +581,13 @@ def create_capture_proxy_server(
             started_ns = time.monotonic_ns()
             request_body: bytes | None = None
             response_digest: BodyDigest | None = None
+            response_accumulator: StreamingBodyDigest | None = None
             status_code: int | None = None
+            response_started = False
             response_headers: list[tuple[str, str]] = []
             response_payload: bytes | None = None
             response_too_large = False
+            response_incomplete = False
             upstream_error = False
             connection: http.client.HTTPConnection | None = None
             try:
@@ -657,6 +660,7 @@ def create_capture_proxy_server(
                 )
                 upstream = connection.getresponse()
                 status_code = upstream.status
+                response_started = True
                 response_headers = [
                     (key, value)
                     for key, value in upstream.getheaders()
@@ -675,15 +679,19 @@ def create_capture_proxy_server(
                     chunk = upstream.read(64 * 1024)
                     if not chunk:
                         break
+                    remaining_capture = config.max_response_bytes - response_accumulator.finish().byte_count
+                    if len(chunk) > remaining_capture:
+                        if remaining_capture > 0:
+                            prefix = chunk[:remaining_capture]
+                            response_accumulator.update(prefix)
+                        response_too_large = True
+                        response_incomplete = True
+                        response_buffer.clear()
+                        break
                     response_accumulator.update(chunk)
-                    if not response_too_large:
-                        if len(response_buffer) + len(chunk) <= config.max_response_bytes:
-                            response_buffer.extend(chunk)
-                        else:
-                            response_too_large = True
-                            response_buffer.clear()
+                    response_buffer.extend(chunk)
                 response_digest = response_accumulator.finish()
-                response_payload = bytes(response_buffer) if not response_too_large else None
+                response_payload = bytes(response_buffer) if not response_incomplete else None
             except (OSError, http.client.HTTPException, ssl.SSLError, socket.timeout, TimeoutError, ConnectionError) as exc:
                 frame = traceback.extract_tb(exc.__traceback__)[-1]
                 server.diagnostics.append({
@@ -691,7 +699,21 @@ def create_capture_proxy_server(
                     "error_type": type(exc).__name__,
                     "location": f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}",
                 })
-                upstream_error = True
+                if response_started and response_accumulator is not None:
+                    # IncompleteRead keeps the bytes received in its partial
+                    # attribute. Include only the still-permitted prefix.
+                    partial = getattr(exc, "partial", b"")
+                    if isinstance(partial, bytes) and partial:
+                        remaining_capture = config.max_response_bytes - response_accumulator.finish().byte_count
+                        if remaining_capture > 0:
+                            response_accumulator.update(partial[:remaining_capture])
+                        if len(partial) > remaining_capture:
+                            response_too_large = True
+                    response_digest = response_accumulator.finish()
+                    response_incomplete = True
+                    response_payload = None
+                else:
+                    upstream_error = True
             except Exception as exc:
                 # Record only the exception class and source location. Never
                 # log a URL, header, body, token, full path or exception text.
@@ -701,7 +723,12 @@ def create_capture_proxy_server(
                     "error_type": type(exc).__name__,
                     "location": f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}",
                 })
-                upstream_error = True
+                if response_started and response_accumulator is not None:
+                    response_digest = response_accumulator.finish()
+                    response_incomplete = True
+                    response_payload = None
+                else:
+                    upstream_error = True
             finally:
                 if connection is not None:
                     try:
@@ -712,7 +739,7 @@ def create_capture_proxy_server(
 
             elapsed_ns = time.monotonic_ns() - started_ns
             try:
-                if upstream_error or status_code is None or response_digest is None:
+                if not response_started or status_code is None or response_digest is None:
                     journal.append_exchange(
                         capture_type=route.capture_type,
                         boundary=route.name,
@@ -725,9 +752,10 @@ def create_capture_proxy_server(
                         correlation_id=self._correlation_id(),
                         elapsed_ns=elapsed_ns,
                     )
-                    self._respond_json(502, {"error": "upstream_exchange_failed", "outcome": "unknown"})
+                    self._respond_json(502, {"error": "upstream_exchange_failed", "outcome": "transport_error"})
                     return
 
+                outcome = "response_incomplete" if response_incomplete else "response_received"
                 journal.append_exchange(
                     capture_type=route.capture_type,
                     boundary=route.name,
@@ -735,7 +763,7 @@ def create_capture_proxy_server(
                     path=request_path,
                     request_body=request_body,
                     response_body=response_digest,
-                    outcome="response_received",
+                    outcome=outcome,
                     status_code=status_code,
                     target_label=route.target_label,
                     correlation_id=self._correlation_id(),
@@ -745,12 +773,15 @@ def create_capture_proxy_server(
                 self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
                 return
 
-            if response_too_large:
+            if response_incomplete:
                 self._respond_json(502, {
-                    "error": "upstream_response_exceeds_capture_limit",
+                    "error": (
+                        "upstream_response_exceeds_capture_limit"
+                        if response_too_large else "upstream_response_incomplete"
+                    ),
                     "upstream_status": status_code,
-                    "response_bytes": response_digest.byte_count if response_digest else None,
-                    "outcome": "response_received",
+                    "captured_response_bytes": response_digest.byte_count,
+                    "outcome": "response_incomplete",
                 })
                 return
 
