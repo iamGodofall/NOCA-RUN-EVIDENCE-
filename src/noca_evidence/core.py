@@ -1,4 +1,5 @@
 """Evidence package creation and strict verification."""
+import hashlib
 import json
 import math
 import os
@@ -184,16 +185,20 @@ def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: s
         f"embedded host capture journal: {capture_error}"
         for capture_error in capture_errors
     )
+    package_sha256 = None
     if not errors:
         try:
-            package_size = len(canonical_json(package)) + 1
+            canonical_package = canonical_json(package)
         except (TypeError, ValueError, RecursionError):
             errors.append("evidence package cannot be canonically encoded")
         else:
+            package_size = len(canonical_package) + 1
             if package_size > MAX_EVIDENCE_FILE_BYTES:
                 errors.append(
                     f"evidence package exceeds the {MAX_EVIDENCE_FILE_BYTES}-byte portable package limit"
                 )
+            else:
+                package_sha256 = hashlib.sha256(canonical_package).hexdigest()
     valid = not errors
     source_metadata = None
     source_metadata_status = "not_verified" if not valid else "not_present"
@@ -218,6 +223,7 @@ def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: s
     return {"valid": valid, "errors": errors, "run_id": run_id,
             "event_count": len(events), "final_hash": manifest.get("final_hash"),
             "public_key_fingerprint": actual_fingerprint,
+            "package_sha256": package_sha256,
             "source_metadata": source_metadata,
             "source_metadata_status": source_metadata_status,
             "source_authenticity": "not_established",
