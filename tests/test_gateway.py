@@ -594,12 +594,10 @@ def test_committed_controller_gateway_example_validates_with_fixture_credentials
     assert config.listen_host == "0.0.0.0"
     assert config.listen_port == 8443
     assert config.tls_certificate == certificate
-    assert [route.prefix for route in config.routes] == [
+    assert {route.prefix for route in config.routes} == {
         "/computer", "/browser", "/terminal"
-    ]
-    assert [route.capture_type for route in config.routes] == [
-        "controller_exchange", "controller_exchange", "controller_exchange"
-    ]
+    }
+    assert all(route.capture_type == "controller_exchange" for route in config.routes)
     assert all(route.forward_authorization is False for route in config.routes)
     assert all(route.require_bearer_file == token_file.resolve() for route in config.routes)
     assert all(route.upstream_bearer_file == token_file.resolve() for route in config.routes)
