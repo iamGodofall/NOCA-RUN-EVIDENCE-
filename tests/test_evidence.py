@@ -163,3 +163,12 @@ def test_canonical_json_rejects_circular_containers():
     value.append(value)
     with pytest.raises(ValueError, match="circular reference"):
         canonical_json(value)
+
+@pytest.mark.parametrize("bad_sequence", [[1], {"not": "an integer"}, None, True])
+def test_malformed_sequence_returns_invalid_instead_of_crashing(keys, events, bad_sequence):
+    private, public = keys
+    package = create_evidence(events, "test-run", private)
+    package["events"][1]["sequence"] = bad_sequence
+    result = verify_evidence(package, public)
+    assert result["valid"] is False
+    assert any("invalid sequence type" in error for error in result["errors"])
