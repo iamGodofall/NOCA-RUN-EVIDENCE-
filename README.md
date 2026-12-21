@@ -4,7 +4,7 @@
 
 NOCA Run Evidence packages exported agent events into a tamper-evident record using a SHA-256 hash chain and an Ed25519 signature. It includes adapters for NOCA's documented event CLI output and SQLite task store.
 
-> **Project status:** experimental companion tooling, version 0.2.9. This is an independent community project—not an official NVIDIA product, integration, or endorsement. The adapters have been tested against synthetic fixtures matching the documented interfaces; live-installation compatibility has not yet been verified.
+> **Project status:** experimental companion tooling, version 0.3.0. This is an independent community project—not an official NVIDIA product, integration, or endorsement. The adapters have been tested against synthetic fixtures matching the documented interfaces; live-installation compatibility has not yet been verified.
 
 ## Why this exists
 
@@ -29,6 +29,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Source-scope inspection that clearly distinguishes metadata display from cryptographic verification.
 - Verification reports signed source metadata separately from source authenticity.
 - Published canonical JSON and complete hash-chain vectors with exact preimages and SHA-256 digests.
+- Signed artifact byte-digest observations and signed handoff rechecks that report unchanged, changed, missing, or unknown.
 - JSON Schema and documented threat model.
 
 ## Installation
@@ -65,6 +66,26 @@ noca-evidence inspect --input run-evidence.json  # summary only; does not verify
 ```
 
 **Protect the private key.** Keep it outside the agent runtime and out of exported evidence. The tool creates a local key file; it is not an HSM, KMS, or production key-management system.
+
+## Artifact integrity at handoff
+
+Record the SHA-256 digest of a deliverable before handoff:
+
+```bash
+noca-evidence artifact-capture --path ./final-report.pdf --artifact-id report-1 \
+  --run-id experiment-42 --output before.json --private-key signing-key.pem
+```
+
+Recheck the same bytes at handoff and append the result to the signed chain:
+
+```bash
+noca-evidence artifact-handoff-check --input before.json --path ./final-report.pdf \
+  --artifact-id report-1 --public-key verify-key.pem --private-key signing-key.pem \
+  --output handoff-evidence.json
+noca-evidence verify --input handoff-evidence.json --public-key verify-key.pem
+```
+
+The handoff event reports `unchanged`, `changed`, `missing`, or `unknown`. It compares file bytes, not parsed document meaning. The path is not embedded; only the basename, caller-supplied artifact ID, digest, size, and read-consistency indicator are recorded. The local file read checks file identity, size, and modification time before and after hashing, but cannot provide an atomic filesystem snapshot or prove that the bytes were the ones an agent actually observed. The signing key must be protected and controlled separately from the agent.
 
 ## NOCA adapters
 
