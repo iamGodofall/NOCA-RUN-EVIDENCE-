@@ -1,0 +1,502 @@
+"""Deterministic reconciliation of NOCA task records and host observations.
+
+The report distinguishes internal consistency from source authenticity,
+collector trust, network coverage and causal linkage. A matching opaque
+identifier is a link hint, not proof that two records describe the same
+real-world action.
+"""
+from __future__ import annotations
+
+import hashlib
+from collections import Counter, defaultdict
+from typing import Any
+
+FORMAT = "noca-reconciliation/0.1"
+_REQUEST_TRANSITIONS = {
+    "request_applied": "applied",
+    "request_consumed": "consumed",
+    "request_superseded": "superseded",
+}
+
+
+def _event_parts(item: Any) -> tuple[str | None, dict[str, Any] | None, int | None]:
+    if not isinstance(item, dict):
+        return None, None, None
+    event = item.get("event")
+    if not isinstance(event, dict):
+        return None, None, item.get("seq") if isinstance(item.get("seq"), int) else None
+    event_type = event.get("event_type")
+    payload = event.get("payload")
+    if not isinstance(event_type, str):
+        return None, None, item.get("seq") if isinstance(item.get("seq"), int) else None
+    return event_type, payload if isinstance(payload, dict) else None, (
+        item.get("seq") if isinstance(item.get("seq"), int) else None
+    )
+
+
+def _opaque_id(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def reconcile_evidence(
+    package: dict[str, Any],
+    verification_result: dict[str, Any],
+) -> dict[str, Any]:
+    """Reconcile a package only after signature and chain verification.
+
+    Status values:
+      corroborated: at least one shared opaque identifier links host and NOCA
+                    records, with no detected contradiction or partial response.
+      inconsistent: a deterministic contradiction exists between the NOCA
+                    task tables and its own event log, or a package binding fails.
+      incomplete: at least one host response was explicitly partial.
+      unknown: no trustworthy cross-source link was available.
+
+    "corroborated" is deliberately limited to identifier agreement. It does not
+    mean the source is authentic, the network path is complete, or the linked
+    records prove causation.
+    """
+    if not isinstance(verification_result, dict) or verification_result.get("valid") is not True:
+        return {
+            "format": FORMAT,
+            "status": "inconsistent",
+            "evidence_signature_verified": False,
+            "findings": [{
+                "code": "EVIDENCE_NOT_VERIFIED",
+                "severity": "error",
+                "message": "Evidence signature or chain verification did not succeed.",
+            }],
+            "coverage": {
+                "host_network_path": "not_established",
+                "collector_authenticity": "not_established",
+                "cross_host_causality": "not_established",
+            },
+        }
+    if not isinstance(package, dict) or not isinstance(package.get("events"), list):
+        return {
+            "format": FORMAT,
+            "status": "inconsistent",
+            "evidence_signature_verified": True,
+            "findings": [{
+                "code": "MALFORMED_EVIDENCE_EVENTS",
+                "severity": "error",
+                "message": "Verified package does not contain an event array.",
+            }],
+            "coverage": {
+                "host_network_path": "not_established",
+                "collector_authenticity": "not_established",
+                "cross_host_causality": "not_established",
+            },
+        }
+
+    events = package["events"]
+    run_id = package.get("run_id")
+    source_headers: list[dict[str, Any]] = []
+    step_records: list[dict[str, Any]] = []
+    request_records: list[dict[str, Any]] = []
+    noca_events: list[dict[str, Any]] = []
+    capture_groups: list[dict[str, Any]] = []
+    current_group: dict[str, Any] | None = None
+    findings: list[dict[str, Any]] = []
+
+    def finding(code: str, severity: str, message: str, **context: Any) -> None:
+        item = {"code": code, "severity": severity, "message": message}
+        if context:
+            item["context"] = context
+        findings.append(item)
+
+    for index, linked in enumerate(events):
+        event_type, payload, seq = _event_parts(linked)
+        if event_type is None:
+            continue
+        if event_type == "noca_export_header":
+            if payload is not None:
+                source_headers.append(payload)
+        elif event_type == "noca_step_revision":
+            if payload is not None:
+                step_records.append(payload)
+        elif event_type in ("noca_request_record", "noca_approval_record"):
+            if payload is not None:
+                request_records.append(payload)
+        elif event_type == "noca_event":
+            if payload is not None:
+                noca_events.append(payload)
+        elif event_type == "host_capture_journal_header":
+            if current_group is not None:
+                capture_groups.append(current_group)
+            if payload is None:
+                current_group = None
+            else:
+                current_group = {"header": payload, "observations": []}
+        elif event_type == "host_capture_observation":
+            if current_group is None:
+                finding(
+                    "ORPHAN_CAPTURE_OBSERVATION",
+                    "error",
+                    "A host capture observation is not inside a declared collector group.",
+                    event_index=index,
+                    evidence_sequence=seq,
+                )
+            elif payload is None or not isinstance(payload.get("collector_record"), dict):
+                finding(
+                    "MALFORMED_CAPTURE_OBSERVATION",
+                    "error",
+                    "A host capture observation does not contain a collector record.",
+                    event_index=index,
+                )
+            else:
+                current_group["observations"].append(payload["collector_record"])
+        else:
+            # Capture groups must remain contiguous in the package.
+            if current_group is not None:
+                capture_groups.append(current_group)
+                current_group = None
+    if current_group is not None:
+        capture_groups.append(current_group)
+
+    if len(source_headers) > 1:
+        finding("MULTIPLE_NOCA_EXPORT_HEADERS", "error",
+                "More than one NOCA task export header exists in one package.")
+    source_header = source_headers[0] if source_headers else None
+    task_id = source_header.get("task_id") if source_header else None
+    task_snapshot = source_header.get("task_snapshot") if source_header else None
+    if task_id is not None:
+        expected_run_id = f"noca-task:{task_id}"
+        if run_id != expected_run_id:
+            finding(
+                "TASK_RUN_ID_MISMATCH", "error",
+                "Package run_id does not match the task ID in its NOCA export header.",
+                expected_run_id=expected_run_id,
+                package_run_id=run_id,
+            )
+
+    request_by_id: dict[str, dict[str, Any]] = {}
+    for record in request_records:
+        request_id = record.get("request_id")
+        if not isinstance(request_id, str) or not request_id:
+            finding("INVALID_REQUEST_ID", "error",
+                    "A NOCA request record has no valid request ID.")
+            continue
+        if request_id in request_by_id:
+            finding("DUPLICATE_REQUEST_RECORD", "error",
+                    "The task export contains duplicate request IDs.",
+                    request_id_hash=_opaque_id(request_id))
+            continue
+        request_by_id[request_id] = record
+
+    queued_ids: Counter[str] = Counter()
+    response_ids: Counter[str] = Counter()
+    transition_ids: dict[str, Counter[str]] = defaultdict(Counter)
+    progress_events: list[dict[str, Any]] = []
+    event_request_ids: set[str] = set()
+    model_request_started = 0
+    noca_correlation_ids: set[str] = set()
+
+    for source_event in noca_events:
+        kind = source_event.get("kind")
+        data = source_event.get("data")
+        if not isinstance(data, dict):
+            data = {}
+        request_id = data.get("request_id")
+        if isinstance(request_id, str) and request_id:
+            event_request_ids.add(request_id)
+        if kind == "request_queued" and isinstance(request_id, str):
+            queued_ids[request_id] += 1
+        elif kind == "response_recorded" and isinstance(request_id, str):
+            response_ids[request_id] += 1
+        elif kind in _REQUEST_TRANSITIONS and isinstance(request_id, str):
+            transition_ids[request_id][kind] += 1
+        elif kind == "progress":
+            progress_events.append(data)
+        elif kind == "model_request_started":
+            model_request_started += 1
+
+        # Only explicit, bounded identifiers are considered link candidates.
+        for key in ("correlation_id", "request_id", "request_id_ref"):
+            value = data.get(key)
+            if isinstance(value, str) and value and len(value) <= 256:
+                noca_correlation_ids.add(value)
+
+    for request_id, record in request_by_id.items():
+        if queued_ids[request_id] == 0:
+            finding(
+                "REQUEST_WITHOUT_QUEUE_EVENT", "error",
+                "A persisted request has no matching request_queued event.",
+                request_id_hash=_opaque_id(request_id),
+            )
+        elif queued_ids[request_id] > 1:
+            finding(
+                "DUPLICATE_REQUEST_QUEUE_EVENT", "error",
+                "A persisted request has multiple request_queued events.",
+                request_id_hash=_opaque_id(request_id),
+                event_count=queued_ids[request_id],
+            )
+
+        response = record.get("response")
+        status = record.get("status")
+        if response is not None:
+            if response_ids[request_id] == 0:
+                finding(
+                    "REQUEST_RESPONSE_WITHOUT_EVENT", "error",
+                    "A persisted request response has no matching response_recorded event.",
+                    request_id_hash=_opaque_id(request_id),
+                )
+            if not isinstance(response, dict):
+                finding(
+                    "MALFORMED_REQUEST_RESPONSE", "error",
+                    "A persisted request response is not an object.",
+                    request_id_hash=_opaque_id(request_id),
+                )
+            elif record.get("is_approval") is True:
+                if set(response) != {"decision"} or response.get("decision") not in ("approve", "deny"):
+                    finding(
+                        "INVALID_APPROVAL_RESPONSE", "error",
+                        "An approval request has no valid approve/deny decision.",
+                        request_id_hash=_opaque_id(request_id),
+                    )
+            elif set(response) != {"answer"} or not isinstance(response.get("answer"), str) or not response["answer"].strip():
+                finding(
+                    "INVALID_INPUT_RESPONSE", "error",
+                    "A non-approval input request has no non-empty answer.",
+                    request_id_hash=_opaque_id(request_id),
+                )
+        elif response_ids[request_id] > 0:
+            finding(
+                "RESPONSE_EVENT_WITHOUT_RESPONSE", "error",
+                "A response_recorded event exists but the request row has no response.",
+                request_id_hash=_opaque_id(request_id),
+            )
+
+        required_transition = {
+            "applied": "request_applied",
+            "consumed": "request_consumed",
+            "superseded": "request_superseded",
+        }.get(status)
+        if required_transition and transition_ids[request_id][required_transition] == 0:
+            finding(
+                "REQUEST_TRANSITION_WITHOUT_EVENT", "error",
+                "A persisted request state has no matching transition event.",
+                request_id_hash=_opaque_id(request_id),
+                request_status=status,
+            )
+        if required_transition and transition_ids[request_id][required_transition] > 1:
+            finding(
+                "DUPLICATE_REQUEST_TRANSITION_EVENT", "error",
+                "A persisted request state has multiple matching transition events.",
+                request_id_hash=_opaque_id(request_id),
+                request_status=status,
+            )
+
+    for request_id in queued_ids:
+        if request_id not in request_by_id:
+            finding(
+                "QUEUE_EVENT_WITHOUT_REQUEST", "error",
+                "A request_queued event has no matching persisted request.",
+                request_id_hash=_opaque_id(request_id),
+            )
+    for request_id in response_ids:
+        if request_id not in request_by_id:
+            finding(
+                "RESPONSE_EVENT_WITHOUT_REQUEST", "error",
+                "A response_recorded event has no matching persisted request.",
+                request_id_hash=_opaque_id(request_id),
+            )
+    for request_id, transitions in transition_ids.items():
+        if request_id not in request_by_id:
+            finding(
+                "TRANSITION_EVENT_WITHOUT_REQUEST", "error",
+                "A request transition event has no matching persisted request.",
+                request_id_hash=_opaque_id(request_id),
+            )
+
+    step_index: dict[tuple[int, str], dict[str, Any]] = {}
+    for step in step_records:
+        revision = step.get("revision")
+        step_id = step.get("step_id")
+        if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+            finding("INVALID_STEP_REVISION", "error",
+                    "A step record has an invalid revision.")
+            continue
+        if not isinstance(step_id, str) or not step_id:
+            finding("INVALID_STEP_ID", "error",
+                    "A step record has an invalid step ID.")
+            continue
+        key = (revision, step_id)
+        if key in step_index:
+            finding("DUPLICATE_STEP_REVISION", "error",
+                    "The task export contains duplicate step/revision records.",
+                    revision=revision,
+                    step_id_hash=_opaque_id(step_id))
+        else:
+            step_index[key] = step
+
+    progress_step_count = 0
+    for progress in progress_events:
+        revision = progress.get("revision")
+        step_ids = progress.get("steps", [])
+        if not isinstance(step_ids, list):
+            finding("MALFORMED_PROGRESS_STEPS", "error",
+                    "A progress event has a non-array steps field.")
+            continue
+        if not step_ids:
+            continue
+        if isinstance(revision, bool) or not isinstance(revision, int):
+            finding("PROGRESS_WITHOUT_REVISION", "error",
+                    "A progress event with step updates has no valid revision.")
+            continue
+        for step_id in step_ids:
+            progress_step_count += 1
+            if not isinstance(step_id, str) or (revision, step_id) not in step_index:
+                finding(
+                    "PROGRESS_STEP_RECORD_MISSING", "error",
+                    "A progress event references a step revision absent from the task snapshot.",
+                    revision=revision,
+                    step_id_hash=_opaque_id(step_id) if isinstance(step_id, str) else None,
+                )
+
+    capture_record_count = 0
+    capture_types: Counter[str] = Counter()
+    outcomes: Counter[str] = Counter()
+    routes: set[str] = set()
+    target_labels: set[str] = set()
+    capture_correlation_ids: set[str] = set()
+    request_bytes = 0
+    response_bytes = 0
+    incomplete_response_count = 0
+
+    for group_index, group in enumerate(capture_groups):
+        header = group["header"]
+        collector_id = header.get("collector_id")
+        if not isinstance(collector_id, str) or not collector_id:
+            finding("INVALID_CAPTURE_COLLECTOR_ID", "error",
+                    "A capture group has no valid collector ID.",
+                    group_index=group_index)
+        observations = group["observations"]
+        if header.get("record_count") != len(observations):
+            finding("CAPTURE_GROUP_COUNT_MISMATCH", "error",
+                    "A capture group's declared record count differs from its observations.",
+                    group_index=group_index)
+        for record in observations:
+            event = record.get("event")
+            if not isinstance(event, dict):
+                continue
+            capture_record_count += 1
+            capture_types[str(event.get("capture_type"))] += 1
+            outcome = event.get("outcome")
+            outcomes[str(outcome)] += 1
+            if outcome == "response_incomplete":
+                incomplete_response_count += 1
+            if isinstance(event.get("boundary"), str):
+                routes.add(event["boundary"])
+            if isinstance(event.get("target_label"), str):
+                target_labels.add(event["target_label"])
+            request_size = event.get("request_bytes")
+            response_size = event.get("response_bytes")
+            if isinstance(request_size, int) and not isinstance(request_size, bool):
+                request_bytes += request_size
+            if isinstance(response_size, int) and not isinstance(response_size, bool):
+                response_bytes += response_size
+            correlation_id = event.get("correlation_id")
+            if isinstance(correlation_id, str) and correlation_id:
+                capture_correlation_ids.add(correlation_id)
+
+    shared_ids = sorted(noca_correlation_ids & capture_correlation_ids)
+    if not capture_groups:
+        finding(
+            "NO_HOST_CAPTURE_GROUPS",
+            "warning",
+            "No independently captured host journal is present. Host execution coverage is unknown.",
+        )
+    if capture_groups and not shared_ids:
+        finding(
+            "NO_SHARED_CORRELATION_IDENTIFIERS",
+            "warning",
+            "No explicit identifier links NOCA event data to host observations. Cross-source linkage is unknown.",
+        )
+    if incomplete_response_count:
+        finding(
+            "INCOMPLETE_HOST_RESPONSES",
+            "warning",
+            "One or more upstream responses were only partially captured.",
+            count=incomplete_response_count,
+        )
+
+    error_count = sum(1 for item in findings if item["severity"] == "error")
+    if error_count:
+        status = "inconsistent"
+    elif incomplete_response_count:
+        status = "incomplete"
+    elif shared_ids:
+        status = "corroborated"
+    else:
+        status = "unknown"
+
+    task_completeness = (
+        "snapshot_scoped"
+        if source_header and source_header.get("completeness_claimed") is True
+        else "export_scope_only"
+        if source_header
+        else "not_available"
+    )
+
+    return {
+        "format": FORMAT,
+        "status": status,
+        "evidence_signature_verified": True,
+        "run_id": run_id,
+        "task_id": task_id,
+        "task": {
+            "source_header_count": len(source_headers),
+            "database_snapshot_completeness": task_completeness,
+            "step_revision_records": len(step_records),
+            "progress_step_references": progress_step_count,
+            "request_records": len(request_records),
+            "approval_records": sum(1 for record in request_records if record.get("is_approval") is True),
+            "request_queue_events": sum(queued_ids.values()),
+            "response_recorded_events": sum(response_ids.values()),
+            "model_request_started_events": model_request_started,
+            "task_status_at_export": (
+                task_snapshot.get("status") if isinstance(task_snapshot, dict) else None
+            ),
+            "task_revision_at_export": (
+                task_snapshot.get("revision") if isinstance(task_snapshot, dict) else None
+            ),
+        },
+        "capture": {
+            "journal_groups": len(capture_groups),
+            "records": capture_record_count,
+            "capture_types": dict(sorted(capture_types.items())),
+            "outcomes": dict(sorted(outcomes.items())),
+            "incomplete_response_records": incomplete_response_count,
+            "routes": sorted(routes),
+            "target_labels": sorted(target_labels),
+            "request_bytes_hashed": request_bytes,
+            "response_bytes_hashed": response_bytes,
+            "collector_authenticity": "not_established",
+            "network_path_coverage": "not_established",
+        },
+        "linkage": {
+            "shared_identifier_count": len(shared_ids),
+            "shared_identifier_sha256": [_opaque_id(value) for value in shared_ids],
+            "meaning": "identifier_agreement_only_not_causal_proof",
+            "cross_host_ordering": "not_established",
+        },
+        "coverage": {
+            "task_database": task_completeness,
+            "model_traffic": "observations_present" if capture_types.get("model_exchange") else "unknown",
+            "controller_traffic": "observations_present" if capture_types.get("controller_exchange") else "unknown",
+            "host_network_path": "not_established",
+            "collector_authenticity": "not_established",
+            "human_operator_identity": "not_established",
+            "artifact_handoff": "not_established",
+        },
+        "findings": findings,
+        "limitations": [
+            "A signed package proves integrity relative to its signing key, not source authenticity.",
+            "A SQLite snapshot is internally scoped and is not independently authenticated by this report.",
+            "Host capture groups are not proof of exclusive network-path coverage or absence of bypass.",
+            "Shared identifiers are metadata and do not prove causality or action completion.",
+            "Unsynchronised host clocks are not merged into a global causal timeline.",
+            "Persisted approval decisions do not independently identify the human operator.",
+        ],
+    }
