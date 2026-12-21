@@ -19,7 +19,7 @@ def main() -> None:
     create.add_argument("--private-key", required=True)
     create.add_argument("--run-id", default=None)
     create_noca = sub.add_parser("create-noca")
-    create_noca.add_argument("--input", required=True, help="One NOCA events response, or an array of paginated responses")
+    create_noca.add_argument("--input", required=True, nargs="+", help="One or more NOCA events response JSON files")
     create_noca.add_argument("--output", required=True)
     create_noca.add_argument("--private-key", required=True)
     create_noca_db = sub.add_parser("create-noca-db")
@@ -52,7 +52,7 @@ def main() -> None:
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, "event_count": len(events)}))
         elif args.command == "create-noca":
-            run_id, events, source_info = normalize_noca_pages(load_json(args.input))
+            raw_pages = [load_json(path) for path in args.input]\n            raw = raw_pages[0] if len(raw_pages) == 1 else raw_pages\n            run_id, events, source_info = normalize_noca_pages(raw)
             package = create_evidence(events, run_id, args.private_key)
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
