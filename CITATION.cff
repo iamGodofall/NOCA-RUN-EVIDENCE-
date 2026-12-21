@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use NOCA Run Evidence in research or engineering work, please cite this software."
+title: "NOCA Run Evidence"
+version: 0.6.0
+type: software
+authors:
+  - family-names: Mpehle
+    given-names: Themba Enock
+license: Apache-2.0
+repository-code: "https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-"
+keywords:
+  - computer-use agents
+  - evidence provenance
+  - offline verification
+  - Ed25519
+  - software audit
