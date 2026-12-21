@@ -121,17 +121,20 @@ def test_journal_refuses_existing_file_to_avoid_unverified_append(tmp_path):
         {"outcome": "transport_error", "status_code": 503, "response_body": None},
         {"outcome": "response_received", "status_code": 200, "response_body": None},
         {"outcome": "not_attempted", "status_code": None, "response_body": b"unexpected"},
+        {"outcome": "transport_error", "status_code": None, "response_body": b"unexpected"},
+        {"outcome": "not_attempted", "status_code": None, "response_body": None, "request_body": b"not-sent"},
     ],
 )
 def test_invalid_exchange_outcome_combinations_rejected(tmp_path, kwargs):
     journal = CaptureJournal(tmp_path / "capture.jsonl", collector_id="collector-test")
     with pytest.raises(ValueError):
+        request_body = kwargs.pop("request_body", b"")
         journal.append_exchange(
             capture_type="controller_exchange",
             boundary="controller",
             method="POST",
             path="/execute",
-            request_body=b"",
+            request_body=request_body,
             **kwargs,
         )
 
@@ -359,3 +362,31 @@ def test_capture_journal_accepts_streamed_body_digests(tmp_path):
     assert record['event']['response_sha256'] == hashlib.sha256(b'response-stream').hexdigest()
     assert record['event']['response_bytes'] == len(b'response-stream')
     assert verify_capture_journal(path)['valid'] is True
+
+def test_verifier_rejects_semantically_invalid_outcome_even_with_recomputed_chain(tmp_path):
+    from noca_evidence.collector import _event_hash
+
+    path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(path, collector_id="collector-semantic-test")
+    record = journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="controller",
+        method="POST",
+        path="/execute",
+        request_body=b"request",
+        response_body=b"response",
+        outcome="response_received",
+        status_code=200,
+    )
+    record["event"]["outcome"] = "transport_error"
+    record["event"]["http_status"] = None
+    record["record_hash"] = _event_hash(
+        record["collector_id"],
+        record["sequence"],
+        record["previous_hash"],
+        record["event"],
+    )
+    path.write_text(json.dumps(record) + "\n")
+    result = verify_capture_journal(path)
+    assert result["valid"] is False
+    assert any("transport_error" in error for error in result["errors"])
