@@ -210,6 +210,7 @@ See [WHY_EVIDENCE.md](docs/WHY_EVIDENCE.md) for practical use cases and assuranc
 
 - [Changelog](CHANGELOG.md)
 - [Specification](SPECIFICATION.md)
+- [Independent Go verifier](docs/GO_VERIFIER.md)
 - [Threat model](THREAT_MODEL.md)
 - [NOCA integration notes](NOCA_INTEGRATION.md)
 - [NOCA upstream watch](docs/NOCA_WATCH.md)
