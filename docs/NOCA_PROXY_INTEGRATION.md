@@ -64,8 +64,11 @@ provider alias used in the fragment.
 
 The gateway removes the incoming proxy Authorization header and injects the
 real provider key from OPENAI_API_KEY. Inbound Cookie, API-key, access-token,
-session-token and forwarded-identity headers are also stripped. The proxy
-token and provider key are not written to the evidence journal.
+session-token, common cloud credential, and forwarded/authenticated/remote
+identity headers are stripped. X-Envoy-* and client-IP assertion headers are
+also removed. Connection-nominated headers are treated as hop-by-hop and
+never forwarded. The proxy token and provider key are not written to the
+evidence journal.
 
 ## 2. Target VM controller gateway
 
