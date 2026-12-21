@@ -917,6 +917,43 @@ def test_capture_event_rejects_non_rfc3339_timestamp_forms(tmp_path, timestamp):
     with pytest.raises(ValueError, match="RFC 3339"):
         _validate_capture_event(event)
 
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ("malformed", "has an invalid payload"),
+        ({"collector_record": []}, "record is not an object"),
+    ],
+)
+def test_embedded_capture_counts_malformed_observations_consistently(
+    tmp_path, payload, expected
+):
+    from noca_evidence.collector import (
+        normalize_capture_journal,
+        verify_embedded_capture_events,
+    )
+
+    path = tmp_path / "malformed-observation.jsonl"
+    journal = CaptureJournal(path, collector_id="malformed-observation-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="computer-controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    _, events, _ = normalize_capture_journal(path)
+    events[1]["payload"] = payload
+
+    status, errors = verify_embedded_capture_events(events)
+
+    assert status == "invalid"
+    assert any(expected in error for error in errors)
+    assert not any("record_count does not match observations" in error for error in errors)
+
+
 def test_embedded_capture_observation_after_malformed_header_is_orphaned(tmp_path):
     from noca_evidence.collector import (
         normalize_capture_journal,
