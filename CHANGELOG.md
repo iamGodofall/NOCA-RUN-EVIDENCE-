@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.7
+
+- Expand `inspect` to show signed NOCA capture-scope metadata while explicitly reporting that inspection does not verify integrity.
+- Reject non-object input cleanly in `inspect` and add CLI regression coverage.
+
+
 ## 0.2.6
 
 - Bound CLI JSON file reads to 64 MiB before parsing to reduce exposure to oversized untrusted evidence inputs.
