@@ -1,0 +1,54 @@
+{
+  "listen_host": "0.0.0.0",
+  "listen_port": 8443,
+  "tls_certificate": "/run/noca/tls/capture-proxy-cert.pem",
+  "tls_private_key": "/run/noca/tls/capture-proxy-key.pem",
+  "max_request_bytes": 33554432,
+  "max_response_bytes": 67108864,
+  "timeout_seconds": 900,
+  "max_concurrent_requests": 4,
+  "routes": [
+    {
+      "name": "computer-controller",
+      "prefix": "/computer",
+      "upstream_url": "https://target-vm.example.internal:8000",
+      "capture_type": "controller_exchange",
+      "strip_prefix": true,
+      "connect_host": "127.0.0.1",
+      "tls_server_name": "target-vm.example.internal",
+      "tls_ca_file": "/run/noca/tls/controller-ca.pem",
+      "require_bearer_file": "/run/credentials/noca-capture-token",
+      "upstream_bearer_file": "/run/credentials/noca-capture-token",
+      "forward_authorization": false,
+      "target_label": "target-vm"
+    },
+    {
+      "name": "browser-controller",
+      "prefix": "/browser",
+      "upstream_url": "https://target-vm.example.internal:8001",
+      "capture_type": "controller_exchange",
+      "strip_prefix": true,
+      "connect_host": "127.0.0.1",
+      "tls_server_name": "target-vm.example.internal",
+      "tls_ca_file": "/run/noca/tls/controller-ca.pem",
+      "require_bearer_file": "/run/credentials/noca-capture-token",
+      "upstream_bearer_file": "/run/credentials/noca-capture-token",
+      "forward_authorization": false,
+      "target_label": "target-vm"
+    },
+    {
+      "name": "terminal-controller",
+      "prefix": "/terminal",
+      "upstream_url": "https://target-vm.example.internal:8002",
+      "capture_type": "controller_exchange",
+      "strip_prefix": true,
+      "connect_host": "127.0.0.1",
+      "tls_server_name": "target-vm.example.internal",
+      "tls_ca_file": "/run/noca/tls/controller-ca.pem",
+      "require_bearer_file": "/run/credentials/noca-capture-token",
+      "upstream_bearer_file": "/run/credentials/noca-capture-token",
+      "forward_authorization": false,
+      "target_label": "target-vm"
+    }
+  ]
+}
