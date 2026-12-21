@@ -44,6 +44,8 @@ The independent verifier also validates collector-local host-capture chains embe
 
 Malformed observation envelopes count toward the declared observation and aggregate record totals in both implementations, but do not consume canonical journal-byte budgets unless a record object is present and canonicalizable. This keeps failure accounting aligned without treating malformed payload bytes as verified journal content.
 
+Capture byte counts and elapsed-time nanoseconds are restricted to non-negative signed 64-bit integers in both runtimes. Python rejects values above 9,223,372,036,854,775,807 rather than accepting integers the Go verifier cannot represent. Streaming digest accumulation enforces the same ceiling before accepting another chunk.
+
 ## Assurance boundaries
 
 A successful result proves that the package is internally consistent and that its manifest signature verifies under the supplied public key. It does not prove that the key belongs to a named person or organisation, that the source agent told the truth, that collection was complete, that a source database was authentic before capture, or that a timestamp is trusted.
