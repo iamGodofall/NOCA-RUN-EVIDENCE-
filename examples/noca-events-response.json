@@ -1,0 +1,12 @@
+{
+  "command": "events",
+  "task_id": "example-task",
+  "ok": true,
+  "data": {
+    "events": [
+      {"seq": 1, "kind": "created", "data": {"mode": "sequential"}},
+      {"seq": 4, "kind": "audit", "data": {"phase": "executor", "event": "tool_started", "timestamp": "2026-12-21T00:00:00+00:00", "request_id": "example-request"}},
+      {"seq": 7, "kind": "audit", "data": {"phase": "executor", "event": "tool_finished", "request_id": "example-request"}}
+    ]
+  }
+}
