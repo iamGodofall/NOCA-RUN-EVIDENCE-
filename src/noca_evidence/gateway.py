@@ -591,8 +591,16 @@ def create_capture_proxy_server(
                 self._respond_json(501, {"error": "protocol_upgrade_not_supported"})
                 return
 
+            authorization_headers = self.headers.get_all("Authorization") or []
+            if len(authorization_headers) > 1:
+                if not self._record_not_attempted(route, request_path):
+                    self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
+                    return
+                self._respond_json(401, {"error": "unauthorized"})
+                return
+
             if (route.require_bearer_env or route.require_bearer_file) and not _bearer_matches(
-                self.headers.get("Authorization"),
+                authorization_headers[0] if authorization_headers else None,
                 route.require_bearer_env,
                 route.require_bearer_file,
             ):
@@ -758,7 +766,7 @@ def create_capture_proxy_server(
                     }
                     and key.lower() != "content-length"
                 ]
-                response_has_body = self.command != "HEAD" and status_code not in (204, 304)
+                response_has_body = self.command != "HEAD" and status_code not in (101, 204, 304)
                 while response_has_body:
                     remaining_capture = config.max_response_bytes - response_captured_bytes
                     read_size = min(64 * 1024, max(1, remaining_capture + 1))
