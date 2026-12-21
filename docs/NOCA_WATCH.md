@@ -15,6 +15,18 @@
 - Current NOCA has three execution modes: Native, Codex and Lite. Lite request/session history is stored separately in `lite.sqlite3`; the companion's v0.5.0 release includes an independent Go verifier; its v0.4.0 adapter supports the documented version-1 `lite.sqlite3` schema for one selected session. It records session metadata and persisted request rows, but response bodies are not stored upstream, request bodies are redacted and truncated to 4,000 characters, and screenshot/artifact references are not copied or hashed. Upstream notes that configured secret values are not scrubbed from free-form request fields. This is a compatibility-sensitive schema adapter, not a public export API.
 - Current architecture documents host-managed artifact transfers through a transfer broker, with SHA-256 transfer verification and `noca transfer list/status`. The docs describe these as broker-record inspection commands, but the public CLI reference does not specify a stable machine-readable transfer-record schema. The companion therefore does not parse transfer status yet. Transfer records retain metadata, not an independent backup of file contents; transfer integrity is not equivalent to the proposed observation-time digest binding and handoff recheck in issue #80.
 
+## Main-branch compatibility boundary
+
+The public v0.0.1 release and the moving `main` branch must not be treated as interchangeable. The current main-branch `CHANGELOG.md` has an **Unreleased** section recording breaking changes and migration work, including:
+
+- a new host configuration root at `~/.noca`; old settings, credentials, gateway registrations and VM records are not automatically imported;
+- the current agent distribution is installed as `noca-agent` and invoked with `python -m noca_agent`;
+- native task state is documented under `/app/.noca_runs`, with MCP configuration under `/sandbox/.noca`;
+- the environment-variable prefix changes to `NOCA_*`;
+- the CLI build currently requires Go 1.26.12.
+
+These are main-branch facts, not assumptions about the contents of the v0.0.1 release assets. Before running against a live installation, pin the intended release/commit and inspect that version's own CLI and agent documentation. The current Lite implementation at main commit `ccf20b80` still creates `lite.sqlite3` with schema version 1 and the `sessions` / `requests` tables supported by this companion adapter. This confirms schema compatibility at that commit only; it does not turn the internal database into a stable public API.
+
 ## High-priority upstream discussions
 
 ### Issue #73 — stable event export or hook
@@ -49,6 +61,7 @@ The v0.0.1 release is signed and publishes CLI/controller assets with checksums 
 
 - v0.5.0 adds a separate Go implementation of the v0.1 evidence verifier, with a Python-signed golden fixture. It is a second implementation of the evidence format, not an upstream NOCA integration or endorsement.
 - The Lite adapter records session request and error counts from the same read snapshot, preserves the original screenshot path as metadata, and does not fetch screenshot bytes.
+- Added a regression test for a valid Lite session containing zero request rows. It checks that the empty-session export remains a valid, signed evidence package with zero request/error counts.
 
 ## Watch checklist for each future update
 
