@@ -233,6 +233,7 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 	var totalCaptureBytes int64
 	var totalCaptureRecords int64
 	var captureGroupCount int64
+	captureGroupLimitReported := false
 	groupLimitReported := false
 	totalBytesLimitReported := false
 	totalRecordsLimitReported := false
@@ -284,11 +285,12 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 			sawCapture = true
 			finishGroup()
 			captureGroupCount++
-			if captureGroupCount > maxHostCaptureJournals {
+			if captureGroupCount > maxHostCaptureJournals && !captureGroupLimitReported {
 				errorsOut = append(errorsOut, fmt.Sprintf(
 					"embedded capture journals exceed the %d-collector limit",
 					maxHostCaptureJournals,
 				))
+				captureGroupLimitReported = true
 			}
 
 			if payload == nil {
