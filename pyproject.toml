@@ -7,9 +7,21 @@ name = "noca-run-evidence"
 version = "0.6.0"
 description = "Offline tamper-evident evidence envelopes for AI agent runs"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+keywords = ["agent-evidence", "computer-use", "provenance", "audit", "ed25519"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
+]
 dependencies = ["cryptography>=42.0"]
 
 [project.urls]
