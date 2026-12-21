@@ -119,3 +119,27 @@ def test_fingerprint_cli_outputs_stable_public_key_fingerprint(tmp_path):
     assert payload["algorithm"] == "sha256"
     assert payload["public_key_fingerprint"] == fingerprint(load_public(str(public)))
     assert len(payload["public_key_fingerprint"]) == 64
+
+
+def test_inspect_cli_shows_signed_source_scope_without_claiming_verification(tmp_path):
+    source = ROOT / "examples" / "noca-events-response.json"
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    output = tmp_path / "evidence.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    assert run_cli("create-noca", "--input", source, "--output", output,
+                   "--private-key", private).returncode == 0
+    inspected = run_cli("inspect", "--input", output)
+    assert inspected.returncode == 0, inspected.stderr
+    summary = json.loads(inspected.stdout)
+    assert summary["verification_performed"] is False
+    assert summary["integrity_status"] == "not_verified"
+    assert summary["source_summary"]["task_id"] == "task-123"
+    assert summary["source_summary"]["completeness_claimed"] is False
+
+
+def test_inspect_cli_rejects_non_object_package(tmp_path):
+    source = tmp_path / "scalar.json"
+    source.write_text("[]", encoding="utf-8")
+    inspected = run_cli("inspect", "--input", source)
+    assert inspected.returncode == 1
+    assert "evidence package must be a JSON object" in inspected.stderr
