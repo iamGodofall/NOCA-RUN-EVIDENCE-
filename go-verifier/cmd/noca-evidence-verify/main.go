@@ -29,7 +29,6 @@ const genesisDomain = "NOCA-EVIDENCE-GENESIS\x00v0.1\x00"
 const maxInput = 64 << 20
 const maxPublicKeyInput = 64 << 10
 const maxEvidenceEvents = 55_000
-const maxEvidenceEvents = 55_000
 
 func readBoundedFile(path string, maximum int64) ([]byte, error) {
     file, err := os.Open(path)
