@@ -76,6 +76,10 @@ def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
                    FROM requests WHERE session_id=? ORDER BY seq""",
                 (session_id,),
             ).fetchall()
+            request_count, error_count = db.execute(
+                "SELECT COUNT(*), SUM(CASE WHEN error IS NOT NULL OR COALESCE(status_code, 0) >= 400 THEN 1 ELSE 0 END) FROM requests WHERE session_id=?",
+                (session_id,),
+            ).fetchone()
     except sqlite3.Error as exc:
         raise ValueError(f"could not read NOCA Lite database: {exc}") from exc
 
@@ -89,6 +93,8 @@ def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
     if replaced_by is not None and not isinstance(replaced_by, str):
         raise ValueError("NOCA Lite session replaced_by must be a string or null")
 
+    if request_count != len(rows):
+        raise ValueError("NOCA Lite request count changed within the read snapshot")
     request_events = []
     previous_seq = 0
     for row in rows:
@@ -153,6 +159,7 @@ def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
             "session_ended_at": ended_at,
             "session_replaced_by": replaced_by,
             "request_count": len(request_events),
+            "error_count": error_count or 0,
             "first_request_seq": request_events[0]["payload"]["noca_request_seq"] if request_events else None,
             "last_request_seq": request_events[-1]["payload"]["noca_request_seq"] if request_events else None,
             "completeness_claimed": True,
@@ -166,6 +173,7 @@ def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
         "capture_method": "sqlite-read-only-transaction",
         "database_schema_version": version,
         "request_count": len(request_events),
+        "error_count": error_count or 0,
         "completeness_claimed": True,
         "completeness_scope": "all request rows for this session visible in one Lite SQLite read transaction",
         "source_authenticity": "not_established",
