@@ -57,15 +57,9 @@ def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: s
             "valid": False,
             "errors": [f"evidence event count exceeds the {MAX_EVIDENCE_EVENTS}-event limit"],
         }
-    try:
-        package_size = len(canonical_json(package)) + 1
-    except (TypeError, ValueError, RecursionError):
-        return {"valid": False, "errors": ["evidence package cannot be canonically encoded"]}
-    if package_size > MAX_EVIDENCE_FILE_BYTES:
-        return {
-            "valid": False,
-            "errors": [f"evidence package exceeds the {MAX_EVIDENCE_FILE_BYTES}-byte portable package limit"],
-        }
+    # Check object keys and structural fields before estimating canonical size.
+    # This preserves precise validation errors for malformed in-memory objects
+    # rather than collapsing them into a generic encoding failure.
     if any(not isinstance(key, str) for key in package):
         return {"valid": False, "errors": ["top-level object keys must be strings"]}
     required = TOP_LEVEL_KEYS
@@ -182,6 +176,16 @@ def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: s
         f"embedded host capture journal: {capture_error}"
         for capture_error in capture_errors
     )
+    if not errors:
+        try:
+            package_size = len(canonical_json(package)) + 1
+        except (TypeError, ValueError, RecursionError):
+            errors.append("evidence package cannot be canonically encoded")
+        else:
+            if package_size > MAX_EVIDENCE_FILE_BYTES:
+                errors.append(
+                    f"evidence package exceeds the {MAX_EVIDENCE_FILE_BYTES}-byte portable package limit"
+                )
     valid = not errors
     source_metadata = None
     source_metadata_status = "not_verified" if not valid else "not_present"
