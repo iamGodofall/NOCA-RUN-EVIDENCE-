@@ -59,7 +59,7 @@ def normalize_noca_pages(raw: Any) -> tuple[str, list[dict[str, Any]], dict[str,
         "first_source_seq": first_seq, "last_source_seq": last_source_seq,
         "scope": "only-the-events-present-in-the-supplied-pages", "completeness_claimed": False}}
     return f"noca-task:{task_id}", [header, *source_events], {
-        "task_id": task_id, "page_count": len(pages), "source_event_count": len(source_events),
+        "task_id": task_id, "capture_method": "noca-task-events-cli-json", "page_count": len(pages), "source_event_count": len(source_events),
         "first_source_seq": first_seq, "last_source_seq": last_source_seq,
         "completeness_claimed": False}
 
