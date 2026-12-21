@@ -9,7 +9,7 @@ SOURCE = "https://github.com/NVIDIA/NOCA"
 
 
 def normalize_noca_pages(raw: Any) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
-    """Convert one or more noca-agent events response envelopes."""
+    """Convert one or more noca task events response envelopes."""
     pages = raw if isinstance(raw, list) else [raw]
     if not pages:
         raise ValueError("at least one NOCA events response page is required")
