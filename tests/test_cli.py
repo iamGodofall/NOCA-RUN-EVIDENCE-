@@ -78,3 +78,32 @@ def test_create_noca_accepts_multiple_page_files(tmp_path):
     assert summary["source_event_count"] == 3
     verified = run_cli("verify", "--input", output, "--public-key", public)
     assert verified.returncode == 0, verified.stdout + verified.stderr
+
+
+def test_verify_cli_enforces_independent_fingerprint_pin(tmp_path):
+    from noca_evidence.signing import load_public, fingerprint
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    source = ROOT / "examples" / "noca-events-response.json"
+    output = tmp_path / "evidence.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    assert run_cli("create-noca", "--input", source, "--output", output, "--private-key", private).returncode == 0
+    trusted = fingerprint(load_public(str(public)))
+    accepted = run_cli("verify", "--input", output, "--public-key", public,
+                       "--expected-fingerprint", trusted)
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
+    rejected = run_cli("verify", "--input", output, "--public-key", public,
+                       "--expected-fingerprint", "0" * 64)
+    assert rejected.returncode == 2
+    assert "trusted public key fingerprint mismatch" in rejected.stdout
+
+
+def test_verify_cli_rejects_malformed_fingerprint_pin(tmp_path):
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    source = ROOT / "examples" / "noca-events-response.json"
+    output = tmp_path / "evidence.json"
+    assert run_cli("keygen", "--private-key", private, "--public-key", public).returncode == 0
+    assert run_cli("create-noca", "--input", source, "--output", output, "--private-key", private).returncode == 0
+    rejected = run_cli("verify", "--input", output, "--public-key", public,
+                       "--expected-fingerprint", "NOT-HEX")
+    assert rejected.returncode == 2
+    assert "expected public key fingerprint" in rejected.stdout
