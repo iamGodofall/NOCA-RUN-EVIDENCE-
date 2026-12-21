@@ -51,6 +51,12 @@ def _write_exclusive(path: Path, data: bytes, mode: int) -> None:
                 raise OSError("short write while creating key file")
             stream.flush()
             os.fsync(stream.fileno())
+    except Exception:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        raise
     finally:
         if descriptor >= 0:
             os.close(descriptor)
