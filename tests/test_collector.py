@@ -555,3 +555,31 @@ def test_multiple_capture_journals_reject_duplicate_collector_ids(tmp_path):
         paths.append(path)
     with pytest.raises(ValueError, match="distinct collector_id"):
         normalize_capture_journals(paths, run_id="noca-task-duplicate")
+
+
+def test_incomplete_response_requires_http_status_and_response_digest(tmp_path):
+    journal = CaptureJournal(
+        tmp_path / "invalid-incomplete.jsonl",
+        collector_id="collector-invalid-incomplete-test",
+    )
+    with pytest.raises(ValueError, match="response_incomplete requires an HTTP status"):
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="browser-controller",
+            method="GET",
+            path="/",
+            request_body=None,
+            response_body=b"partial",
+            outcome="response_incomplete",
+        )
+    with pytest.raises(ValueError, match="response_incomplete requires response_body"):
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="browser-controller",
+            method="GET",
+            path="/",
+            request_body=None,
+            response_body=None,
+            outcome="response_incomplete",
+            status_code=200,
+        )
