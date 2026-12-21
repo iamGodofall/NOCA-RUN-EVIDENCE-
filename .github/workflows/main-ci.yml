@@ -189,15 +189,43 @@ jobs:
             --output-reproducible \
             --validate \
             -o dist/SBOM.cdx.json
+      - name: Add deterministic CycloneDX serial number
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import uuid
+          from pathlib import Path
+
+          path = Path("dist/SBOM.cdx.json")
+          bom = json.loads(path.read_text(encoding="utf-8"))
+          identity = dict(bom)
+          identity.pop("serialNumber", None)
+          canonical = json.dumps(
+              identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+          ).encode("utf-8")
+          digest = hashlib.sha256(canonical).hexdigest()
+          namespace = "https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/sbom/"
+          bom["serialNumber"] = "urn:uuid:" + str(
+              uuid.uuid5(uuid.NAMESPACE_URL, namespace + digest)
+          )
+          path.write_text(
+              json.dumps(bom, sort_keys=True, indent=2, ensure_ascii=False) + "\\n",
+              encoding="utf-8",
+          )
+          PY
       - name: Validate SBOM identity and runtime dependencies
         run: |
           python - <<'PY'
           import json
+          import uuid
           from pathlib import Path
 
           bom = json.loads(Path("dist/SBOM.cdx.json").read_text(encoding="utf-8"))
           assert bom["bomFormat"] == "CycloneDX"
           assert bom["specVersion"] == "1.6"
+          assert bom["serialNumber"].startswith("urn:uuid:"), bom.get("serialNumber")
+          uuid.UUID(bom["serialNumber"].removeprefix("urn:uuid:"))
           root = bom["metadata"]["component"]
           assert root["name"] == "noca-run-evidence", root
           assert root["version"] == "0.6.0", root
