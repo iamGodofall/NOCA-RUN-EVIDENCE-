@@ -92,21 +92,37 @@ func decodeStrict(raw []byte) (any, error) {
 }
 
 func quoteString(s string) ([]byte, error) {
-	if !utf8.ValidString(s) { return nil, errors.New("invalid UTF-8 string") }
-	var b bytes.Buffer; b.WriteByte('"')
+	if !utf8.ValidString(s) {
+		return nil, errors.New("invalid UTF-8 string")
+	}
+	var b bytes.Buffer
+	b.WriteByte('"')
 	for _, r := range s {
 		switch r {
-		case '"': b.WriteString(\`\"\`)
-		case '\\': b.WriteString(\`\\\`)
-		case '\b': b.WriteString(\`\b\`)
-		case '\f': b.WriteString(\`\f\`)
-		case '\n': b.WriteString(\`\n\`)
-		case '\r': b.WriteString(\`\r\`)
-		case '\t': b.WriteString(\`\t\`)
-		default: if r < 0x20 { fmt.Fprintf(&b, \`\u%04x\`, r) } else { b.WriteRune(r) }
+		case '"':
+			b.WriteString(\`"\`)
+		case '\\':
+			b.WriteString(\`\\\`)
+		case '\b':
+			b.WriteString(\`\b\`)
+		case '\f':
+			b.WriteString(\`\f\`)
+		case '\n':
+			b.WriteString(\`\n\`)
+		case '\r':
+			b.WriteString(\`\r\`)
+		case '\t':
+			b.WriteString(\`\t\`)
+		default:
+			if r < 0x20 {
+				fmt.Fprintf(&b, \`\u%04x\`, r)
+			} else {
+				b.WriteRune(r)
+			}
 		}
 	}
-	b.WriteByte('"'); return b.Bytes(), nil
+	b.WriteByte('"')
+	return b.Bytes(), nil
 }
 
 // Python's json.dumps emits shortest round-trip float text with fixed notation
