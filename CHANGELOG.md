@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1 (unreleased)
+
+- Add a streaming body-digest accumulator so host integrations can hash request/response chunks as they pass through without buffering or retaining complete payloads.
+- Allow capture-journal exchanges to accept finished digest-and-length values while preserving strict schema validation.
+- Add regression coverage for chunked digest equivalence, post-finalization update rejection, and digest-only journal export.
+
 ## 0.6.0
 
 - Add a digest-only host capture journal for controller/model exchange observations, preserving exact request/response byte digests without storing raw payloads.
