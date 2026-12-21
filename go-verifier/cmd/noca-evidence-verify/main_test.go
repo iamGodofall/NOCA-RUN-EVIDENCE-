@@ -382,7 +382,7 @@ func TestEmbeddedVerifierRejectsMoreThanMaximumCollectorGroups(t *testing.T) {
 	}
 
 	status, errorsOut := verifyEmbeddedHostCapture(events)
-	if status != "invalid" || !strings.Contains(strings.Join(errorsOut, " "), "32-group limit") {
+	if status != "invalid" || !strings.Contains(strings.Join(errorsOut, " "), "collector limit") {
 		t.Fatalf("too many host capture groups accepted: status=%s errors=%v", status, errorsOut)
 	}
 }
