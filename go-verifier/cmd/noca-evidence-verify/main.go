@@ -238,7 +238,20 @@ func verify(path, keyPath, expectedFP string) map[string]any {
 			}
 		}
 	}
-	return map[string]any{"valid": len(errorsOut) == 0, "errors": errorsOut, "run_id": runID, "event_count": len(events), "final_hash": manifest["final_hash"], "verifier": "noca-evidence-go/0.1", "source_authenticity": "not_established"}
+	captureStatus, captureErrors := verifyEmbeddedHostCapture(events)
+	for _, captureErr := range captureErrors {
+		errorsOut = append(errorsOut, "embedded host capture journal: "+captureErr)
+	}
+	return map[string]any{
+		"valid": len(errorsOut) == 0,
+		"errors": errorsOut,
+		"run_id": runID,
+		"event_count": len(events),
+		"final_hash": manifest["final_hash"],
+		"verifier": "noca-evidence-go/0.1",
+		"source_authenticity": "not_established",
+		"capture_journal_status": captureStatus,
+	}
 }
 
 func main() {
