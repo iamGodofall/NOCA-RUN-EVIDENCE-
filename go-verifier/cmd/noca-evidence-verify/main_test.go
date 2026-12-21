@@ -32,6 +32,19 @@ func TestFloatCanonicalizationRejectsOverflowAndNonFinite(t *testing.T) {
  }
 }
 
+func TestLiteralSurrogateEscapeTextIsPreserved(t *testing.T) {
+    for _, raw := range []string{`"\\\\ud800"`, `"prefix \\\\udc00 suffix"`} {
+        value, err := decodeStrict([]byte(raw))
+        if err != nil {
+            t.Fatalf("literal surrogate-looking text rejected: %s: %v", raw, err)
+        }
+        if _, ok := value.(string); !ok {
+            t.Fatalf("expected string value, got %T", value)
+        }
+    }
+}
+
+
 func TestDuplicateKeysAndUnpairedSurrogatesRejected(t *testing.T) {
  for _,raw:=range []string{"{\"x\":1,\"x\":2}","\"\\ud800\"","\"\\udc00\""} {
   if _,err:=decodeStrict([]byte(raw));err==nil {t.Errorf("expected rejection: %s",raw)}
