@@ -1,7 +1,10 @@
 """Evidence package creation and strict verification."""
+import hashlib
 import json
 import math
+import os
 import re
+import tempfile
 import sys
 import threading
 from pathlib import Path
@@ -10,11 +13,13 @@ from cryptography.exceptions import InvalidSignature
 from .canonical import canonical_json
 from .chain import FORMAT, build_chain, genesis_hash, event_hash
 from .signing import load_private, load_public, fingerprint, sign_manifest
+from .limits import MAX_EVIDENCE_FILE_BYTES, MAX_EVIDENCE_EVENTS
 
-MAX_JSON_INPUT_BYTES = 64 * 1024 * 1024  # 64 MiB; bounded before JSON parsing.
+MAX_JSON_INPUT_BYTES = MAX_EVIDENCE_FILE_BYTES
 MAX_JSON_NESTING = 1000
 _JSON_PARSE_LOCK = threading.RLock()
 _JSON_PARSE_RECURSION_LIMIT = 5000
+
 
 TOP_LEVEL_KEYS = {"format", "run_id", "hash_algorithm", "signature_algorithm",
                   "event_count", "genesis_hash", "final_hash", "events",
@@ -24,6 +29,18 @@ TOP_LEVEL_KEYS = {"format", "run_id", "hash_algorithm", "signature_algorithm",
 def create_evidence(events: list[dict[str, Any]], run_id: str, private_key_path: str) -> dict:
     if not isinstance(run_id, str) or not run_id.strip():
         raise ValueError("run_id must be a non-empty string")
+    if not isinstance(events, list):
+        raise ValueError("events must be a list")
+    if len(events) > MAX_EVIDENCE_EVENTS:
+        raise ValueError(
+            f"evidence event count exceeds the {MAX_EVIDENCE_EVENTS}-event limit"
+        )
+    from .collector import verify_embedded_capture_events
+    capture_status, capture_errors = verify_embedded_capture_events(events)
+    if capture_status == "invalid":
+        raise ValueError(
+            "embedded host capture evidence failed validation: " + "; ".join(capture_errors)
+        )
     private = load_private(private_key_path)
     public = private.public_key()
     linked = build_chain(run_id, events)
@@ -32,15 +49,30 @@ def create_evidence(events: list[dict[str, Any]], run_id: str, private_key_path:
     manifest = {"format": FORMAT, "run_id": run_id, "hash_algorithm": "sha256",
                 "signature_algorithm": "ed25519", "event_count": len(linked),
                 "genesis_hash": genesis, "final_hash": final}
-    return {**manifest, "events": linked, "manifest": manifest,
-            "public_key_fingerprint": fingerprint(public),
-            "signature": sign_manifest(manifest, private)}
+    package = {**manifest, "events": linked, "manifest": manifest,
+               "public_key_fingerprint": fingerprint(public),
+               "signature": sign_manifest(manifest, private)}
+    package_size = len(canonical_json(package)) + 1
+    if package_size > MAX_EVIDENCE_FILE_BYTES:
+        raise ValueError(
+            f"evidence package exceeds the {MAX_EVIDENCE_FILE_BYTES}-byte portable package limit"
+        )
+    return package
 
 
 def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: str | None = None) -> dict:
     errors: list[str] = []
     if not isinstance(package, dict):
         return {"valid": False, "errors": ["evidence package must be a JSON object"]}
+    supplied_events = package.get("events")
+    if isinstance(supplied_events, list) and len(supplied_events) > MAX_EVIDENCE_EVENTS:
+        return {
+            "valid": False,
+            "errors": [f"evidence event count exceeds the {MAX_EVIDENCE_EVENTS}-event limit"],
+        }
+    # Check object keys and structural fields before estimating canonical size.
+    # This preserves precise validation errors for malformed in-memory objects
+    # rather than collapsing them into a generic encoding failure.
     if any(not isinstance(key, str) for key in package):
         return {"valid": False, "errors": ["top-level object keys must be strings"]}
     required = TOP_LEVEL_KEYS
@@ -151,6 +183,26 @@ def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: s
     except (OSError, ValueError, TypeError) as exc:
         errors.append(f"could not load verification key: {exc}")
         actual_fingerprint = None
+    from .collector import verify_embedded_capture_events
+    capture_journal_status, capture_errors = verify_embedded_capture_events(events)
+    errors.extend(
+        f"embedded host capture journal: {capture_error}"
+        for capture_error in capture_errors
+    )
+    package_sha256 = None
+    if not errors:
+        try:
+            canonical_package = canonical_json(package)
+        except (TypeError, ValueError, RecursionError):
+            errors.append("evidence package cannot be canonically encoded")
+        else:
+            package_size = len(canonical_package) + 1
+            if package_size > MAX_EVIDENCE_FILE_BYTES:
+                errors.append(
+                    f"evidence package exceeds the {MAX_EVIDENCE_FILE_BYTES}-byte portable package limit"
+                )
+            else:
+                package_sha256 = hashlib.sha256(canonical_package).hexdigest()
     valid = not errors
     source_metadata = None
     source_metadata_status = "not_verified" if not valid else "not_present"
@@ -175,13 +227,15 @@ def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: s
     return {"valid": valid, "errors": errors, "run_id": run_id,
             "event_count": len(events), "final_hash": manifest.get("final_hash"),
             "public_key_fingerprint": actual_fingerprint,
+            "package_sha256": package_sha256,
             "source_metadata": source_metadata,
             "source_metadata_status": source_metadata_status,
-            "source_authenticity": "not_established"}
+            "source_authenticity": "not_established",
+            "capture_journal_status": capture_journal_status}
 
 
 def _check_json_nesting(text: str, max_depth: int = MAX_JSON_NESTING) -> None:
-    """Reject excessive JSON container nesting before invoking the decoder."""
+    """Reject excessive container nesting independently of Python runtime limits."""
     depth = 0
     in_string = False
     escaped = False
@@ -205,8 +259,10 @@ def _check_json_nesting(text: str, max_depth: int = MAX_JSON_NESTING) -> None:
         elif char in "]}":
             depth -= 1
 
+
+
 def parse_json_text(value: str) -> Any:
-    """Parse untrusted JSON with duplicate-key, numeric, Unicode and depth checks."""
+    """Parse untrusted JSON text with duplicate-key, constant and depth checks."""
     if not isinstance(value, str):
         raise ValueError("JSON text must be a string")
     try:
@@ -219,10 +275,10 @@ def parse_json_text(value: str) -> Any:
         )
     _check_json_nesting(value)
 
-    def reject_constant(constant: str):
+    def reject_constant(constant):
         raise ValueError(f"invalid JSON numeric constant: {constant}")
 
-    def parse_finite_float(token: str) -> float:
+    def parse_finite_float(token):
         number = float(token)
         if not math.isfinite(number):
             raise ValueError("JSON floating-point value is outside the finite range")
@@ -236,8 +292,8 @@ def parse_json_text(value: str) -> Any:
             result[key] = item
         return result
 
-    def validate_unicode(parsed):
-        pending = [parsed]
+    def validate_unicode(value):
+        pending = [value]
         while pending:
             item = pending.pop()
             if isinstance(item, str):
@@ -252,6 +308,9 @@ def parse_json_text(value: str) -> Any:
                 pending.extend(item)
 
     try:
+        # The lexical guard above enforces the 1,000-container contract.
+        # Raise CPython's recursion budget only while decoding this bounded
+        # input, serialize NOCA parser calls, and restore the process setting.
         with _JSON_PARSE_LOCK:
             previous_limit = sys.getrecursionlimit()
             try:
@@ -271,19 +330,71 @@ def parse_json_text(value: str) -> Any:
     except (json.JSONDecodeError, RecursionError) as exc:
         raise ValueError(f"invalid or excessively nested JSON text: {exc}") from exc
 
-def load_json(path: str) -> Any:
-    """Load strict UTF-8 JSON with bounded input bytes before parsing."""
+
+def load_json_bounded(path: str, max_bytes: int) -> tuple[Any, int]:
+    """Load strict JSON while enforcing a caller-supplied raw-byte budget.
+
+    The returned byte count is the number of bytes read from the opened file.
+    The stream is bounded during the read, so a file replaced or enlarged
+    after a metadata check cannot exceed the remaining aggregate budget.
+    """
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 0:
+        raise ValueError("max_bytes must be a non-negative integer")
+    limit = min(MAX_JSON_INPUT_BYTES, max_bytes)
     with Path(path).open("rb") as source:
-        raw = source.read(MAX_JSON_INPUT_BYTES + 1)
-    if len(raw) > MAX_JSON_INPUT_BYTES:
-        raise ValueError(
-            f"JSON input exceeds the {MAX_JSON_INPUT_BYTES}-byte limit"
-        )
+        raw = source.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError(f"JSON input exceeds the {limit}-byte limit")
     try:
         decoded = raw.decode("utf-8", errors="strict")
-    except UnicodeDecodeError as exc:
+        return parse_json_text(decoded), len(raw)
+    except (UnicodeDecodeError, RecursionError) as exc:
         raise ValueError(f"invalid or excessively nested JSON input: {exc}") from exc
-    return parse_json_text(decoded)
+
+
+def load_json(path: str) -> Any:
+    """Load strict JSON with the standard standalone file-size limit."""
+    return load_json_bounded(path, MAX_JSON_INPUT_BYTES)[0]
+
 
 def write_json(path: str, value: Any) -> None:
-    Path(path).write_bytes(canonical_json(value) + b"\n")
+    """Atomically write a bounded evidence file with owner-only permissions."""
+    encoded = canonical_json(value) + b"\n"
+    if len(encoded) > MAX_EVIDENCE_FILE_BYTES:
+        raise ValueError(
+            f"JSON output exceeds the {MAX_EVIDENCE_FILE_BYTES}-byte portable file limit"
+        )
+
+    target = Path(path)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+        dir=str(target.parent),
+    )
+    temporary = Path(temporary_name)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "wb", closefd=True) as stream:
+            descriptor = -1
+            written = stream.write(encoded)
+            if written != len(encoded):
+                raise OSError("short write while creating evidence output")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+        if os.name != "nt":
+            directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+            directory_fd = os.open(target.parent, directory_flags)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+    except Exception:
+        if descriptor >= 0:
+            os.close(descriptor)
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise

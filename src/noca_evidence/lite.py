@@ -11,21 +11,22 @@ from pathlib import Path
 from typing import Any
 
 from .core import parse_json_text
+from .limits import MAX_SOURCE_EXPORT_BYTES, MAX_SOURCE_EXPORT_ROWS
 
 SOURCE = "https://github.com/NVIDIA/NOCA"
 
 
 def _strict_json(value: str) -> Any:
-    try:
-        return parse_json_text(value)
-    except ValueError as exc:
-        raise ValueError(f"invalid Lite request params JSON: {exc}") from exc
-
+    return parse_json_text(value)
 
 def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
     """Import one Lite session and all request rows visible in one DB snapshot."""
-    if not isinstance(session_id, str) or not session_id.strip():
-        raise ValueError("session_id must be a non-empty string")
+    if (
+        not isinstance(session_id, str)
+        or not session_id.strip()
+        or len(session_id.encode("utf-8", errors="strict")) > 256
+    ):
+        raise ValueError("session_id must be a non-empty string of at most 256 UTF-8 bytes")
 
     db_path = Path(state_dir).expanduser().resolve() / "lite.sqlite3"
     if not db_path.is_file():
@@ -56,16 +57,47 @@ def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
             ).fetchone()
             if session is None:
                 raise ValueError("NOCA Lite session not found")
+            session_bytes = sum(
+                len(value.encode("utf-8")) for value in session if isinstance(value, str)
+            )
+            if session_bytes > MAX_SOURCE_EXPORT_BYTES:
+                raise ValueError(
+                    f"NOCA Lite export exceeds the {MAX_SOURCE_EXPORT_BYTES}-byte aggregate source limit"
+                )
+
+            request_count, error_count, request_bytes = db.execute(
+                """SELECT
+                       COUNT(*),
+                       COALESCE(SUM(CASE WHEN error IS NOT NULL OR COALESCE(status_code, 0) >= 400 THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(
+                           length(CAST(session_id AS BLOB)) +
+                           length(CAST(started_at AS BLOB)) +
+                           length(CAST(service AS BLOB)) +
+                           length(CAST(method AS BLOB)) +
+                           length(CAST(path AS BLOB)) +
+                           length(CAST(params AS BLOB)) +
+                           COALESCE(length(CAST(body AS BLOB)), 0) +
+                           COALESCE(length(CAST(error AS BLOB)), 0) +
+                           COALESCE(length(CAST(artifact AS BLOB)), 0)
+                       ), 0)
+                   FROM requests WHERE session_id=?""",
+                (session_id,),
+            ).fetchone()
+            if request_count + 1 > MAX_SOURCE_EXPORT_ROWS:
+                raise ValueError(
+                    f"NOCA Lite export exceeds the source record limit of {MAX_SOURCE_EXPORT_ROWS}"
+                )
+            if request_bytes + session_bytes > MAX_SOURCE_EXPORT_BYTES:
+                raise ValueError(
+                    f"NOCA Lite export exceeds the {MAX_SOURCE_EXPORT_BYTES}-byte aggregate source limit"
+                )
+
             rows = db.execute(
                 """SELECT seq, session_id, started_at, duration_ms, service, method,
                           path, params, body, status_code, error, artifact
                    FROM requests WHERE session_id=? ORDER BY seq""",
                 (session_id,),
             ).fetchall()
-            request_count, error_count = db.execute(
-                "SELECT COUNT(*), SUM(CASE WHEN error IS NOT NULL OR COALESCE(status_code, 0) >= 400 THEN 1 ELSE 0 END) FROM requests WHERE session_id=?",
-                (session_id,),
-            ).fetchone()
     except sqlite3.Error as exc:
         raise ValueError(f"could not read NOCA Lite database: {exc}") from exc
 
