@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.8
+
+- Verification results now expose NOCA source metadata only after the event chain and manifest signature validate.
+- Explicitly distinguish signed metadata integrity from source authenticity; a valid signature does not authenticate the collector or underlying NOCA source.
+- Add regression tests for valid and tampered source metadata reporting.
+
+
 ## 0.2.7
 
 - Expand `inspect` to show signed NOCA capture-scope metadata while explicitly reporting that inspection does not verify integrity.
