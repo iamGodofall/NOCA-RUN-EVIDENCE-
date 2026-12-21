@@ -375,7 +375,6 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 					totalBytesLimitReported = true
 				}
 			}
-			countObservation()
 			calculated, err := validateHostCaptureRecord(
 				record, current.collectorID, current.observationCount, current.previousHash,
 			)
@@ -384,6 +383,7 @@ func verifyEmbeddedHostCapture(events []any) (string, []string) {
 			} else {
 				current.previousHash = calculated
 			}
+			countObservation()
 
 		default:
 			// Capture groups are contiguous blocks. Non-capture events close
