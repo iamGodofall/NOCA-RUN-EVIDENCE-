@@ -5,34 +5,20 @@ request metadata; it cannot recover response bodies that NOCA does not store.
 """
 from __future__ import annotations
 
-import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from .core import parse_json_text
+
 SOURCE = "https://github.com/NVIDIA/NOCA"
 
 
 def _strict_json(value: str) -> Any:
-    def reject_constant(constant: str):
-        raise ValueError(f"invalid JSON numeric constant: {constant}")
-
-    def reject_duplicates(pairs):
-        result = {}
-        for key, item in pairs:
-            if key in result:
-                raise ValueError(f"duplicate JSON object key: {key}")
-            result[key] = item
-        return result
-
     try:
-        return json.loads(
-            value,
-            parse_constant=reject_constant,
-            object_pairs_hook=reject_duplicates,
-        )
-    except (TypeError, json.JSONDecodeError, RecursionError) as exc:
+        return parse_json_text(value)
+    except ValueError as exc:
         raise ValueError(f"invalid Lite request params JSON: {exc}") from exc
 
 
