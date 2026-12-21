@@ -182,7 +182,7 @@ func TestPackagesWithoutHostCaptureRemainSupported(t *testing.T) {
 }
 
 
-func makeSecondHostCaptureFixture(t *testing.T, original map[string]any) map[string]any {
+func makeSecondHostCaptureFixture(t *testing.T, original map[string]any, requestedCollectorID ...string) map[string]any {
 	t.Helper()
 	record := map[string]any{}
 	for key, value := range original {
@@ -198,6 +198,9 @@ func makeSecondHostCaptureFixture(t *testing.T, original map[string]any) map[str
 	}
 	record["event"] = event
 	collectorID := "collector-go-cross-test-2"
+	if len(requestedCollectorID) > 0 {
+		collectorID = requestedCollectorID[0]
+	}
 	record["collector_id"] = collectorID
 	previousHash := sha([]byte(hostCaptureGenesisDomain + collectorID))
 	record["previous_hash"] = previousHash
@@ -365,4 +368,21 @@ func TestEmbeddedHostCaptureEnforcesCollectorGroupLimit(t *testing.T) {
     if status != "invalid" || !strings.Contains(joined, "collector limit") {
         t.Fatalf("too many collector groups accepted: status=%s errors=%v", status, errorsOut)
     }
+}
+
+
+func TestEmbeddedVerifierRejectsMoreThanMaximumCollectorGroups(t *testing.T) {
+	first := loadHostCaptureFixture(t)
+	events := []any{}
+	events = append(events, makeHostCapturePackageEvents(first)...)
+	for index := 1; index < maxHostCaptureJournals+1; index++ {
+		collectorID := fmt.Sprintf("collector-group-limit-%d", index)
+		record := makeSecondHostCaptureFixture(t, first, collectorID)
+		events = append(events, makeHostCapturePackageEvents(record)...)
+	}
+
+	status, errorsOut := verifyEmbeddedHostCapture(events)
+	if status != "invalid" || !strings.Contains(strings.Join(errorsOut, " "), "32-group limit") {
+		t.Fatalf("too many host capture groups accepted: status=%s errors=%v", status, errorsOut)
+	}
 }
