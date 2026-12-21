@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.6
+
+- Bound CLI JSON file reads to 64 MiB before parsing to reduce exposure to oversized untrusted evidence inputs.
+- Reject invalid UTF-8 and convert excessive JSON parser nesting into a clear input-validation error.
+- Add regression tests for oversized and deeply nested JSON files; document the remaining CPU and parser-memory limitations.
+
+
 ## 0.2.5
 
 - Add optional independent Ed25519 public-key fingerprint pinning to the verification API and CLI (`--expected-fingerprint`), plus a `fingerprint` command to display the key's SHA-256 fingerprint.
