@@ -4,7 +4,7 @@
 
 NOCA Run Evidence packages exported agent events into a tamper-evident record using a SHA-256 hash chain and an Ed25519 signature. It includes adapters for NOCA's documented event CLI output and SQLite task store.
 
-> **Project status:** experimental companion tooling, version 0.2.1. This is an independent community project—not an official NVIDIA product, integration, or endorsement. The adapters have been tested against synthetic fixtures matching the documented interfaces; live-installation compatibility has not yet been verified.
+> **Project status:** experimental companion tooling, version 0.2.2. This is an independent community project—not an official NVIDIA product, integration, or endorsement. The adapters have been tested against synthetic fixtures matching the documented interfaces; live-installation compatibility has not yet been verified.
 
 ## Why this exists
 
@@ -82,7 +82,7 @@ The adapter checks task identity and strictly increasing source sequence numbers
 
 ```bash
 noca-evidence create-noca-db \
-  --db /path/to/NOCA/state/tasks.sqlite3 \
+  --state-dir /path/to/NOCA/state \
   --task-id TASK_ID \
   --output noca-run-evidence.json \
   --private-key signing-key.pem
@@ -126,7 +126,7 @@ pytest -q
 python -m compileall -q src tests
 ```
 
-The current local release verification recorded **41 passing tests**. Adapter tests use synthetic fixtures matching the documented NOCA CLI and SQLite shapes; they are not live-system integration tests.
+The test suite covers cryptographic tampering, malformed inputs, CLI workflows, and synthetic NOCA adapter fixtures. Run the commands above to verify the current checkout; do not treat synthetic fixtures as live-system validation. Adapter tests use synthetic fixtures matching the documented NOCA CLI and SQLite shapes; they are not live-system integration tests.
 
 ## Project documents
 
