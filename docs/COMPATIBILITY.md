@@ -10,6 +10,8 @@ Code commit `97da972f35a8ed0ec6fa9db2d7bd26044f9567b7` passed GitHub Actions run
 
 This validates the repository's automated synthetic and mock-service suite and the built Python distributions. It does not complete the live deployment gates listed below. The branch is not certified for production use.
 
+The distribution job also generates a reproducible CycloneDX 1.6 SBOM from the clean virtual environment containing the installed Python wheel and its runtime dependencies. The SBOM is validated for package identity and the declared cryptography dependency, and is included in the checksum manifest. A separate, least-privilege job is configured to generate signed SLSA provenance and an SBOM attestation on pushes to `main` and `v*` tags only. Pull-request runs intentionally publish unsigned validation artifacts and do not receive attestation permissions. The SBOM scope is the Python wheel runtime environment, not CI tooling or the Go verifier.
+
 ## NVIDIA NOCA source snapshot
 
 | Item | Observed source version | Companion status |
@@ -36,7 +38,7 @@ exact tested commit.
 | Python package | Python 3.10, 3.11, 3.12 and 3.13 compile and full pytest suite | Clean wheel install and CLI smoke test are required by the distribution job |
 | Evidence package v0.1 | Python creation and verification, malformed input and tamper tests | Independent machine rehearsal still required |
 | Go verifier | Go 1.23 compiler, go vet, test suite and standalone binary build | Independent machine rehearsal still required |
-| Distribution | Source distribution, wheel, Twine metadata check, SHA-256 checksum manifest and clean virtual-environment installation | Signed release and provenance artifacts remain outstanding |
+| Distribution | Source distribution, wheel, Twine metadata check, clean wheel installation, CycloneDX 1.6 SBOM for the installed Python distribution and SHA-256 checksums covering all release files | Main-branch and version-tag pushes generate GitHub Sigstore-backed SLSA provenance and SBOM attestations. This draft PR has not yet produced signed attestations. |
 | Host journal v0.1 | Record semantics, sequence, tamper and nested-package verification | Collector-host trust and storage review outstanding |
 | Model capture gateway | Deterministic mock HTTP provider, auth isolation, limits, redirect, timeout and failure tests | Live NOCA Model Router not verified |
 | Controller capture gateway | Deterministic mock controller services, protected token files, TLS configuration validation and route tests | Live Computer, Browser and Terminal services not verified |
