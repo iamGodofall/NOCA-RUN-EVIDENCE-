@@ -317,3 +317,10 @@ def test_invalid_package_does_not_report_source_metadata_as_verified(keys):
     assert result["source_metadata"] is None
     assert result["source_metadata_status"] == "not_verified"
     assert result["source_authenticity"] == "not_established"
+
+
+def test_load_json_nesting_guard_ignores_delimiters_inside_strings(tmp_path):
+    from noca_evidence.core import load_json
+    path = tmp_path / "brackets-in-string.json"
+    path.write_text('{"text":"[[[[{{{{]]]]}}}}","items":[1,2]}', encoding="utf-8")
+    assert load_json(str(path)) == {"text": "[[[[{{{{]]]]}}}}", "items": [1, 2]}
