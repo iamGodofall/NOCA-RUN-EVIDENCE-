@@ -119,8 +119,10 @@ The host capture gateway is a bounded HTTP reverse proxy.
 - A truncated or oversized response is marked response_incomplete. The
   gateway does not release it as a complete response.
 - The gateway has no automatic retry for state-changing operations.
-- Inbound authorization is not forwarded by default. Upstream credentials are
-  injected from protected files or environment variables.
+- Inbound authorization is not forwarded by default. Common API-key, cookie,
+  access-token, session-token and forwarded-identity headers are stripped.
+  Upstream credentials are injected from protected files or environment
+  variables.
 - Upstream TLS verification is mandatory for HTTPS destinations.
 - Response headers follow a strict allowlist. Only selected standard headers
   and X-Request-ID/X-RateLimit metadata are forwarded. Arbitrary X- headers
