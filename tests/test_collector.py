@@ -668,3 +668,57 @@ def test_capture_package_enforces_aggregate_record_count(tmp_path, monkeypatch):
     monkeypatch.setattr(collector, "MAX_CAPTURE_RECORDS", 1)
     with pytest.raises(ValueError, match="record aggregate limit"):
         normalize_capture_journals(paths, run_id="noca-task-records")
+
+
+def test_package_builder_refuses_embedded_capture_group_over_journal_limit(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+    from noca_evidence.collector import normalize_capture_journal
+    from noca_evidence.core import create_evidence
+    from noca_evidence.signing import generate_keypair
+
+    path = tmp_path / "embedded-over-limit.jsonl"
+    journal = CaptureJournal(path, collector_id="embedded-limit-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="terminal-controller",
+        method="POST",
+        path="/command/execute",
+        request_body=b"command",
+        response_body=b"completed",
+        outcome="response_received",
+        status_code=200,
+    )
+    run_id, events, _ = normalize_capture_journal(path)
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    generate_keypair(str(private), str(public))
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNAL_BYTES", 32)
+    with pytest.raises(ValueError, match="embedded host capture evidence failed validation"):
+        create_evidence(events, run_id, str(private))
+
+
+def test_embedded_capture_verifier_enforces_aggregate_record_limit(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+    from noca_evidence.collector import normalize_capture_journals, verify_embedded_capture_events
+
+    paths = []
+    for index in range(2):
+        path = tmp_path / f"embedded-count-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id=f"embedded-count-{index}")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="browser-controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        paths.append(path)
+    _, events, _ = normalize_capture_journals(paths, run_id="noca-task-embedded-count")
+    monkeypatch.setattr(collector, "MAX_CAPTURE_RECORDS", 1)
+    status, errors = verify_embedded_capture_events([
+        {"event": event} for event in events
+    ])
+    assert status == "invalid"
+    assert any("record aggregate limit" in error for error in errors)
