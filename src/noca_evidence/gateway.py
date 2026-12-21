@@ -520,6 +520,7 @@ def create_capture_proxy_server(
     journal: CaptureJournal,
 ) -> _ThreadingHTTPServer:
     """Create, but do not start, the HTTP server. Exposed for deterministic tests."""
+    config.validate_runtime()
     semaphore = threading.BoundedSemaphore(config.max_concurrent_requests)
 
     class Handler(http.server.BaseHTTPRequestHandler):
