@@ -15,6 +15,7 @@ import json
 import os
 import re
 import socket
+import stat
 import ssl
 import threading
 import traceback
@@ -41,6 +42,39 @@ def _env_name(value: Any, field: str) -> str | None:
         return None
     if not isinstance(value, str) or not _ENV_NAME.fullmatch(value):
         raise ValueError(f"{field} must name an environment variable")
+    return value
+
+
+def _secret_file(value: Any, field: str) -> Path | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{field} must be a credential file path")
+    path = Path(value).expanduser()
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{field} must be a regular non-symlink file")
+    try:
+        metadata = path.stat()
+    except OSError:
+        raise ValueError(f"{field} is not accessible") from None
+    if not stat.S_ISREG(metadata.st_mode):
+        raise ValueError(f"{field} must be a regular file")
+    if os.name != "nt" and metadata.st_mode & 0o077:
+        raise ValueError(f"{field} permissions must not grant group or other access")
+    return path.resolve()
+
+
+def _read_secret_file(path: Path) -> str:
+    try:
+        value = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+    if value.endswith("\r\n"):
+        value = value[:-2]
+    elif value.endswith("\n"):
+        value = value[:-1]
+    if not value or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value):
+        return ""
     return value
 
 
@@ -73,7 +107,9 @@ class ProxyRoute:
     tls_server_name: str | None
     connect_host: str | None
     require_bearer_env: str | None
+    require_bearer_file: Path | None
     upstream_bearer_env: str | None
+    upstream_bearer_file: Path | None
     forward_authorization: bool
 
     @classmethod
@@ -83,8 +119,8 @@ class ProxyRoute:
         allowed = {
             "name", "prefix", "upstream_url", "capture_type", "strip_prefix",
             "allowed_methods", "target_label", "tls_ca_file", "tls_server_name",
-            "connect_host", "require_bearer_env", "upstream_bearer_env",
-            "forward_authorization",
+            "connect_host", "require_bearer_env", "require_bearer_file",
+            "upstream_bearer_env", "upstream_bearer_file", "forward_authorization",
         }
         extra = set(value) - allowed
         missing = {"name", "prefix", "upstream_url", "capture_type"} - set(value)
@@ -169,12 +205,18 @@ class ProxyRoute:
                 raise ValueError("connect_host requires HTTPS and an explicit tls_server_name")
 
         require_bearer_env = _env_name(value.get("require_bearer_env"), "require_bearer_env")
+        require_bearer_file = _secret_file(value.get("require_bearer_file"), "require_bearer_file")
         upstream_bearer_env = _env_name(value.get("upstream_bearer_env"), "upstream_bearer_env")
+        upstream_bearer_file = _secret_file(value.get("upstream_bearer_file"), "upstream_bearer_file")
+        if require_bearer_env and require_bearer_file:
+            raise ValueError("configure only one of require_bearer_env or require_bearer_file")
+        if upstream_bearer_env and upstream_bearer_file:
+            raise ValueError("configure only one of upstream_bearer_env or upstream_bearer_file")
         forward_authorization = value.get("forward_authorization", True)
         if not isinstance(forward_authorization, bool):
             raise ValueError("forward_authorization must be a boolean")
-        if upstream_bearer_env and forward_authorization:
-            raise ValueError("set forward_authorization=false when upstream_bearer_env is configured")
+        if (upstream_bearer_env or upstream_bearer_file) and forward_authorization:
+            raise ValueError("set forward_authorization=false when an upstream bearer credential is configured")
 
         return cls(
             name=name,
@@ -188,7 +230,9 @@ class ProxyRoute:
             tls_server_name=tls_server_name,
             connect_host=connect_host,
             require_bearer_env=require_bearer_env,
+            require_bearer_file=require_bearer_file,
             upstream_bearer_env=upstream_bearer_env,
+            upstream_bearer_file=upstream_bearer_file,
             forward_authorization=forward_authorization,
         )
 
@@ -245,7 +289,10 @@ class CaptureProxyConfig:
         names = [route.name for route in routes]
         if len(set(prefixes)) != len(prefixes) or len(set(names)) != len(names):
             raise ValueError("proxy route names and prefixes must be unique")
-        if not loopback and (cert is None or any(route.require_bearer_env is None for route in routes)):
+        if not loopback and (
+            cert is None
+            or any(route.require_bearer_env is None and route.require_bearer_file is None for route in routes)
+        ):
             raise ValueError("non-loopback listeners require TLS and bearer authentication on every route")
 
         timeout = value.get("timeout_seconds", 180.0)
@@ -330,9 +377,20 @@ def _upstream_target(route: ProxyRoute, request_path: str, query: str) -> tuple[
     return parsed.hostname or "", parsed.port, parsed.scheme == "https", path
 
 
-def _bearer_matches(header: str | None, environment_name: str) -> bool:
-    expected = os.environ.get(environment_name, "")
-    if not expected or "\r" in expected or "\n" in expected:
+def _bearer_matches(
+    header: str | None,
+    environment_name: str | None,
+    secret_file: Path | None,
+) -> bool:
+    if environment_name:
+        expected = os.environ.get(environment_name, "")
+        if not expected or "\r" in expected or "\n" in expected:
+            return False
+    elif secret_file:
+        expected = _read_secret_file(secret_file)
+        if not expected:
+            return False
+    else:
         return False
     if not header or not header.startswith("Bearer "):
         return False
@@ -451,8 +509,10 @@ def create_capture_proxy_server(
                 self._respond_json(405, {"error": "method_not_allowed"})
                 return
 
-            if route.require_bearer_env and not _bearer_matches(
-                self.headers.get("Authorization"), route.require_bearer_env
+            if (route.require_bearer_env or route.require_bearer_file) and not _bearer_matches(
+                self.headers.get("Authorization"),
+                route.require_bearer_env,
+                route.require_bearer_file,
             ):
                 if not self._record_not_attempted(route, request_path):
                     self._respond_json(503, {"error": "evidence_commit_failed", "outcome": "unknown"})
@@ -561,11 +621,12 @@ def create_capture_proxy_server(
                 outbound_headers["Connection"] = "close"
                 if request_body is not None:
                     outbound_headers["Content-Length"] = str(len(request_body))
-                upstream_bearer = (
-                    os.environ.get(route.upstream_bearer_env, "")
-                    if route.upstream_bearer_env else None
-                )
-                if route.upstream_bearer_env:
+                if route.upstream_bearer_env or route.upstream_bearer_file:
+                    upstream_bearer = (
+                        os.environ.get(route.upstream_bearer_env, "")
+                        if route.upstream_bearer_env
+                        else _read_secret_file(route.upstream_bearer_file)
+                    )
                     if not upstream_bearer or "\r" in upstream_bearer or "\n" in upstream_bearer:
                         raise RuntimeError("configured upstream credential is unavailable")
                     outbound_headers["Authorization"] = "Bearer " + upstream_bearer
