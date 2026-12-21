@@ -7,7 +7,7 @@ from .signing import generate_keypair, load_public, fingerprint
 from .noca import normalize_noca_pages, normalize_noca_sqlite
 from .lite import normalize_noca_lite_sqlite
 from .artifacts import make_artifact_observation, append_artifact_observation, append_artifact_handoff_check
-from .collector import normalize_capture_journal
+from .collector import normalize_capture_journals
 
 
 def main() -> None:
@@ -38,7 +38,7 @@ def main() -> None:
     create_noca_lite.add_argument("--output", required=True)
     create_noca_lite.add_argument("--private-key", required=True)
     create_capture = sub.add_parser("create-capture", help="Verify a host capture journal and package it as signed evidence")
-    create_capture.add_argument("--input", required=True, help="Digest-only host capture JSONL journal")
+    create_capture.add_argument("--input", required=True, nargs="+", help="One or more digest-only host capture JSONL journals")
     create_capture.add_argument("--output", required=True)
     create_capture.add_argument("--private-key", required=True)
     create_capture.add_argument("--run-id", default=None, help="Optional NOCA task/run correlation ID")
@@ -136,7 +136,7 @@ def main() -> None:
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
         elif args.command == "create-capture":
-            run_id, events, source_info = normalize_capture_journal(args.input, run_id=args.run_id)
+            run_id, events, source_info = normalize_capture_journals(args.input, run_id=args.run_id)
             package = create_evidence(events, run_id, args.private_key)
             write_json(args.output, package)
             print(json.dumps({"created": True, "output": args.output, **source_info}))
