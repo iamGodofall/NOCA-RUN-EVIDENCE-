@@ -274,3 +274,45 @@ func TestHostCaptureIncompleteResponseOutcomeVerifiesInGo(t *testing.T) {
 		t.Fatalf("valid incomplete response capture rejected: status=%s errors=%v", status, errorsOut)
 	}
 }
+
+
+func TestBoundedEvidenceFileReadRejectsOversizedSparseFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "oversized-evidence.json")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Truncate(maxInput + 1); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := readBoundedFile(path, maxInput); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("expected oversized file rejection, got %v", err)
+	}
+	result := verify(path, "unused-public-key.pem", "")
+	if result["valid"] != false {
+		t.Fatalf("oversized evidence file unexpectedly accepted: %#v", result)
+	}
+}
+
+func TestBoundedPublicKeyReadRejectsOversizedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "oversized-key.pem")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Truncate(maxPublicKeyInput + 1); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readBoundedFile(path, maxPublicKeyInput); err == nil {
+		t.Fatal("expected oversized public key file rejection")
+	}
+}
