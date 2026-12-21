@@ -504,3 +504,62 @@ def test_verify_and_reconcile_api_binds_verification_to_package(tmp_path):
         canonical_json(package)
     ).hexdigest()
     assert report["evidence_signature_verified"] is True
+
+
+def test_reconcile_rejects_unsafe_artifact_identifiers(tmp_path):
+    package, _, _ = build_package(tmp_path, artifact_mode="unchanged")
+    for linked in package["events"]:
+        event = linked.get("event", {})
+        if event.get("event_type") == "artifact_observed":
+            event["payload"]["artifact_id"] = "unsafe\\nidentifier"
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    events = [record["event"] for record in package["events"]]
+    resigned = create_evidence(events, package["run_id"], str(private_key))
+    verified = verify_evidence(resigned, str(public_key))
+    assert verified["valid"] is True
+
+    report = reconcile_evidence(resigned, verified)
+
+    assert report["status"] == "inconsistent"
+    assert any(item["code"] == "INVALID_ARTIFACT_ID" for item in report["findings"])
+
+
+def test_reconcile_rejects_handoff_with_boolean_observed_size(tmp_path):
+    package, _, _ = build_package(tmp_path, artifact_mode="unchanged")
+    for linked in package["events"]:
+        event = linked.get("event", {})
+        if event.get("event_type") == "artifact_handoff_check":
+            event["payload"]["observed_size_bytes"] = True
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    events = [record["event"] for record in package["events"]]
+    resigned = create_evidence(events, package["run_id"], str(private_key))
+    verified = verify_evidence(resigned, str(public_key))
+    assert verified["valid"] is True
+
+    report = reconcile_evidence(resigned, verified)
+
+    assert report["status"] == "inconsistent"
+    assert any(item["code"] == "INVALID_ARTIFACT_HANDOFF_SIZE" for item in report["findings"])
+
+
+def test_reconcile_rejects_unknown_handoff_claiming_observed_bytes(tmp_path):
+    package, _, _ = build_package(tmp_path, artifact_mode="unchanged")
+    for linked in package["events"]:
+        event = linked.get("event", {})
+        if event.get("event_type") == "artifact_handoff_check":
+            event["payload"]["status"] = "unknown"
+            event["payload"]["observed_digest"] = hashlib.sha256(b"unverified").hexdigest()
+            event["payload"]["observed_size_bytes"] = 9
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    events = [record["event"] for record in package["events"]]
+    resigned = create_evidence(events, package["run_id"], str(private_key))
+    verified = verify_evidence(resigned, str(public_key))
+    assert verified["valid"] is True
+
+    report = reconcile_evidence(resigned, verified)
+
+    assert report["status"] == "inconsistent"
+    assert any(item["code"] == "ARTIFACT_NONOBSERVATION_HAS_BYTES" for item in report["findings"])
