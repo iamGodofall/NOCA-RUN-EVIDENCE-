@@ -96,6 +96,8 @@ The capture command verifies the existing package and requires the same signing 
 Export the current task-event JSON response through NOCA's public `noca task events` command while the sandbox still exists, then pass the saved response to `create-noca`:
 
 ```bash
+noca task events cua-1 --task-id example > events.json
+
 noca-evidence create-noca \
   --input events.json \
   --output noca-run-evidence.json \
