@@ -32,7 +32,7 @@ from .collector import BodyDigest, CaptureJournal, StreamingBodyDigest
 _DEFAULT_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 _HOP_BY_HOP = frozenset({
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
-    "te", "trailer", "transfer-encoding", "upgrade",
+    "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade",
 })
 _SAFE_RESPONSE_HEADERS = frozenset({
     "content-type", "content-encoding", "content-disposition",
@@ -50,21 +50,72 @@ _SAFE_RESPONSE_X_HEADERS = frozenset({
 })
 _SENSITIVE_REQUEST_HEADERS = frozenset({
     "api-key",
+    "cf-connecting-ip",
     "cookie",
+    "fastly-client-ip",
     "forwarded",
+    "true-client-ip",
     "x-access-token",
     "x-api-key",
+    "x-api-secret",
     "x-auth-token",
+    "x-authentication-token",
+    "x-authenticated-email",
+    "x-authenticated-groups",
+    "x-authenticated-user",
     "x-client-ip",
+    "x-client-secret",
+    "x-client-token",
+    "x-envoy-external-address",
     "x-forwarded-client-cert",
+    "x-forwarded-email",
     "x-forwarded-for",
+    "x-forwarded-groups",
     "x-forwarded-host",
     "x-forwarded-port",
     "x-forwarded-proto",
+    "x-forwarded-protocol",
+    "x-forwarded-scheme",
+    "x-forwarded-server",
+    "x-forwarded-uid",
+    "x-forwarded-user",
     "x-goog-api-key",
+    "x-ms-token-aad-access-token",
+    "x-noca-task-id",
+    "x-original-forwarded-for",
+    "x-original-host",
+    "x-original-uri",
+    "x-original-url",
     "x-real-ip",
+    "x-remote-addr",
+    "x-remote-groups",
+    "x-remote-uid",
+    "x-remote-user",
+    "x-rewrite-url",
+    "x-run-id",
     "x-session-token",
+    "x-task-id",
+    "x-user-email",
+    "x-user-id",
+    "x-user-name",
+    "x-vault-token",
+    "x-amz-security-token",
+    "x-csrf-token",
+    "x-xsrf-token",
 })
+_SENSITIVE_REQUEST_PREFIXES = (
+    "x-authenticated-",
+    "x-envoy-",
+    "x-forwarded-",
+    "x-remote-",
+)
+
+
+def _is_sensitive_request_header(name: str) -> bool:
+    lowered = name.lower()
+    return lowered in _SENSITIVE_REQUEST_HEADERS or lowered.startswith(
+        _SENSITIVE_REQUEST_PREFIXES
+    )
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _HEADER_TOKEN = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -881,7 +932,10 @@ def create_capture_proxy_server(
                     blocked.add("authorization")
                 outbound_headers: dict[str, str] = {}
                 for key, value in self.headers.items():
-                    if key.lower() not in blocked:
+                    if (
+                        key.lower() not in blocked
+                        and not _is_sensitive_request_header(key)
+                    ):
                         outbound_headers[key] = value
                 outbound_headers["Host"] = parsed_upstream.netloc
                 outbound_headers["Connection"] = "close"
