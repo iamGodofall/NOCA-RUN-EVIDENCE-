@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .core import parse_json_text
+from .limits import MAX_SOURCE_EXPORT_BYTES, MAX_SOURCE_EXPORT_ROWS
 
 SOURCE = "https://github.com/NVIDIA/NOCA"
 
@@ -52,16 +53,39 @@ def normalize_noca_lite_sqlite(state_dir: str, session_id: str):
             ).fetchone()
             if session is None:
                 raise ValueError("NOCA Lite session not found")
+
+            request_count, error_count, request_bytes = db.execute(
+                """SELECT
+                       COUNT(*),
+                       COALESCE(SUM(CASE WHEN error IS NOT NULL OR COALESCE(status_code, 0) >= 400 THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(
+                           length(CAST(started_at AS BLOB)) +
+                           length(CAST(service AS BLOB)) +
+                           length(CAST(method AS BLOB)) +
+                           length(CAST(path AS BLOB)) +
+                           length(CAST(params AS BLOB)) +
+                           COALESCE(length(CAST(body AS BLOB)), 0) +
+                           COALESCE(length(CAST(error AS BLOB)), 0) +
+                           COALESCE(length(CAST(artifact AS BLOB)), 0)
+                       ), 0)
+                   FROM requests WHERE session_id=?""",
+                (session_id,),
+            ).fetchone()
+            if request_count > MAX_SOURCE_EXPORT_ROWS:
+                raise ValueError(
+                    f"NOCA Lite export exceeds the {MAX_SOURCE_EXPORT_ROWS}-record source limit"
+                )
+            if request_bytes > MAX_SOURCE_EXPORT_BYTES:
+                raise ValueError(
+                    f"NOCA Lite export exceeds the {MAX_SOURCE_EXPORT_BYTES}-byte aggregate source limit"
+                )
+
             rows = db.execute(
                 """SELECT seq, session_id, started_at, duration_ms, service, method,
                           path, params, body, status_code, error, artifact
                    FROM requests WHERE session_id=? ORDER BY seq""",
                 (session_id,),
             ).fetchall()
-            request_count, error_count = db.execute(
-                "SELECT COUNT(*), SUM(CASE WHEN error IS NOT NULL OR COALESCE(status_code, 0) >= 400 THEN 1 ELSE 0 END) FROM requests WHERE session_id=?",
-                (session_id,),
-            ).fetchone()
     except sqlite3.Error as exc:
         raise ValueError(f"could not read NOCA Lite database: {exc}") from exc
 
