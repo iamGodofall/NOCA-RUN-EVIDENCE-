@@ -30,6 +30,7 @@ JOURNAL_FORMAT = "noca-host-capture/0.1"
 GENESIS_DOMAIN = b"NOCA-HOST-CAPTURE-GENESIS\x00v0.1\x00"
 EVENT_DOMAIN = b"NOCA-HOST-CAPTURE-EVENT\x00v0.1\x00"
 MAX_LINE_BYTES = 1024 * 1024
+MAX_CAPTURE_INTEGER = (1 << 63) - 1
 _ALLOWED_OUTCOMES = {"response_received", "response_incomplete", "transport_error", "not_attempted"}
 
 
@@ -45,7 +46,7 @@ class BodyDigest:
     def __post_init__(self) -> None:
         if not isinstance(self.sha256, str) or re.fullmatch(r'[0-9a-f]{64}', self.sha256) is None:
             raise ValueError('sha256 must be lowercase SHA-256 hex')
-        if isinstance(self.byte_count, bool) or not isinstance(self.byte_count, int) or self.byte_count < 0:
+        if isinstance(self.byte_count, bool) or not isinstance(self.byte_count, int) or not 0 <= self.byte_count <= MAX_CAPTURE_INTEGER:
             raise ValueError('byte_count must be a non-negative integer')
 
 
@@ -62,6 +63,8 @@ class StreamingBodyDigest:
             raise RuntimeError('cannot update a finished body digest')
         if not isinstance(chunk, bytes):
             raise TypeError('stream chunks must be bytes')
+        if self._byte_count + len(chunk) > MAX_CAPTURE_INTEGER:
+            raise ValueError("stream byte count exceeds the signed 64-bit limit")
         self._hasher.update(chunk)
         self._byte_count += len(chunk)
 
@@ -172,7 +175,7 @@ class CaptureJournal:
             raise ValueError("not_attempted cannot include transmitted request or response bytes")
         request_sha256, request_bytes = _body_digest(request_body)
         response_sha256, response_bytes = _body_digest(response_body)
-        if elapsed_ns is not None and (isinstance(elapsed_ns, bool) or not isinstance(elapsed_ns, int) or elapsed_ns < 0):
+        if elapsed_ns is not None and (isinstance(elapsed_ns, bool) or not isinstance(elapsed_ns, int) or not 0 <= elapsed_ns <= MAX_CAPTURE_INTEGER):
             raise ValueError("elapsed_ns must be a non-negative integer or null")
         if correlation_id is not None:
             correlation_id = _safe_text(correlation_id, "correlation_id", 256)
@@ -355,7 +358,7 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
             raise ValueError(f"{digest_field} and {size_field} must both be null or both be present")
         if digest is not None and (not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None):
             raise ValueError(f"{digest_field} must be lowercase SHA-256 hex or null")
-        if size is not None and (isinstance(size, bool) or not isinstance(size, int) or size < 0):
+        if size is not None and (isinstance(size, bool) or not isinstance(size, int) or not 0 <= size <= MAX_CAPTURE_INTEGER):
             raise ValueError(f"{size_field} must be a non-negative integer or null")
     outcome = event["outcome"]
     status = event["http_status"]
@@ -391,7 +394,7 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
     if parsed_timestamp.tzinfo is None:
         raise ValueError("observed_at must include a timezone")
     elapsed = event["elapsed_ns"]
-    if elapsed is not None and (isinstance(elapsed, bool) or not isinstance(elapsed, int) or elapsed < 0):
+    if elapsed is not None and (isinstance(elapsed, bool) or not isinstance(elapsed, int) or not 0 <= elapsed <= MAX_CAPTURE_INTEGER):
         raise ValueError("elapsed_ns must be a non-negative integer or null")
 
 
