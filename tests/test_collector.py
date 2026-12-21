@@ -916,3 +916,14 @@ def test_capture_event_rejects_non_rfc3339_timestamp_forms(tmp_path, timestamp):
 
     with pytest.raises(ValueError, match="RFC 3339"):
         _validate_capture_event(event)
+
+def test_capture_journal_reports_missing_file_as_invalid_result(tmp_path):
+    path = tmp_path / "missing.jsonl"
+
+    result = verify_capture_journal(path)
+
+    assert result["valid"] is False
+    assert result["record_count"] == 0
+    assert result["errors"]
+    assert "missing.jsonl" in result["errors"][0]
+
