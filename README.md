@@ -1,5 +1,8 @@
 # NOCA Run Evidence
 
+[![Main CI](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/main-ci.yml/badge.svg?branch=main)](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/main-ci.yml)
+[![CodeQL](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/codeql.yml)
+
 **Independent, offline-verifiable evidence envelopes for NOCA computer-agent runs.**
 
 NOCA Run Evidence packages exported agent events into a tamper-evident record using a SHA-256 hash chain and an Ed25519 signature. It includes adapters for NOCA's documented event CLI output and SQLite task store.
@@ -36,7 +39,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 
 ## Installation
 
-Python 3.10+ is recommended.
+Python 3.11 through 3.15 is supported. Python 3.10 reached end of life on 2026-10-01 and no longer receives security updates.
 
 ```bash
 python -m venv .venv
