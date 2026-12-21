@@ -145,9 +145,30 @@ def verify_evidence(package: dict, public_key_path: str, expected_fingerprint: s
     except (OSError, ValueError, TypeError) as exc:
         errors.append(f"could not load verification key: {exc}")
         actual_fingerprint = None
-    return {"valid": not errors, "errors": errors, "run_id": run_id,
+    valid = not errors
+    source_metadata = None
+    source_metadata_status = "not_verified" if not valid else "not_present"
+    if valid and events:
+        first = events[0]
+        if isinstance(first, dict) and isinstance(first.get("event"), dict):
+            header = first["event"]
+            payload = header.get("payload")
+            if header.get("event_type") == "noca_export_header" and isinstance(payload, dict):
+                fields = (
+                    "source", "adapter", "adapter_format", "task_id",
+                    "capture_method", "database_schema_version",
+                    "task_status_at_export", "task_revision_at_export",
+                    "page_count", "source_event_count", "first_source_seq",
+                    "last_source_seq", "completeness_claimed",
+                    "completeness_scope", "scope")
+                source_metadata = {key: payload[key] for key in fields if key in payload}
+                source_metadata_status = "signed_and_chain_verified"
+    return {"valid": valid, "errors": errors, "run_id": run_id,
             "event_count": len(events), "final_hash": manifest.get("final_hash"),
-            "public_key_fingerprint": actual_fingerprint}
+            "public_key_fingerprint": actual_fingerprint,
+            "source_metadata": source_metadata,
+            "source_metadata_status": source_metadata_status,
+            "source_authenticity": "not_established"}
 
 
 def load_json(path: str) -> Any:
