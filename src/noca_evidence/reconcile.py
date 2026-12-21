@@ -31,8 +31,11 @@ def _event_parts(item: Any) -> tuple[str | None, dict[str, Any] | None, int | No
     payload = event.get("payload")
     if not isinstance(event_type, str):
         return None, None, item.get("seq") if isinstance(item.get("seq"), int) else None
+    sequence = item.get("seq")
     return event_type, payload if isinstance(payload, dict) else None, (
-        item.get("seq") if isinstance(item.get("seq"), int) else None
+        sequence
+        if isinstance(sequence, int) and not isinstance(sequence, bool)
+        else None
     )
 
 
@@ -64,6 +67,22 @@ def reconcile_evidence(
     mean the source is authentic, the network path is complete, or the linked
     records prove causation.
     """
+    if not isinstance(package, dict):
+        return {
+            "format": FORMAT,
+            "status": "inconsistent",
+            "evidence_signature_verified": False,
+            "findings": [{
+                "code": "MALFORMED_EVIDENCE_PACKAGE",
+                "severity": "error",
+                "message": "Evidence package must be an object.",
+            }],
+            "coverage": {
+                "host_network_path": "not_established",
+                "collector_authenticity": "not_established",
+                "cross_host_causality": "not_established",
+            },
+        }
     if not isinstance(verification_result, dict) or verification_result.get("valid") is not True:
         return {
             "format": FORMAT,
