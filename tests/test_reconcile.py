@@ -1,4 +1,5 @@
 import json
+import hashlib
 
 from noca_evidence.collector import CaptureJournal, normalize_capture_journals
 from noca_evidence.core import create_evidence, verify_evidence
@@ -6,7 +7,7 @@ from noca_evidence.reconcile import reconcile_evidence
 from noca_evidence.signing import generate_keypair
 
 
-def make_task_events(*, include_queue=True, correlation_id=None):
+def make_task_events(*, include_queue=True, correlation_id=None, used_requests=1, approval_flag=True, duplicate_response=False):
     task_id = "task-reconcile-01"
     events = [
         {
@@ -19,7 +20,7 @@ def make_task_events(*, include_queue=True, correlation_id=None):
                     "id": task_id,
                     "status": "succeeded",
                     "revision": 4,
-                    "used_requests": 1,
+                    "used_requests": used_requests,
                 },
             },
         },
@@ -41,7 +42,7 @@ def make_task_events(*, include_queue=True, correlation_id=None):
                 "status": "answered",
                 "payload": {"approvals": [{"service": "terminal", "command": "echo safe"}]},
                 "response": {"decision": "approve"},
-                "is_approval": True,
+                "is_approval": approval_flag,
             },
         },
     ]
@@ -72,6 +73,14 @@ def make_task_events(*, include_queue=True, correlation_id=None):
                 "data": {"request_id": "approval-1"},
             },
         },
+        *([{
+            "event_type": "noca_event",
+            "payload": {
+                "task_id": task_id,
+                "kind": "response_recorded",
+                "data": {"request_id": "approval-1"},
+            },
+        }] if duplicate_response else []),
         {
             "event_type": "noca_event",
             "payload": {
@@ -94,10 +103,17 @@ def make_task_events(*, include_queue=True, correlation_id=None):
     return f"noca-task:{task_id}", [*events, *source_events]
 
 
-def build_package(tmp_path, *, correlation_id="opaque-link-01", outcome="response_received", include_queue=True):
+def build_package(
+    tmp_path, *, correlation_id="opaque-link-01", outcome="response_received",
+    include_queue=True, used_requests=1, approval_flag=True,
+    duplicate_response=False, artifact_mode=None,
+):
     run_id, task_events = make_task_events(
         include_queue=include_queue,
         correlation_id=correlation_id,
+        used_requests=used_requests,
+        approval_flag=approval_flag,
+        duplicate_response=duplicate_response,
     )
     journal_path = tmp_path / "host.jsonl"
     journal = CaptureJournal(journal_path, collector_id="reconcile-test-collector")
@@ -118,11 +134,38 @@ def build_package(tmp_path, *, correlation_id="opaque-link-01", outcome="respons
         [journal_path],
         run_id=run_id,
     )
+    extra_events = []
+    if artifact_mode:
+        digest = hashlib.sha256(b"original artifact").hexdigest()
+        extra_events.append({
+            "event_type": "artifact_observed",
+            "payload": {
+                "artifact_id": "deliverable-1",
+                "stage": "pre_handoff",
+                "digest_algorithm": "sha256",
+                "digest": digest,
+                "size_bytes": len(b"original artifact"),
+                "artifact_name": "deliverable.bin",
+                "read_consistency": "file-identity-size-mtime-stable-during-read",
+            },
+        })
+        observed_digest = digest if artifact_mode == "unchanged" else hashlib.sha256(b"changed artifact").hexdigest()
+        extra_events.append({
+            "event_type": "artifact_handoff_check",
+            "payload": {
+                "artifact_id": "deliverable-1",
+                "stage": "handoff",
+                "baseline_digest": digest,
+                "status": artifact_mode,
+                "observed_digest": observed_digest if artifact_mode in ("unchanged", "changed") else None,
+                "observed_size_bytes": len(b"original artifact") if artifact_mode == "unchanged" else len(b"changed artifact"),
+            },
+        })
     assert capture_run_id == run_id
     private_key = tmp_path / "private.pem"
     public_key = tmp_path / "public.pem"
     generate_keypair(str(private_key), str(public_key))
-    package = create_evidence([*task_events, *capture_events], run_id, str(private_key))
+    package = create_evidence([*task_events, *capture_events, *extra_events], run_id, str(private_key))
     verification = verify_evidence(package, str(public_key))
     assert verification["valid"] is True
     return package, verification, public_key
@@ -202,3 +245,53 @@ def test_reconcile_detects_progress_step_revision_missing_from_snapshot(tmp_path
     report = reconcile_evidence(package, invalid_verification)
     assert report["status"] == "inconsistent"
     assert report["findings"][0]["code"] == "EVIDENCE_NOT_VERIFIED"
+
+
+def test_reconcile_detects_model_request_accounting_mismatch(tmp_path):
+    package, verification, _ = build_package(tmp_path, used_requests=2)
+    report = reconcile_evidence(package, verification)
+    assert report["status"] == "inconsistent"
+    assert any(item["code"] == "MODEL_REQUEST_ACCOUNTING_MISMATCH" for item in report["findings"])
+
+
+def test_reconcile_detects_duplicate_response_recorded_events(tmp_path):
+    package, verification, _ = build_package(tmp_path, duplicate_response=True)
+    report = reconcile_evidence(package, verification)
+    assert report["status"] == "inconsistent"
+    assert any(item["code"] == "DUPLICATE_RESPONSE_RECORDED_EVENT" for item in report["findings"])
+
+
+def test_reconcile_detects_approval_classification_mismatch(tmp_path):
+    package, verification, _ = build_package(tmp_path, approval_flag=False)
+    report = reconcile_evidence(package, verification)
+    assert report["status"] == "inconsistent"
+    assert any(item["code"] == "APPROVAL_CLASSIFICATION_MISMATCH" for item in report["findings"])
+
+
+def test_reconcile_tracks_artifact_observation_and_unchanged_handoff(tmp_path):
+    package, verification, _ = build_package(tmp_path, artifact_mode="unchanged")
+    report = reconcile_evidence(package, verification)
+    assert report["status"] == "corroborated"
+    assert report["artifacts"]["pre_handoff_observations"] == 1
+    assert report["artifacts"]["handoff_checks"] == 1
+    assert report["artifacts"]["handoff_statuses"] == {"unchanged": 1}
+
+
+def test_reconcile_rejects_false_unchanged_artifact_handoff_claim(tmp_path):
+    package, verification, _ = build_package(tmp_path, artifact_mode="changed")
+    for linked in package["events"]:
+        event = linked.get("event", {})
+        if event.get("event_type") == "artifact_handoff_check":
+            event["payload"]["status"] = "unchanged"
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    # Re-create the signed package from the mutated event stream so the
+    # reconciler checks semantic correctness rather than signature failure.
+    from noca_evidence.core import create_evidence, verify_evidence
+    events = [record["event"] for record in package["events"]]
+    resigned = create_evidence(events, package["run_id"], str(private_key))
+    verified = verify_evidence(resigned, str(public_key))
+    assert verified["valid"] is True
+    report = reconcile_evidence(resigned, verified)
+    assert report["status"] == "inconsistent"
+    assert any(item["code"] == "ARTIFACT_UNCHANGED_DIGEST_MISMATCH" for item in report["findings"])
