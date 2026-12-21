@@ -8,12 +8,14 @@ real-world action.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections import Counter, defaultdict
 from typing import Any
 
 from .canonical import canonical_json
 
 FORMAT = "noca-reconciliation/0.1"
+_ARTIFACT_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,255}")
 _REQUEST_TRANSITIONS = {
     "request_applied": "applied",
     "request_consumed": "consumed",
@@ -675,9 +677,9 @@ def reconcile_evidence(
         artifact_id = observation.get("artifact_id")
         digest = observation.get("digest")
         size = observation.get("size_bytes")
-        if not isinstance(artifact_id, str) or not artifact_id:
+        if not isinstance(artifact_id, str) or _ARTIFACT_ID_RE.fullmatch(artifact_id) is None:
             finding("INVALID_ARTIFACT_ID", "error",
-                    "An artifact observation has no valid artifact ID.")
+                    "An artifact observation has no valid bounded ASCII artifact ID.")
             continue
         if artifact_id in artifact_observation_by_id:
             finding(
@@ -710,9 +712,9 @@ def reconcile_evidence(
     for handoff in artifact_handoff_checks:
         artifact_id = handoff.get("artifact_id")
         status_value = handoff.get("status")
-        if not isinstance(artifact_id, str) or not artifact_id:
+        if not isinstance(artifact_id, str) or _ARTIFACT_ID_RE.fullmatch(artifact_id) is None:
             finding("INVALID_ARTIFACT_HANDOFF_ID", "error",
-                    "An artifact handoff check has no valid artifact ID.")
+                    "An artifact handoff check has no valid bounded ASCII artifact ID.")
             continue
         if artifact_id in handoff_by_id:
             finding(
@@ -764,6 +766,21 @@ def reconcile_evidence(
                     "A changed/unchanged handoff result requires a lowercase SHA-256 digest.",
                     artifact_id_hash=_opaque_id(artifact_id),
                 )
+        if status_value in ("unchanged", "changed"):
+            if isinstance(observed_size, bool) or not isinstance(observed_size, int) or observed_size < 0:
+                finding(
+                    "INVALID_ARTIFACT_HANDOFF_SIZE", "error",
+                    "A changed/unchanged handoff result requires a non-negative integer byte count.",
+                    artifact_id_hash=_opaque_id(artifact_id),
+                )
+        elif status_value in ("missing", "unknown") and (
+            observed_digest is not None or observed_size is not None
+        ):
+            finding(
+                "ARTIFACT_NONOBSERVATION_HAS_BYTES", "error",
+                "A missing or unknown handoff result must not claim observed bytes or a digest.",
+                artifact_id_hash=_opaque_id(artifact_id),
+            )
         if status_value == "unchanged":
             if observed_digest != baseline:
                 finding(
