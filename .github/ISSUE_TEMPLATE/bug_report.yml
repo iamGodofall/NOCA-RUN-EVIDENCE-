@@ -1,0 +1,68 @@
+name: Bug report
+description: Report a reproducible defect using synthetic data.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not attach private keys, credentials, customer evidence, screenshots,
+        unredacted agent transcripts, or other sensitive operational data.
+        Use synthetic fixtures for reproductions.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Provide the package version or full commit SHA.
+      placeholder: "0.6.0 or full commit SHA"
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Python package
+        - Go verifier
+        - Native/Codex adapter
+        - Lite adapter
+        - Capture journal
+        - Packaging or installation
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem
+      description: Describe the observed behaviour and expected behaviour.
+      placeholder: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Include commands and synthetic input only.
+      placeholder: |
+        1. Prepare a synthetic fixture.
+        2. Run the command.
+        3. Observe the result.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include OS, Python version, Go version when relevant, and installation method.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized output
+      description: Remove secrets, tokens, key material, personal data, and private evidence.
+    validations:
+      required: false
