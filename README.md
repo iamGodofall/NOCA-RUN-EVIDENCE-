@@ -69,7 +69,32 @@ network-path coverage, or source authenticity.
 
 ## Installation
 
-Python 3.11+ is recommended. Python 3.10 reached upstream end of life on 2026-10-01 and is outside the supported runtime range.
+Python 3.11 through 3.15 is supported. Python 3.10 reached end of life on 2026-10-01 and no longer receives security updates.
+
+### Install the prebuilt distribution
+
+Download the `noca-run-evidence-main-distribution` artifact from a successful [Main CI run](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/main-ci.yml), then extract the ZIP archive.
+
+Verify every packaged file before installation:
+
+```bash
+sha256sum -c SHA256SUMS
+```
+
+Install the wheel and check the CLI:
+
+```bash
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install ./noca_run_evidence-0.6.0-py3-none-any.whl
+noca-evidence --help
+```
+
+The distribution includes a CycloneDX SBOM, SHA-256 manifest and standalone Python-independent Go verifier binaries. Main-branch builds publish signed SLSA provenance and SBOM attestations. See [Verify build provenance and SBOM attestations](#verify-build-provenance-and-sbom-attestations).
+
+### Development install
+
+For source changes, tests and documentation work:
 
 ```bash
 python -m venv .venv
