@@ -5,6 +5,7 @@
 - Accept the current flat Native task-events response as well as the earlier wrapped envelope, and preserve complete source event objects including optional workflow context.
 - Expand Native/Codex SQLite exports to include the task snapshot, every step revision, all request records, and approval payloads and decisions within the same read-only transaction.
 - Reject transport-error records containing response bytes and not-attempted records containing transmitted request or response bytes, during both journal creation and verification.
+- Add an explicit response_incomplete capture outcome for size-limited or interrupted upstream responses. The gateway stops reading at the configured capture bound and records only the captured prefix digest.
 - Add GitHub Actions quality checks for the supported Python matrix and independent Go verifier.
 - Repair invalid string-escape literals in the independent Go canonical JSON verifier so the Go build, tests and vet run.
 - Add runtime-independent JSON size and nesting limits across file imports and both Native/Codex and Lite SQLite adapters.
@@ -13,6 +14,9 @@
 - Add independent Go validation of embedded host-capture chains, record ordering, digest/size pairs, timestamps and outcome semantics, with a Python-generated cross-language fixture.
 - Revalidate embedded host-capture chains during Python and Go verification of signed evidence packages, rejecting nested tampering and rehashed semantic contradictions.
 - Combine up to 32 independent host capture journals in one evidence package, preserving each collector identity and local chain. Multi-journal packages require an explicit task/run ID and distinct collector IDs.
+- Add create-noca-evidence to combine a Native/Codex task snapshot with multiple independently captured host journals in one signed package.
+- Add the bounded HTTP capture gateway with allowlisted routes, verified TLS, per-route bearer authentication, protected file credentials and mock-service integration tests.
+- Add deployment examples and a NOCA integration guide for Model Router, Computer, Browser and Terminal service routing. Live NOCA and OpenShell bypass rehearsals remain outstanding.
 - Add a streaming body-digest accumulator so host integrations can hash request/response chunks as they pass through without buffering or retaining complete payloads.
 - Allow capture-journal exchanges to accept finished digest-and-length values while preserving strict schema validation.
 - Add regression coverage for chunked digest equivalence, post-finalization update rejection, and digest-only journal export.
