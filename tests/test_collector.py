@@ -128,14 +128,15 @@ def test_journal_refuses_existing_file_to_avoid_unverified_append(tmp_path):
 def test_invalid_exchange_outcome_combinations_rejected(tmp_path, kwargs):
     journal = CaptureJournal(tmp_path / "capture.jsonl", collector_id="collector-test")
     with pytest.raises(ValueError):
-        request_body = kwargs.pop("request_body", b"")
+        options = dict(kwargs)
+        request_body = options.pop("request_body", b"")
         journal.append_exchange(
             capture_type="controller_exchange",
             boundary="controller",
             method="POST",
             path="/execute",
             request_body=request_body,
-            **kwargs,
+            **options,
         )
 
 
