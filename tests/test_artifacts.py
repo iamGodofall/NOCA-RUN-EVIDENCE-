@@ -123,3 +123,21 @@ def test_handoff_check_records_unknown_when_observation_is_ambiguous(tmp_path, k
     )
     assert result["status"] == "unknown"
     assert verify_evidence(updated, public)["valid"]
+
+def test_append_artifact_observation_to_existing_signed_run(tmp_path, keys):
+    private, public = keys
+    artifact = tmp_path / "final.bin"
+    artifact.write_bytes(b"artifact bytes")
+    base = create_evidence(
+        [{"event_type": "run_started", "payload": {"task": "demo"}}],
+        "existing-run", private,
+    )
+    from noca_evidence.artifacts import append_artifact_observation
+    updated, info = append_artifact_observation(
+        base, artifact, "final", public, private
+    )
+    assert info["digest"]
+    result = verify_evidence(updated, public)
+    assert result["valid"], result["errors"]
+    assert result["event_count"] == 2
+    assert updated["events"][-1]["event"]["event_type"] == "artifact_observed"
