@@ -341,8 +341,8 @@ def test_load_json_nesting_guard_ignores_delimiters_inside_strings(tmp_path):
 def test_json_parser_preserves_escaped_surrogate_looking_text():
     from noca_evidence.core import parse_json_text
 
-    assert parse_json_text(r'"\\ud800"') == r"\\ud800"
-    assert parse_json_text(r'"prefix \\udc00 suffix"') == r"prefix \\udc00 suffix"
+    assert parse_json_text(r'"\\ud800"') == r"\ud800"
+    assert parse_json_text(r'"prefix \\udc00 suffix"') == r"prefix \udc00 suffix"
 
 
 def test_load_json_rejects_unpaired_surrogates_and_float_overflow(tmp_path):
