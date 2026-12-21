@@ -17,7 +17,7 @@ def test_imports_documented_noca_cli_envelope_and_preserves_source_seq():
     assert info["completeness_claimed"] is False
     assert info["capture_method"] == "noca-task-events-cli-json"
 
-def test_accepts_pagination_and_global_sequence_gaps():
+def test_accepts_multiple_ordered_responses_and_global_sequence_gaps():
     raw = [page(events=[{"seq": 4, "kind": "created", "data": {}}]),
            page(events=[{"seq": 12, "kind": "audit", "data": {"phase": "executor"}}])]
     _, events, info = normalize_noca_pages(raw)
