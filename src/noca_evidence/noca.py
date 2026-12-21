@@ -128,5 +128,5 @@ def normalize_noca_sqlite(state_dir: str, task_id: str):
             "completeness_claimed": True,
             "completeness_scope": "all rows for this task visible in one SQLite read transaction"}
     header = {"event_type": "noca_export_header", "payload": {
-        "source": SOURCE, "adapter": "noca-run-evidence", "adapter_format": "0.2.1", **info}}
+        "source": SOURCE, "adapter": "noca-run-evidence", "adapter_format": "0.2.2", **info}}
     return f"noca-task:{task_id}", [header, *source_events], info
