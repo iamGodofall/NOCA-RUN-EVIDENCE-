@@ -181,3 +181,14 @@ def test_sqlite_import_includes_step_revisions_and_approval_decisions(tmp_path):
     assert approval["payload"]["request_id"] == "approval-1"
     assert approval["payload"]["response"] == {"decision": "approve"}
     assert info["completeness_scope"].startswith("task metadata")
+
+
+def test_sqlite_import_rejects_excessively_nested_task_plan(tmp_path):
+    import sqlite3
+
+    make_noca_db(tmp_path)
+    nested = "[" * 1001 + "0" + "]" * 1001
+    with sqlite3.connect(tmp_path / "tasks.sqlite3") as db:
+        db.execute("UPDATE tasks SET plan=? WHERE id='task-db'", (nested,))
+    with pytest.raises(ValueError, match="excessively nested JSON"):
+        normalize_noca_sqlite(str(tmp_path), "task-db")
