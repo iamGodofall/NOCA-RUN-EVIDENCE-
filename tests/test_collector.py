@@ -502,6 +502,47 @@ def test_incomplete_final_line_is_rejected(tmp_path):
     assert any("incomplete final line" in error for error in result["errors"])
 
 
+def test_capture_journal_creation_fsyncs_file_and_parent_directory(
+    tmp_path, monkeypatch
+):
+    import stat
+    import noca_evidence.collector as collector
+
+    path = tmp_path / "durable-capture.jsonl"
+    original_fsync = os.fsync
+    flushed = []
+
+    def record_fsync(descriptor):
+        metadata = os.fstat(descriptor)
+        flushed.append("directory" if stat.S_ISDIR(metadata.st_mode) else "file")
+        original_fsync(descriptor)
+
+    monkeypatch.setattr(collector.os, "fsync", record_fsync)
+    CaptureJournal(path, collector_id="durable-capture-test")
+
+    expected = ["file"] if os.name == "nt" else ["file", "directory"]
+    assert flushed == expected
+
+
+def test_capture_journal_creation_fsync_failure_leaves_empty_file_for_review(
+    tmp_path, monkeypatch
+):
+    import noca_evidence.collector as collector
+
+    path = tmp_path / "creation-fsync-failure.jsonl"
+
+    def fail_fsync(_descriptor):
+        raise OSError("simulated journal creation fsync failure")
+
+    monkeypatch.setattr(collector.os, "fsync", fail_fsync)
+
+    with pytest.raises(OSError, match="simulated journal creation fsync failure"):
+        CaptureJournal(path, collector_id="creation-fsync-failure-test")
+
+    assert path.exists()
+    assert path.stat().st_size == 0
+
+
 def test_writer_is_poisoned_after_fsync_failure(tmp_path, monkeypatch):
     journal = CaptureJournal(tmp_path / "capture.jsonl", collector_id="collector-fsync-test")
 
