@@ -1,0 +1,199 @@
+name: Publish Python package to an index
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing verified GitHub prerelease tag, for example v0.6.1
+        required: true
+        type: string
+      target_index:
+        description: Publish to TestPyPI first, then PyPI after verification
+        required: true
+        type: choice
+        options:
+          - testpypi
+          - pypi
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-python-index-${{ inputs.release_tag }}-${{ inputs.target_index }}
+  cancel-in-progress: false
+
+jobs:
+  validate-and-prepare:
+    name: Verify released Python distributions
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: read
+    outputs:
+      wheel: ${{ steps.select.outputs.wheel }}
+      sdist: ${{ steps.select.outputs.sdist }}
+    steps:
+      - name: Validate release tag format
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([A-Za-z][0-9]+|[.-][0-9A-Za-z.-]+)?$ ]] || {
+            echo "Expected a version tag such as v0.6.1 or v0.6.1rc1." >&2
+            exit 1
+          }
+      - name: Download all assets from the existing GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release view "$RELEASE_TAG" \
+            --repo iamGodofall/NOCA-RUN-EVIDENCE- \
+            --json tagName,isPrerelease > release.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          release = json.loads(Path("release.json").read_text(encoding="utf-8"))
+          if release.get("isPrerelease") is not True:
+              raise SystemExit("Only experimental pre-1.0 prereleases are eligible for index publishing.")
+          print(f"Verified prerelease record for {release['tagName']}.")
+          PY
+          gh release download "$RELEASE_TAG" \
+            --repo iamGodofall/NOCA-RUN-EVIDENCE- \
+            --dir dist
+      - name: Verify complete SHA-256 manifest
+        run: |
+          set -euo pipefail
+          test -s dist/SHA256SUMS
+          (cd dist && sha256sum --check SHA256SUMS)
+          wheels=(dist/*.whl)
+          sdists=(dist/*.tar.gz)
+          verifiers=(dist/noca-evidence-verify-*)
+          [[ "${#wheels[@]}" -eq 1 ]] || { echo "Expected exactly one Python wheel." >&2; exit 1; }
+          [[ "${#sdists[@]}" -eq 1 ]] || { echo "Expected exactly one Python source distribution." >&2; exit 1; }
+          [[ "${#verifiers[@]}" -eq 5 ]] || { echo "Expected five standalone Go verifier binaries." >&2; exit 1; }
+          for expected in \
+            noca-evidence-verify-windows-amd64.exe \
+            noca-evidence-verify-linux-amd64 \
+            noca-evidence-verify-linux-arm64 \
+            noca-evidence-verify-darwin-amd64 \
+            noca-evidence-verify-darwin-arm64; do
+            test -s "dist/$expected" || { echo "Missing release binary: $expected" >&2; exit 1; }
+          done
+      - name: Verify SLSA provenance for all release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for asset in dist/*; do
+            test -f "$asset" || continue
+            gh attestation verify "$asset" \
+              --repo iamGodofall/NOCA-RUN-EVIDENCE- \
+              --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml
+          done
+      - name: Verify SBOM attestations for Python distributions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for subject in dist/*.whl dist/*.tar.gz; do
+            gh attestation verify "$subject" \
+              --repo iamGodofall/NOCA-RUN-EVIDENCE- \
+              --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml \
+              --predicate-type https://cyclonedx.org/bom
+          done
+      - name: Select exactly one wheel and source distribution
+        id: select
+        run: |
+          set -euo pipefail
+          wheels=(dist/*.whl)
+          sdists=(dist/*.tar.gz)
+          [[ "${#wheels[@]}" -eq 1 ]] || { echo "Expected exactly one wheel." >&2; exit 1; }
+          [[ "${#sdists[@]}" -eq 1 ]] || { echo "Expected exactly one source distribution." >&2; exit 1; }
+          echo "wheel=${wheels[0]}" >> "$GITHUB_OUTPUT"
+          echo "sdist=${sdists[0]}" >> "$GITHUB_OUTPUT"
+          mkdir -p python-dist
+          cp "${wheels[0]}" "${sdists[0]}" python-dist/
+      - name: Upload verified Python distributions for publisher job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: noca-verified-python-distributions
+          path: python-dist/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-testpypi:
+    name: Publish verified distributions to TestPyPI
+    needs: [validate-and-prepare]
+    if: ${{ github.ref == 'refs/heads/main' && inputs.target_index == 'testpypi' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/noca-run-evidence/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download verified Python distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: noca-verified-python-distributions
+          path: dist
+      - name: Publish with TestPyPI Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # pinned release/v1
+        with:
+          packages-dir: dist
+          repository-url: https://test.pypi.org/legacy/
+
+  verify-testpypi-install:
+    name: Install and smoke-test TestPyPI candidate
+    needs: [validate-and-prepare]
+    if: ${{ github.ref == 'refs/heads/main' && inputs.target_index == 'pypi' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install package runtime dependency from PyPI
+        run: python -m pip install --index-url https://pypi.org/simple/ "cryptography>=42.0"
+      - name: Install the same release version from TestPyPI
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          python -m pip install --no-deps --index-url https://test.pypi.org/simple/ "noca-run-evidence==${version}"
+      - name: Verify TestPyPI package version and CLI
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          python -c 'import importlib.metadata as metadata, sys; actual = metadata.version("noca-run-evidence"); expected = sys.argv[1]; assert actual == expected, (actual, expected); print(actual)' "$version"
+          noca-evidence --help
+          python -m pip check
+
+  publish-pypi:
+    name: Publish verified distributions to PyPI
+    needs: [validate-and-prepare, verify-testpypi-install]
+    if: ${{ github.ref == 'refs/heads/main' && inputs.target_index == 'pypi' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/noca-run-evidence/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download verified Python distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: noca-verified-python-distributions
+          path: dist
+      - name: Publish with PyPI Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # pinned release/v1
+        with:
+          packages-dir: dist

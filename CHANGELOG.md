@@ -2,6 +2,11 @@
 
 ## 0.6.1 (unreleased)
 
+- Add versioned GitHub prereleases with validated Python distributions, five standalone Go verifier binaries, CycloneDX SBOM, checksums and signed build provenance.
+- Publish the Go verifier submodule with a directory-prefixed version tag aligned to the repository release.
+- Add manually gated TestPyPI and PyPI publishing through GitHub Trusted Publishing after checksum and attestation verification.
+- Require a clean TestPyPI installation, package-version check, CLI smoke test and dependency check before allowing PyPI publication.
+
 - Run the native Go verifier CLI on Windows and macOS against a Python-signed golden package, a wrong trusted-key fingerprint and a tampered package.
 
 - Add an installed-wheel end-to-end CI smoke test proving the standalone Go verifier accepts Python-created evidence and rejects tampering.

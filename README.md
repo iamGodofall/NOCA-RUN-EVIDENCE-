@@ -11,7 +11,7 @@ Created by Themba Enock Mpehle.
 
 NOCA Run Evidence correlates imported NOCA task and session records with independently captured host-side HTTP observations, approval records available from supported source stores, and artifact byte-digest checks. It produces portable, signed evidence packages for offline Python and Go verification, alongside semantic reconciliation across the evidence sources.
 
-> **Project status:** experimental pre-1.0 independent companion project. The public main branch includes the evidence package, Native/Codex and Lite adapters, host-side capture journal, bounded HTTP capture gateway, semantic reconciliation, and independent Python and Go verification. Package metadata remains 0.6.0 until a release is approved. Automated validation covers Python 3.11–3.15, native Windows/macOS, Go verification, CodeQL, dependency audits and distribution packaging. Live NOCA Native, Codex and Lite rehearsals, real router/controller traffic capture, authenticated approval capture, OpenShell/firewall bypass tests, separate-host verification and independent security review remain open. The gateway buffers bounded responses until capture and journal commit complete. SSE framing is preserved, but time-to-first-token is not. Do not use the current gateway path for latency-sensitive streaming calls. This is not an official NVIDIA product, integration or endorsement.
+> **Project status:** experimental pre-1.0 independent companion project. The public main branch includes the evidence package, Native/Codex and Lite adapters, host-side capture journal, bounded HTTP capture gateway, semantic reconciliation, and independent Python and Go verification. Package version 0.6.1 is under release preparation and has not been published. Automated validation covers Python 3.11–3.15, native Windows/macOS, Go verification, CodeQL, dependency audits and distribution packaging. Live NOCA Native, Codex and Lite rehearsals, real router/controller traffic capture, authenticated approval capture, OpenShell/firewall bypass tests, separate-host verification and independent security review remain open. The gateway buffers bounded responses until capture and journal commit complete. SSE framing is preserved, but time-to-first-token is not. Do not use the current gateway path for latency-sensitive streaming calls. This is not an official NVIDIA product, integration or endorsement.
 
 ## Why this exists
 
@@ -74,6 +74,12 @@ network-path coverage, or source authenticity.
 ## Installation
 
 Python 3.11 through 3.15 is supported. Python 3.10 reached end of life on 2026-10-01 and no longer receives security updates.
+
+### Versioned releases
+
+[GitHub Releases](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/releases) is the persistent download channel for versioned NOCA distributions. The release pipeline accepts only tags matching `pyproject.toml` and pointing to commits reachable from `main`. Publication waits for the validated build and artifact attestations. Each release contains the Python wheel, source archive, standalone Go verifier binaries, CycloneDX SBOM and SHA-256 checksums. A matching Go submodule version tag supports version-pinned `go install`. Production PyPI publishing is gated on a clean TestPyPI install and CLI smoke test.
+
+Until the first versioned release is published, use the validated Main CI distribution artifact below. See [Release and Package Distribution](docs/RELEASING.md) for the release gates, download verification and separate TestPyPI/PyPI publishing process.
 
 ### Install the prebuilt distribution
 
@@ -447,6 +453,7 @@ See [WHY_EVIDENCE.md](docs/WHY_EVIDENCE.md) for practical use cases and assuranc
 - [Host-side capture journal: API, CLI and assurance limits](docs/HOST_CAPTURE_JOURNAL.md)
 - [Semantic evidence reconciliation](docs/RECONCILIATION.md)
 - [NOCA compatibility and release validation matrix](docs/COMPATIBILITY.md)
+- [Release and package distribution](docs/RELEASING.md)
 - [Upstream research proposal](UPSTREAM_PROPOSAL.md)
 - [JSON Schema](schemas/evidence-v0.1.schema.json)
 - [Contribution guide](CONTRIBUTING.md)
