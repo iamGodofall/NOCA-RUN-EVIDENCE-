@@ -15,9 +15,11 @@ The Python distribution identifies Themba Enock Mpehle as the project creator in
 
 ## Release gate
 
-The package version in `pyproject.toml` is authoritative. A release tag must match the package version exactly with a leading `v`. For the current package version, the matching tag is `v0.6.1`.
+The package version in `pyproject.toml` is authoritative. A release tag must match the package version exactly with a leading `v`. For the current release candidate, the matching tag is `v0.6.1`.
 
-A tag push through `main-ci.yml` runs the complete Main CI validation pipeline. The workflow checks that the tag points to a commit reachable from `main` and matches the Python package version. Release publication waits for the package build and attestation jobs to pass. The pipeline then:
+Before tagging, finalize the matching top-level `CHANGELOG.md` section by removing its `(unreleased)` marker. The tag workflow rejects a tag when the top changelog version does not match the package version or the matching section remains marked unreleased.
+
+A tag push through `main-ci.yml` runs the complete Main CI validation pipeline. The workflow checks that the tag points to a commit reachable from `main`, matches the Python package version, and matches the finalized changelog version. Release publication waits for the package build and attestation jobs to pass. The pipeline then:
 
 1. Downloads the already validated distribution artifact.
 2. Verifies the SHA-256 manifest.
