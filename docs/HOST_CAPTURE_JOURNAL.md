@@ -69,9 +69,10 @@ DACL. The ACL is checked before and after each fsynced append. A DACL failure
 poisons the writer so later records are not appended.
 
 The journal is exclusively created and the empty file is flushed
-before the writer reports ready. On POSIX, the parent directory is also
-fsynced so the new directory entry is durable. Windows flushes the newly
-created file handle. If validation, binding or TLS startup fails after file
+before the writer reports ready. macOS requests F_FULLFSYNC for file handles
+where supported and falls back to fsync when unavailable. On POSIX, the parent
+directory is also fsynced so the new directory entry is persisted. Windows
+flushes the newly created file handle. If validation, binding or TLS startup fails after file
 creation, the empty journal is left in place for operator review. The process
 does not unlink by pathname because the path might have been replaced.
 
