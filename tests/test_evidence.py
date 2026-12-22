@@ -490,7 +490,7 @@ def test_key_loader_rejects_fifo_without_blocking(tmp_path):
         load_public(str(fifo))
 
 
-def test_key_loader_rejects_path_replacement_during_read(keys, tmp_path, monkeypatch):
+def test_key_loader_rejects_path_identity_change_during_read(keys, tmp_path, monkeypatch):
     import os
     from pathlib import Path
     import noca_evidence.signing as signing
@@ -499,14 +499,15 @@ def test_key_loader_rejects_path_replacement_during_read(keys, tmp_path, monkeyp
     target = Path(public)
     replacement = tmp_path / "replacement-public.pem"
     replacement.write_bytes(target.read_bytes())
-    original_fdopen = os.fdopen
+    replacement_metadata = os.stat(replacement)
+    original_stat = os.stat
 
-    def replace_after_open(descriptor, mode, closefd=True):
-        stream = original_fdopen(descriptor, mode, closefd=closefd)
-        os.replace(replacement, target)
-        return stream
+    def report_replaced_path(path, *args, **kwargs):
+        if Path(path) == target and kwargs.get("follow_symlinks") is False:
+            return replacement_metadata
+        return original_stat(path, *args, **kwargs)
 
-    monkeypatch.setattr(signing.os, "fdopen", replace_after_open)
+    monkeypatch.setattr(signing.os, "stat", report_replaced_path)
     with pytest.raises(ValueError, match="changed or was replaced"):
         signing.load_public(str(target))
 
