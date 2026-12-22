@@ -598,10 +598,10 @@ def create_private_file_fd(path: str | os.PathLike[str]) -> int:
         handle = invalid_handle
         return file_descriptor
     except (OSError, ValueError, TypeError):
-        try:
-            Path(path).unlink()
-        except OSError:
-            pass
+        # Do not unlink by pathname while the original handle is open. The
+        # pathname might have been replaced after CreateFileW, and deleting it
+        # here would risk removing an unrelated file. Leave the empty,
+        # exclusively-created file for operator cleanup instead.
         raise ValueError("new private file could not be secured with an owner/SYSTEM DACL") from None
     finally:
         if handle != invalid_handle:
