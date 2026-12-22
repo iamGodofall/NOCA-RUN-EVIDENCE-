@@ -438,6 +438,7 @@ See [WHY_EVIDENCE.md](docs/WHY_EVIDENCE.md) for practical use cases and assuranc
 - [NOCA integration notes](NOCA_INTEGRATION.md)
 - [NOCA upstream watch](docs/NOCA_WATCH.md)
 - [External capture research and implementation status](docs/EXTERNAL_CAPTURE_RESEARCH.md)
+- [Controlled live NOCA rehearsal runbook](docs/LIVE_REHEARSAL_RUNBOOK.md)
 - [NOCA Model Router and controller gateway integration](docs/NOCA_PROXY_INTEGRATION.md)
 - [Host-side capture journal: API, CLI and assurance limits](docs/HOST_CAPTURE_JOURNAL.md)
 - [Semantic evidence reconciliation](docs/RECONCILIATION.md)
