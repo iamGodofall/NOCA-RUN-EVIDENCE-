@@ -502,13 +502,64 @@ def test_incomplete_final_line_is_rejected(tmp_path):
     assert any("incomplete final line" in error for error in result["errors"])
 
 
+def test_capture_journal_creation_fsyncs_file_and_parent_directory(
+    tmp_path, monkeypatch
+):
+    import stat
+    import noca_evidence.collector as collector
+
+    path = tmp_path / "durable-capture.jsonl"
+    original_file_sync = collector._fsync_file_descriptor
+    original_directory_sync = collector._fsync_parent_directory
+    flushed = []
+
+    def record_file_sync(descriptor):
+        flushed.append("file")
+        original_file_sync(descriptor)
+
+    def record_directory_sync(directory):
+        if os.name != "nt":
+            flushed.append("directory")
+        original_directory_sync(directory)
+
+    monkeypatch.setattr(
+        collector, "_fsync_file_descriptor", record_file_sync
+    )
+    monkeypatch.setattr(
+        collector, "_fsync_parent_directory", record_directory_sync
+    )
+    CaptureJournal(path, collector_id="durable-capture-test")
+
+    expected = ["file"] if os.name == "nt" else ["file", "directory"]
+    assert flushed == expected
+
+
+def test_capture_journal_creation_fsync_failure_leaves_empty_file_for_review(
+    tmp_path, monkeypatch
+):
+    import noca_evidence.collector as collector
+
+    path = tmp_path / "creation-fsync-failure.jsonl"
+
+    def fail_fsync(_descriptor):
+        raise OSError("simulated journal creation fsync failure")
+
+    monkeypatch.setattr(collector, "_fsync_file_descriptor", fail_fsync)
+
+    with pytest.raises(OSError, match="simulated journal creation fsync failure"):
+        CaptureJournal(path, collector_id="creation-fsync-failure-test")
+
+    assert path.exists()
+    assert path.stat().st_size == 0
+
+
 def test_writer_is_poisoned_after_fsync_failure(tmp_path, monkeypatch):
     journal = CaptureJournal(tmp_path / "capture.jsonl", collector_id="collector-fsync-test")
 
     def fail_fsync(_fd):
         raise OSError("simulated fsync failure")
 
-    monkeypatch.setattr("noca_evidence.collector.os.fsync", fail_fsync)
+    monkeypatch.setattr("noca_evidence.collector._fsync_file_descriptor", fail_fsync)
     kwargs = dict(
         capture_type="controller_exchange",
         boundary="controller",

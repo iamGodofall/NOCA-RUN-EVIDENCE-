@@ -11,6 +11,7 @@ import json
 import os
 import re
 import stat
+import sys
 import threading
 import uuid
 from dataclasses import dataclass
@@ -116,6 +117,46 @@ class _CaptureJournalPathError(ValueError):
     """Raised when a capture journal path no longer identifies its created file."""
 
 
+def _fsync_file_descriptor(descriptor: int) -> None:
+    """Flush file data and metadata, requesting a media barrier on macOS."""
+    if sys.platform == "darwin":
+        import errno
+        import fcntl
+
+        full_sync = getattr(fcntl, "F_FULLFSYNC", 51)
+        try:
+            fcntl.fcntl(descriptor, full_sync)
+            return
+        except OSError as exc:
+            unsupported = {
+                errno.EINVAL,
+                getattr(errno, "ENOTSUP", errno.EINVAL),
+                getattr(errno, "ENOTTY", errno.EINVAL),
+            }
+            if exc.errno not in unsupported:
+                raise
+    os.fsync(descriptor)
+
+
+def _fsync_parent_directory(directory: Path) -> None:
+    """Persist a newly created journal's directory entry on POSIX filesystems."""
+    if os.name == "nt":
+        return
+
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    descriptor = os.open(directory, flags)
+    try:
+        if not stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            raise OSError("capture journal parent is not a directory")
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def _capture_journal_identity(metadata: os.stat_result) -> tuple[int, int, int]:
     return (
         int(metadata.st_dev),
@@ -215,20 +256,14 @@ class CaptureJournal:
                     "new capture journal was modified during creation"
                 )
             self._expected_size = 0
-        except BaseException:
-            try:
-                current = os.stat(self.path, follow_symlinks=False)
-                if (
-                    stat.S_ISREG(current.st_mode)
-                    and _capture_journal_identity(current) == getattr(self, "_file_identity", None)
-                    and current.st_size == 0
-                ):
-                    self.path.unlink()
-            except OSError:
-                pass
-            raise
+            # Flush the empty file and its creation metadata before the writer
+            # reports ready. POSIX also needs the parent directory fsynced to
+            # persist the new directory entry across a crash.
+            _fsync_file_descriptor(fd)
         finally:
             os.close(fd)
+
+        _fsync_parent_directory(self.path.parent)
 
     def append_exchange(
         self,
@@ -344,7 +379,7 @@ class CaptureJournal:
                         if written != len(encoded):
                             raise OSError("short write while appending capture record")
                         stream.flush()
-                        os.fsync(stream.fileno())
+                        _fsync_file_descriptor(stream.fileno())
                         metadata_after = _validate_capture_journal_file(
                             self.path,
                             stream.fileno(),

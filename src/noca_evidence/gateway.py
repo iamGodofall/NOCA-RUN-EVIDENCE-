@@ -1281,17 +1281,11 @@ def serve_capture_proxy(
 ) -> None:
     """Run the configured capture gateway until interrupted."""
     journal = CaptureJournal(journal_path, collector_id=collector_id)
-    try:
-        server = create_capture_proxy_server(config, journal)
-    except BaseException:
-        # A failed bind or TLS startup must not strand the empty exclusive
-        # journal created by this attempt. Never remove a non-empty file.
-        try:
-            if journal.path.is_file() and journal.path.stat().st_size == 0:
-                journal.path.unlink()
-        except OSError:
-            pass
-        raise
+    # Do not clean up a failed startup by unlinking the journal pathname.
+    # The path might have been replaced after exclusive creation. Leave the
+    # empty owner-only file for operator review instead of risking deletion of
+    # an unrelated file.
+    server = create_capture_proxy_server(config, journal)
     try:
         print(json.dumps({
             "ready": True,
