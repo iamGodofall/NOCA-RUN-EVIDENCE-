@@ -1824,3 +1824,17 @@ def test_http_upstream_resolution_allows_only_loopback(monkeypatch):
     assert _resolve_upstream_address(
         "localhost", 8080, allow_loopback=True
     ) == "127.0.0.1"
+
+@pytest.mark.parametrize("value", ["safe\\r\\nInjected: yes", "bad\\x00value", "bad\\x7fvalue", "snowman-\\u2603"])
+def test_response_header_values_reject_controls_and_non_field_octets(value):
+    from noca_evidence.gateway import _HEADER_VALUE
+
+    assert _HEADER_VALUE.fullmatch(value) is None
+
+
+def test_response_header_values_accept_http_field_octets():
+    from noca_evidence.gateway import _HEADER_VALUE
+
+    assert _HEADER_VALUE.fullmatch("text/plain; charset=utf-8")
+    assert _HEADER_VALUE.fullmatch("tab\\tseparated")
+    assert _HEADER_VALUE.fullmatch("latin1-\\xff")
