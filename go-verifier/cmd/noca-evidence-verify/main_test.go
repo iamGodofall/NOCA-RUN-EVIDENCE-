@@ -603,3 +603,41 @@ func TestHostCaptureTimestampValidationMatchesRFC3339Grammar(t *testing.T) {
 		})
 	}
 }
+
+
+func TestBoundedFileReadRejectsDirectories(t *testing.T) {
+	path := t.TempDir()
+	if _, err := readBoundedFile(path, maxInput); err == nil {
+		t.Fatal("directory accepted as an evidence input file")
+	}
+}
+
+func TestBoundedFileReadRejectsFinalSymbolicLinks(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target.json")
+	link := filepath.Join(dir, "input-link.json")
+	if err := os.WriteFile(target, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symbolic link creation is unavailable: %v", err)
+	}
+	if _, err := readBoundedFile(link, maxInput); err == nil {
+		t.Fatal("final-component symbolic link accepted")
+	}
+}
+
+func TestBoundedFileReadAcceptsRegularInput(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "input.json")
+	want := []byte("{\"evidence\":true}")
+	if err := os.WriteFile(path, want, 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readBoundedFile(path, maxInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("readBoundedFile returned %q, want %q", got, want)
+	}
+}
