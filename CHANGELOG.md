@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.1 (unreleased)
+## 0.6.1 - 2026-12-22
 
 - Add versioned GitHub prereleases with validated Python distributions, five standalone Go verifier binaries, CycloneDX SBOM, checksums and signed build provenance.
 - Publish the Go verifier submodule with a directory-prefixed version tag aligned to the repository release.
