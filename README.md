@@ -3,11 +3,15 @@
 [![Main CI](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/main-ci.yml/badge.svg?branch=main)](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/main-ci.yml)
 [![CodeQL](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/codeql.yml)
 
-**Independent, offline-verifiable evidence envelopes for NOCA computer-agent runs.**
+## About
 
-NOCA Run Evidence packages exported agent events into a tamper-evident record using a SHA-256 hash chain and an Ed25519 signature. It includes adapters for NOCA's documented event CLI output and SQLite task store.
+**Independent, offline-first evidence and provenance infrastructure for computer-use agents.**
 
-> **Project status:** experimental companion tooling, version 0.6.0. This is an independent community project—not an official NVIDIA product, integration, or endorsement. Synthetic fixtures and regression tests target the documented interfaces; live-installation compatibility has not yet been verified.
+Created by Themba Enock Mpehle.
+
+NOCA Run Evidence correlates imported NOCA task and session records with independently captured host-side HTTP observations, approval records available from supported source stores, and artifact byte-digest checks. It produces portable, signed evidence packages for offline Python and Go verification, alongside semantic reconciliation across the evidence sources.
+
+> **Project status:** experimental pre-1.0 independent companion project. The public main branch includes the evidence package, Native/Codex and Lite adapters, host-side capture journal, bounded HTTP capture gateway, semantic reconciliation, and independent Python and Go verification. Package metadata remains 0.6.0 until a release is approved. Automated validation covers Python 3.11–3.15, native Windows/macOS, Go verification, CodeQL, dependency audits and distribution packaging. Live NOCA Native, Codex and Lite rehearsals, real router/controller traffic capture, authenticated approval capture, OpenShell/firewall bypass tests, separate-host verification and independent security review remain open. The gateway buffers bounded responses until capture and journal commit complete. SSE framing is preserved, but time-to-first-token is not. Do not use the current gateway path for latency-sensitive streaming calls. This is not an official NVIDIA product, integration or endorsement.
 
 ## Why this exists
 
@@ -24,27 +28,110 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - SHA-256 hash chain over ordered event records.
 - Ed25519 signature over the evidence manifest.
 - Offline verification; no hosted service required.
-- Independent standard-library Go verifier for the v0.1 evidence format; no third-party Go modules.
+- Independent standard-library Go verifier for the v0.1 evidence format; no third-party Go modules. It also independently validates the embedded host-capture hash chain and event semantics.
 - Import from operator-supplied `noca task events` JSON responses; multiple files can be combined when their source sequence numbers are strictly increasing (this is not a claim of upstream pagination support).
-- Read-only SQLite import from NOCA native/Codex `tasks.sqlite3` and Lite `lite.sqlite3` databases.
-- Preservation of NOCA's original event sequence numbers, kinds, and payloads.
+- Read-only SQLite import from NOCA Native/Codex `tasks.sqlite3` and Lite `lite.sqlite3` databases, with separate one-command package builders for each source mode.
+- Native/Codex task snapshots covering task metadata, every step revision, request records, approval payloads and decisions, and ordered task events.
+- Preservation of NOCA's original event sequence numbers, kinds, payloads, and complete CLI event objects.
 - Explicitly scoped completeness claims for SQLite snapshots; CLI event imports do not claim authenticated completeness.
-- Strict JSON validation, a 64 MiB input-file cap, and safer private-key file creation.
+- Strict JSON validation, a 64 MiB standalone input cap, 1,000-level nesting limit, 24 MiB aggregate source-export cap, 25,000 source-row cap including the selected task/session record, 32-page CLI import cap, 16 MiB per-journal cap, 24 MiB combined journal cap, 25,000 aggregate capture records, 32 collectors and 55,000 outer evidence events.
+- Signing and verification key reads enforce a 64 KiB cap, non-blocking regular-file-only access, final-component no-follow checks where supported, and file identity/size/metadata consistency checks across each read. Private keys additionally require owner-only POSIX permissions or protected Windows DACLs. Windows key creation applies an owner/SYSTEM-only DACL before key bytes are written. Windows private-file readers reject reparse points, inherited or inheritable ACEs, and grants beyond the owner-rights SID and LocalSystem. Evidence output is written atomically with owner-only permissions where supported.
 - Source-scope inspection that clearly distinguishes metadata display from cryptographic verification.
 - Verification reports signed source metadata separately from source authenticity.
 - Published canonical JSON and complete hash-chain vectors with exact preimages and SHA-256 digests.
 - Signed artifact byte-digest observations and signed handoff rechecks that report unchanged, changed, missing, or unknown.
-- Digest-only host capture journal for controller/model exchange observations, with its own hash chain and signed evidence export. StreamingBodyDigest supports chunk-by-chunk hashing without retaining request/response bodies.
-- JSON Schema and documented threat model.
+- Digest-only host capture journal and bounded HTTP capture gateway for model/controller exchanges. Protected credential files support per-request token rotation. Inbound API-key, cookie, access/session-token and forwarded-identity headers are stripped by default. Multiple host journals retain separate collector chains inside one signed run package. Python and the independent Go verifier revalidate every nested chain after signing. Incomplete upstream responses are explicitly marked and are never reported as fully captured.
+- Semantic reconciliation across Native/Codex records, Lite sessions, host capture groups and artifact handoff checks, with explicit `corroborated`, `inconsistent`, `incomplete` and `unknown` outcomes.
+- Versioned JSON Schemas for host-capture records and reconciliation reports, validated against actual generated objects in CI.
+- Documented threat model, compatibility matrix, gateway capacity limits and independent review checklist.
+- Continuous CodeQL security-extended analysis for Python and Go, pip-audit and govulncheck vulnerability checks, and weekly Dependabot updates for Python, Go and GitHub Actions dependencies.
+
+## Independent Go verification
+
+The Go verifier uses only the standard library. It verifies the signed v0.1
+evidence manifest, ordered outer hash chain, trusted public-key fingerprint,
+and any embedded `noca-host-capture/0.1` journal. The embedded journal check
+recomputes the collector-local hash chain and validates record ordering,
+digest/size pairs, timestamps, and outcome invariants independently of the
+Python implementation.
+
+```bash
+cd go-verifier
+go test ./...
+go vet ./...
+go build -o noca-evidence-verify ./cmd/noca-evidence-verify
+
+./noca-evidence-verify \
+  --input ../host-capture-evidence.json \
+  --public-key ../verify-key.pem \
+  --expected-fingerprint YOUR_TRUSTED_FINGERPRINT
+```
+
+A successful nested-journal check establishes internal consistency of the
+records. It does not establish collector identity, collector-host integrity,
+network-path coverage, or source authenticity.
 
 ## Installation
 
 Python 3.11 through 3.15 is supported. Python 3.10 reached end of life on 2026-10-01 and no longer receives security updates.
 
+### Install the prebuilt distribution
+
+Download the `noca-run-evidence-main-distribution` artifact from a successful [Main CI run](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/main-ci.yml), then extract the ZIP archive.
+
+Verify every packaged file with this cross-platform Python check:
+
+```bash
+python - <<'PY'
+from hashlib import sha256
+from pathlib import Path
+
+for row in Path("SHA256SUMS").read_text(encoding="utf-8").splitlines():
+    expected, name = row.split(maxsplit=1)
+    name = name.lstrip("*")
+    actual = sha256(Path(name).read_bytes()).hexdigest()
+    if actual != expected:
+        raise SystemExit(f"SHA-256 mismatch: {name}")
+print("All distribution checksums verified.")
+PY
+```
+
+Create a virtual environment and install the wheel.
+
+Linux and macOS:
+
 ```bash
 python -m venv .venv
-. .venv/bin/activate
-python -m pip install -e '.[dev]'
+.venv/bin/python -m pip install ./noca_run_evidence-0.6.0-py3-none-any.whl
+.venv/bin/noca-evidence --help
+```
+
+Windows PowerShell:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .\noca_run_evidence-0.6.0-py3-none-any.whl
+.\.venv\Scripts\noca-evidence.exe --help
+```
+
+The distribution includes a CycloneDX SBOM, SHA-256 manifest and standalone Go verifier binaries. Main-branch builds publish signed SLSA provenance and SBOM attestations. See [Verify build provenance and SBOM attestations](#verify-build-provenance-and-sbom-attestations).
+
+### Development install
+
+For source changes, tests and documentation work:
+
+Linux and macOS:
+
+```bash
+python -m venv .venv
+.venv/bin/python -m pip install -e '.[dev]'
+```
+
+Windows PowerShell:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
 ## Quick start
@@ -95,40 +182,120 @@ The capture command verifies the existing package and requires the same signing 
 
 ## Host-side digest capture
 
-Version 0.6.0 adds a digest-only host capture journal. It records request and
-response byte lengths and SHA-256 digests at a boundary controlled by the
-collector, without retaining the raw payloads. The journal has its own
-sequence and hash chain; it can then be packaged into the existing signed
-evidence format:
+The host capture subsystem records HTTP request and response digests, byte
+counts, route identity, outcome and timing metadata without retaining raw
+payloads. The bounded HTTP gateway is available through the CLI:
 
-```bash
-noca-evidence create-capture \
-  --input capture.jsonl \
-  --run-id noca-task-123 \
-  --output host-capture-evidence.json \
+~~~bash
+noca-evidence proxy \
+  --config examples/capture-proxy-model.json \
+  --journal model-router.jsonl \
+  --collector-id model-router-host
+~~~
+
+The gateway supports explicit route allowlists, verified upstream TLS,
+separate inbound and upstream bearer credentials, protected credential files,
+bounded request and response sizes, aggregate memory budgets, active
+worker connections and in-flight upstream requests, and a fsynced journal
+commit before releasing a complete response. In-flight slots remain reserved
+until buffered responses are delivered or discarded. Inbound Authorization is
+not forwarded by default, and common API-key, cookie, access-token,
+session-token and forwarded-identity headers are stripped. Only selected
+standard response headers and X-Request-ID/X-RateLimit headers pass through.
+Arbitrary X- headers and Set-Cookie are stripped. The gateway does not retry
+state-changing calls. A loopback-only health endpoint reports rejected
+connection counts and a bounded, redacted diagnostic history.
+Responses exceeding the capture limit or interrupted upstream responses are
+recorded as response_incomplete. They are not delivered as complete
+responses. Streaming responses are buffered until capture completes, so
+time-to-first-token is not preserved. Do not use this gateway for
+latency-sensitive streaming tasks yet.
+
+For NOCA, run one gateway beside the host Model Router and another beside the
+target VM controllers. Each host has its own collector ID and hash chain.
+The evidence package retains these as separate groups rather than inferring
+global order from unsynchronised host clocks.
+
+Create one signed package from the Native/Codex task database plus the model
+and controller capture journals:
+
+~~~bash
+noca-evidence create-noca-evidence \
+  --state-dir /path/to/noca/state \
+  --task-id YOUR_NOCA_TASK_ID \
+  --capture-journal model-router.jsonl target-vm.jsonl \
+  --output task-evidence.json \
   --private-key signing-key.pem
+~~~
 
-noca-evidence verify \
-  --input host-capture-evidence.json \
-  --public-key verify-key.pem \
-  --expected-fingerprint YOUR_TRUSTED_FINGERPRINT
-```
+Verify the result locally and with the independent Go verifier. The Python
+and Go verifiers validate each embedded collector chain after packaging.
+The task database snapshot includes task metadata, step revisions, request
+records and persisted approval decisions. The complete export is sensitive
+operational data and must be protected accordingly.
 
-This is a capture primitive, not yet a running reverse proxy. It does not
-force controller/model traffic through the collector, capture human approval
-decisions, or reconcile host observations with NOCA's task history. The
-journal chain detects accidental or partial modification, but a person who
-can rewrite the entire journal can recompute it. The signed package protects
-the exported record after signing; neither mechanism establishes collector
-identity or proves the truth of an observation. See
-[HOST_CAPTURE_JOURNAL.md](docs/HOST_CAPTURE_JOURNAL.md) for the API and
-assurance boundaries.
+The gateway and multi-source packaging are covered by deterministic mock
+service tests. A live NOCA installation, target VM, TLS deployment, OpenShell
+network policy and no-bypass rehearsal are still required before production
+claims. The gateway does not itself enforce the host firewall or prove
+exclusive network-path coverage. See
+[NOCA_PROXY_INTEGRATION.md](docs/NOCA_PROXY_INTEGRATION.md) and
+[HOST_CAPTURE_JOURNAL.md](docs/HOST_CAPTURE_JOURNAL.md) for deployment details,
+trade-offs and assurance limits.
+
+## Full evidence assembly and reconciliation
+
+Native/Codex task snapshots and host journals are combined with one command:
+
+~~~bash
+noca-evidence create-noca-evidence \
+  --state-dir /path/to/noca/state \
+  --task-id YOUR_NOCA_TASK_ID \
+  --capture-journal model-router.jsonl target-vm.jsonl \
+  --output task-evidence.json \
+  --private-key signing-key.pem
+~~~
+
+Lite sessions use their separate Lite store and a parallel command:
+
+~~~bash
+noca-evidence create-noca-lite-evidence \
+  --state-dir /path/to/noca/state \
+  --session-id YOUR_NOCA_LITE_SESSION_ID \
+  --capture-journal model-router.jsonl target-vm.jsonl \
+  --output lite-session-evidence.json \
+  --private-key signing-key.pem
+~~~
+
+Reconcile a signed package after verifying its signature and independently
+trusted public-key fingerprint:
+
+~~~bash
+noca-evidence reconcile \
+  --input task-evidence.json \
+  --public-key evidence-public-key.pem \
+  --expected-fingerprint TRUSTED_PUBLIC_KEY_SHA256 \
+  --output reconciliation.json
+~~~
+
+Exit codes are machine-readable: 0 correlated, 2 signature/chain failure,
+3 semantic inconsistency, 4 incomplete host response, 5 unknown linkage.
+“Correlated” means an explicit shared identifier agrees. It is not proof of
+causality, source authenticity or complete network-path coverage.
+
+The reconciler cross-checks request lifecycle events, approval decisions,
+step revisions, reserved model-request accounting, multiple host collector
+chains and artifact observation-to-handoff digests. Lite mode is checked
+against its own session/request schema and explicitly reports missing
+response bodies. See
+[RECONCILIATION.md](docs/RECONCILIATION.md) for precise status meanings,
+checks and assurance limits.
 
 ## NOCA adapters
 
 ### Import a task-event snapshot
 
-Export the current task-event JSON response through NOCA's public `noca task events` command while the sandbox still exists, then pass the saved response to `create-noca`:
+Export the task-event JSON response through NOCA's `noca task events` command while the sandbox still exists, then pass the saved response to `create-noca`:
 
 ```bash
 noca task events cua-1 --task-id example > events.json
@@ -139,7 +306,7 @@ noca-evidence create-noca \
   --private-key signing-key.pem
 ```
 
-The current NOCA CLI documentation says omitting `--limit` returns the whole task event log; `--limit N` returns only the most recent N events. There is no documented continuation cursor, so do not treat repeated bounded requests as pages. The adapter checks task identity and strictly increasing source sequence numbers. Gaps are allowed because NOCA event sequence numbers are global to the database and other tasks can occupy intervening values. Even an unbounded CLI response is not an authenticated export checkpoint, so this mode records `completeness_claimed=false`. Multiple input files are accepted for independently captured response records, not as an assertion that NOCA supports pagination.
+The current Native implementation emits a flat JSON object with top-level `task_id` and `events`. Some older or alternate builds use the wrapped `command`, `ok`, and `data.events` response. The adapter accepts both shapes and preserves the full source event, including `type` and `workflow_context` when present. Omitting `--limit` returns the whole task event log, while `--limit N` returns only the most recent N events. The current Native implementation paginates internally, but the external response is still a point-in-time export without an authenticated checkpoint. The adapter checks task identity and strictly increasing source sequence numbers. Gaps are allowed because NOCA event sequence numbers are global to the database and other tasks can occupy intervening values. Even an unbounded CLI response records `completeness_claimed=false`. Multiple input files are accepted as separately captured responses, not as proof of pagination completeness.
 
 ### Experimental fallback: import directly from the SQLite task store
 
@@ -151,7 +318,7 @@ noca-evidence create-noca-db \
   --private-key signing-key.pem
 ```
 
-The adapter opens SQLite read-only, enables query-only mode, and reads task metadata and matching events within one read transaction. Its completeness statement is limited to all matching task rows visible in that database snapshot. It does not prove the database was authentic or unmodified before collection.
+The adapter opens SQLite read-only, enables query-only mode, and reads the task row, every step revision, every request (including approval payloads and responses), and matching events within one read transaction. The exported package includes task query/plan/final fields and step/request content, so treat the evidence package as sensitive. Its completeness statement is limited to matching rows visible in that database snapshot. It does not prove the database was authentic or unmodified before collection.
 
 See [NOCA_INTEGRATION.md](NOCA_INTEGRATION.md) for details and limitations. The current upstream task-event export and its compatibility gaps are tracked in [docs/NOCA_WATCH.md](docs/NOCA_WATCH.md).
 
@@ -221,6 +388,29 @@ Current limitations include:
 
 Do not treat this experimental tool as a production compliance, forensic, or non-repudiation system without independent review and stronger trust infrastructure.
 
+## Verify build provenance and SBOM attestations
+
+Successful pushes to `main` and version-tag builds publish signed GitHub artifact attestations. Build provenance covers the wheel, source archive, checksum manifest, CycloneDX SBOM and standalone verifier binaries. The CycloneDX SBOM attestation describes the Python wheel and source archive. Pull-request runs do not produce release attestations.
+
+After downloading the distribution artifact and extracting it, verify the wheel's SLSA provenance:
+
+```bash
+gh attestation verify dist/noca_run_evidence-0.6.0-py3-none-any.whl \
+  --repo iamGodofall/NOCA-RUN-EVIDENCE- \
+  --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml
+```
+
+Verify the CycloneDX SBOM attestation for the same wheel:
+
+```bash
+gh attestation verify dist/noca_run_evidence-0.6.0-py3-none-any.whl \
+  --repo iamGodofall/NOCA-RUN-EVIDENCE- \
+  --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml \
+  --predicate-type https://cyclonedx.org/bom
+```
+
+These commands require the GitHub CLI and an online connection to GitHub. See the [GitHub CLI attestation verification manual](https://cli.github.com/manual/gh_attestation_verify). Build attestations establish the published workflow identity and artifact provenance. They do not prove the truth or authenticity of NOCA events contained in a signed evidence package.
+
 ## Development and tests
 
 ```bash
@@ -251,10 +441,17 @@ See [WHY_EVIDENCE.md](docs/WHY_EVIDENCE.md) for practical use cases and assuranc
 - [Threat model](THREAT_MODEL.md)
 - [NOCA integration notes](NOCA_INTEGRATION.md)
 - [NOCA upstream watch](docs/NOCA_WATCH.md)
-- [External capture research and implementation direction](docs/EXTERNAL_CAPTURE_RESEARCH.md)
+- [External capture research and implementation status](docs/EXTERNAL_CAPTURE_RESEARCH.md)
+- [Controlled live NOCA rehearsal runbook](docs/LIVE_REHEARSAL_RUNBOOK.md)
+- [NOCA Model Router and controller gateway integration](docs/NOCA_PROXY_INTEGRATION.md)
 - [Host-side capture journal: API, CLI and assurance limits](docs/HOST_CAPTURE_JOURNAL.md)
+- [Semantic evidence reconciliation](docs/RECONCILIATION.md)
+- [NOCA compatibility and release validation matrix](docs/COMPATIBILITY.md)
 - [Upstream research proposal](UPSTREAM_PROPOSAL.md)
 - [JSON Schema](schemas/evidence-v0.1.schema.json)
+- [Contribution guide](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Citation metadata](CITATION.cff)
 
 ## Relationship to NVIDIA NOCA
 

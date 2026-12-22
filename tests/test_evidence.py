@@ -22,6 +22,7 @@ def test_round_trip(keys, events):
     result = verify_evidence(package, public)
     assert result["valid"], result["errors"]
     assert result["event_count"] == 3
+    assert result["capture_journal_status"] == "not_present"
 
 def test_payload_tampering_detected(keys, events):
     private, public = keys
@@ -132,6 +133,9 @@ def test_keygen_creates_private_key_with_restrictive_permissions(tmp_path):
     generate_keypair(str(private), str(public))
     if os.name == "posix":
         assert private.stat().st_mode & 0o777 == 0o600
+    else:
+        from noca_evidence.windows_acl import validate_private_file
+        validate_private_file(private)
 
 def test_noncanonical_signature_hex_rejected(keys, events):
     private, public = keys
@@ -281,6 +285,17 @@ def test_load_json_rejects_input_over_configured_byte_limit(tmp_path, monkeypatc
         core.load_json(str(path))
 
 
+def test_json_nesting_limit_accepts_1000_and_rejects_1001_levels():
+    from noca_evidence.core import parse_json_text
+
+    accepted = "[" * 1000 + "0" + "]" * 1000
+    rejected = "[" * 1001 + "0" + "]" * 1001
+
+    assert isinstance(parse_json_text(accepted), list)
+    with pytest.raises(ValueError, match="exceeds 1000 levels"):
+        parse_json_text(rejected)
+
+
 def test_load_json_rejects_excessively_nested_json(tmp_path):
     from noca_evidence.core import load_json
     path = tmp_path / "deep.json"
@@ -317,3 +332,268 @@ def test_invalid_package_does_not_report_source_metadata_as_verified(keys):
     assert result["source_metadata"] is None
     assert result["source_metadata_status"] == "not_verified"
     assert result["source_authenticity"] == "not_established"
+
+
+def test_load_json_nesting_guard_ignores_delimiters_inside_strings(tmp_path):
+    from noca_evidence.core import load_json
+    path = tmp_path / "brackets-in-string.json"
+    path.write_text('{"text":"[[[[{{{{]]]]}}}}","items":[1,2]}', encoding="utf-8")
+    assert load_json(str(path)) == {"text": "[[[[{{{{]]]]}}}}", "items": [1, 2]}
+
+
+def test_json_parser_preserves_escaped_surrogate_looking_text():
+    from noca_evidence.core import parse_json_text
+
+    assert parse_json_text(r'"\\ud800"') == r"\ud800"
+    assert parse_json_text(r'"prefix \\udc00 suffix"') == r"prefix \udc00 suffix"
+
+
+def test_load_json_rejects_unpaired_surrogates_and_float_overflow(tmp_path):
+    from noca_evidence.core import load_json
+
+    path = tmp_path / "invalid-unicode.json"
+    path.write_text(r'"\ud800"', encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid Unicode surrogate"):
+        load_json(str(path))
+
+    path.write_text("1e309", encoding="utf-8")
+    with pytest.raises(ValueError, match="outside the finite range"):
+        load_json(str(path))
+
+
+
+def test_create_evidence_rejects_packages_above_portable_file_limit(keys, monkeypatch):
+    from noca_evidence import core
+
+    private, _ = keys
+    monkeypatch.setattr(core, "MAX_EVIDENCE_FILE_BYTES", 512)
+    events = [{"event_type": "large", "payload": {"value": "x" * 2048}}]
+    with pytest.raises(ValueError, match="portable package limit"):
+        create_evidence(events, "oversized-run", private)
+
+
+def test_create_evidence_rejects_excessive_event_count(keys, monkeypatch):
+    from noca_evidence import core
+
+    private, _ = keys
+    monkeypatch.setattr(core, "MAX_EVIDENCE_EVENTS", 2)
+    events = [
+        {"event_type": "one", "payload": {}},
+        {"event_type": "two", "payload": {}},
+        {"event_type": "three", "payload": {}},
+    ]
+    with pytest.raises(ValueError, match="event count exceeds"):
+        create_evidence(events, "too-many-events", private)
+
+
+def test_verify_evidence_rejects_oversized_in_memory_package(keys, events, monkeypatch):
+    from noca_evidence import core
+
+    private, public = keys
+    package = create_evidence(events, "oversized-verify-run", private)
+    monkeypatch.setattr(core, "MAX_EVIDENCE_FILE_BYTES", 128)
+    result = verify_evidence(package, public)
+    assert result["valid"] is False
+    assert any("portable package limit" in error for error in result["errors"])
+
+
+def test_write_json_rejects_oversized_output(tmp_path, monkeypatch):
+    from noca_evidence import core
+
+    monkeypatch.setattr(core, "MAX_EVIDENCE_FILE_BYTES", 64)
+    output = tmp_path / "oversized.json"
+    with pytest.raises(ValueError, match="JSON output exceeds"):
+        core.write_json(str(output), {"payload": "x" * 256})
+    assert not output.exists()
+
+
+def test_generated_private_key_is_owner_only(tmp_path):
+    import os
+    from noca_evidence.signing import generate_keypair
+
+    private = tmp_path / "private.pem"
+    public = tmp_path / "public.pem"
+    generate_keypair(str(private), str(public))
+    assert private.is_file()
+    if os.name != "nt":
+        assert private.stat().st_mode & 0o077 == 0
+
+
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows ACL test")
+def test_private_key_loader_rejects_unprotected_inherited_dacl(tmp_path):
+    from noca_evidence.signing import load_private
+
+    private = tmp_path / "inherited-private.pem"
+    private.write_text("synthetic private material", encoding="utf-8")
+    with pytest.raises(
+        ValueError,
+        match="private file ACL must grant access only to its owner and SYSTEM",
+    ):
+        load_private(str(private))
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows ACL test")
+def test_private_key_loader_rejects_explicit_everyone_acl(keys):
+    import subprocess
+    from noca_evidence.signing import load_private
+
+    private, _ = keys
+    subprocess.run(
+        ["icacls", private, "/grant", "*S-1-1-0:(F)"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    with pytest.raises(ValueError, match="owner and SYSTEM"):
+        load_private(private)
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX permission bits are not equivalent to Windows ACLs")
+def test_private_key_loader_rejects_group_or_other_permissions(keys):
+    import os
+    from noca_evidence.signing import load_private
+
+    private, _ = keys
+    os.chmod(private, 0o644)
+    with pytest.raises(ValueError, match="permissions must not grant group or other access"):
+        load_private(private)
+
+
+def test_private_key_loader_rejects_symbolic_links(keys, tmp_path):
+    from noca_evidence.signing import load_private
+
+    private, _ = keys
+    link = tmp_path / "private-link.pem"
+    try:
+        link.symlink_to(private)
+    except (OSError, NotImplementedError):
+        pytest.skip("symbolic link creation is unavailable")
+    with pytest.raises(ValueError, match="symbolic link"):
+        load_private(str(link))
+
+
+def test_key_loader_rejects_fifo_without_blocking(tmp_path):
+    import os
+    from noca_evidence.signing import load_public
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO creation is unavailable")
+    fifo = tmp_path / "public-key.pipe"
+    try:
+        os.mkfifo(fifo, 0o600)
+    except (OSError, NotImplementedError):
+        pytest.skip("FIFO creation is unavailable")
+
+    with pytest.raises(ValueError, match="regular file"):
+        load_public(str(fifo))
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="Windows st_ctime is creation time, not change time")
+def test_key_loader_rejects_change_time_drift_during_read(keys, monkeypatch):
+    import os
+    import noca_evidence.signing as signing
+    from noca_evidence.signing import load_public
+
+    _, public = keys
+    original_fstat = os.fstat
+    calls = 0
+
+    class ChangedChangeTime:
+        def __init__(self, metadata):
+            self._metadata = metadata
+            self.st_ctime_ns = metadata.st_ctime_ns + 1
+
+        def __getattr__(self, name):
+            return getattr(self._metadata, name)
+
+    def report_changed_change_time(descriptor):
+        nonlocal calls
+        metadata = original_fstat(descriptor)
+        calls += 1
+        if calls == 2:
+            return ChangedChangeTime(metadata)
+        return metadata
+
+    monkeypatch.setattr(signing.os, "fstat", report_changed_change_time)
+    with pytest.raises(ValueError, match="changed or was replaced"):
+        load_public(str(public))
+
+
+def test_key_loader_rejects_path_identity_change_during_read(keys, tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    import noca_evidence.signing as signing
+
+    _, public = keys
+    target = Path(public)
+    replacement = tmp_path / "replacement-public.pem"
+    replacement.write_bytes(target.read_bytes())
+    replacement_metadata = os.stat(replacement)
+    original_stat = os.stat
+
+    def report_replaced_path(path, *args, **kwargs):
+        if Path(path) == target and kwargs.get("follow_symlinks") is False:
+            return replacement_metadata
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(signing.os, "stat", report_replaced_path)
+    with pytest.raises(ValueError, match="changed or was replaced"):
+        signing.load_public(str(target))
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows handle-level open integration")
+def test_public_key_loader_uses_handle_level_windows_open(keys, monkeypatch):
+    import os
+    import noca_evidence.signing as signing
+    import noca_evidence.windows_acl as windows_acl
+
+    _, public = keys
+    calls = []
+
+    def open_regular_file(path):
+        calls.append(str(path))
+        return os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+
+    monkeypatch.setattr(signing.os, "name", "nt")
+    monkeypatch.setattr(windows_acl, "open_regular_file_fd", open_regular_file)
+
+    loaded = signing.load_public(str(public))
+
+    assert loaded is not None
+    assert calls == [str(public)]
+
+
+def test_key_loader_rejects_oversized_key_files(tmp_path):
+    from noca_evidence.signing import load_public
+
+    oversized = tmp_path / "oversized-public.pem"
+    oversized.write_bytes(b"x" * (64 * 1024 + 1))
+    with pytest.raises(ValueError, match="exceeds the 65536-byte limit"):
+        load_public(str(oversized))
+
+
+def test_keypair_creation_removes_new_private_key_when_public_path_exists(tmp_path):
+    from noca_evidence.signing import generate_keypair
+
+    private = tmp_path / "private.pem"
+    public = tmp_path / "public.pem"
+    public.write_text("existing public material", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        generate_keypair(str(private), str(public))
+    assert not private.exists()
+    assert public.read_text(encoding="utf-8") == "existing public material"
+
+
+def test_write_json_is_atomic_owner_only_and_replaces_existing_file(tmp_path):
+    import os
+    from noca_evidence.core import write_json, load_json
+
+    output = tmp_path / "evidence.json"
+    output.write_text("partial previous contents", encoding="utf-8")
+    write_json(str(output), {"events": [{"event_type": "run_started", "payload": {}}]})
+    assert load_json(str(output))["events"][0]["event_type"] == "run_started"
+    if os.name != "nt":
+        assert output.stat().st_mode & 0o077 == 0
+    assert not list(tmp_path.glob(".evidence.json.*.tmp"))

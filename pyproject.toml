@@ -5,7 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "noca-run-evidence"
 version = "0.6.0"
-description = "Offline tamper-evident evidence envelopes for AI agent runs"
+description = "Offline-verifiable evidence and provenance capture for computer-use agent runs"
+authors = [{ name = "Themba Enock Mpehle" }]
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -30,7 +31,7 @@ Repository = "https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-"
 Issues = "https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/issues"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "hypothesis>=6.0"]
+dev = ["pytest>=8.0", "hypothesis>=6.0", "jsonschema>=4.22"]
 
 [project.scripts]
 noca-evidence = "noca_evidence.cli:main"
@@ -40,3 +41,6 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+noca_evidence = ["schemas/*.schema.json"]

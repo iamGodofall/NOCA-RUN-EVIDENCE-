@@ -144,6 +144,10 @@ def test_lite_error_count_includes_http_failures_and_transport_errors(tmp_path):
 
 def test_lite_import_handles_a_session_with_no_requests(tmp_path):
     make_lite_db(tmp_path)
+    # The shared fixture includes a second-session request for isolation tests.
+    # Remove it here so this case exercises a session with genuinely no rows.
+    with sqlite3.connect(tmp_path / "lite.sqlite3") as db:
+        db.execute("DELETE FROM requests WHERE session_id='session-2'")
     run_id, events, info = normalize_noca_lite_sqlite(str(tmp_path), "session-2")
     assert run_id == "noca-lite:session-2"
     assert info["request_count"] == 0
@@ -160,3 +164,65 @@ def test_lite_import_handles_a_session_with_no_requests(tmp_path):
     assert result["valid"], result["errors"]
     assert result["source_metadata"]["request_count"] == 0
     assert result["source_metadata"]["error_count"] == 0
+
+
+def test_lite_import_rejects_excessively_nested_request_params(tmp_path):
+    nested = "[" * 1001 + "0" + "]" * 1001
+    make_lite_db(tmp_path, params=nested)
+    with pytest.raises(ValueError, match="excessively nested JSON"):
+        normalize_noca_lite_sqlite(str(tmp_path), "session-1")
+
+
+def test_lite_import_preflights_aggregate_payload_bytes(tmp_path, monkeypatch):
+    import noca_evidence.lite as adapter
+
+    make_lite_db(tmp_path)
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_BYTES", 16)
+    with pytest.raises(ValueError, match="aggregate source limit"):
+        normalize_noca_lite_sqlite(str(tmp_path), "session-1")
+
+
+def test_lite_import_preflights_request_count(tmp_path, monkeypatch):
+    import noca_evidence.lite as adapter
+
+    make_lite_db(tmp_path)
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_ROWS", 0)
+    with pytest.raises(ValueError, match="record limit"):
+        normalize_noca_lite_sqlite(str(tmp_path), "session-1")
+
+
+def test_lite_session_identifier_is_bounded(tmp_path):
+    make_lite_db(tmp_path)
+    with pytest.raises(ValueError, match="at most 256 UTF-8 bytes"):
+        normalize_noca_lite_sqlite(str(tmp_path), "s" * 257)
+
+
+def test_lite_request_preflight_counts_session_id_column(tmp_path, monkeypatch):
+    import sqlite3
+    import noca_evidence.lite as adapter
+
+    make_lite_db(tmp_path)
+    session_id = "session-" + ("x" * 100)
+    with sqlite3.connect(tmp_path / "lite.sqlite3") as db:
+        db.execute(
+            "UPDATE sessions SET id=? WHERE id='session-1'",
+            (session_id,),
+        )
+        db.execute(
+            "UPDATE requests SET session_id=? WHERE session_id='session-1'",
+            (session_id,),
+        )
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_BYTES", 200)
+    with pytest.raises(ValueError, match="aggregate source limit"):
+        normalize_noca_lite_sqlite(str(tmp_path), session_id)
+
+
+
+def test_lite_row_limit_includes_selected_session_row(tmp_path, monkeypatch):
+    import noca_evidence.lite as adapter
+
+    make_lite_db(tmp_path)
+    # One request plus the selected session row.
+    monkeypatch.setattr(adapter, "MAX_SOURCE_EXPORT_ROWS", 1)
+    with pytest.raises(ValueError, match="record limit"):
+        normalize_noca_lite_sqlite(str(tmp_path), "session-1")

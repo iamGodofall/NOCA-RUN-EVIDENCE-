@@ -27,13 +27,67 @@ const format = "noca-evidence/0.1"
 const eventDomain = "NOCA-EVIDENCE-EVENT\x00v0.1\x00"
 const genesisDomain = "NOCA-EVIDENCE-GENESIS\x00v0.1\x00"
 const maxInput = 64 << 20
+const maxPublicKeyInput = 64 << 10
+const maxEvidenceEvents = 55_000
+
+func readBoundedFile(path string, maximum int64) ([]byte, error) {
+    if maximum < 0 || maximum == math.MaxInt64 {
+        return nil, errors.New("invalid file size limit")
+    }
+
+    file, err := openRegularInput(path)
+    if err != nil {
+        return nil, fmt.Errorf("cannot open a regular input file: %w", err)
+    }
+    defer file.Close()
+
+    before, err := file.Stat()
+    if err != nil {
+        return nil, fmt.Errorf("cannot inspect input file: %w", err)
+    }
+    if !before.Mode().IsRegular() {
+        return nil, errors.New("input path must refer to a regular file")
+    }
+    if before.Size() > maximum {
+        return nil, fmt.Errorf("file exceeds the %d-byte limit", maximum)
+    }
+
+    raw, err := io.ReadAll(io.LimitReader(file, maximum+1))
+    if err != nil {
+        return nil, fmt.Errorf("cannot read input file: %w", err)
+    }
+    if int64(len(raw)) > maximum {
+        return nil, fmt.Errorf("file exceeds the %d-byte limit", maximum)
+    }
+
+    after, err := file.Stat()
+    if err != nil {
+        return nil, fmt.Errorf("cannot recheck input file: %w", err)
+    }
+    pathInfo, err := os.Lstat(path)
+    if err != nil {
+        return nil, fmt.Errorf("input path changed or became unavailable: %w", err)
+    }
+    if pathInfo.Mode()&os.ModeSymlink != 0 || !pathInfo.Mode().IsRegular() ||
+        !os.SameFile(before, pathInfo) {
+        return nil, errors.New("input path was replaced or is no longer a regular file")
+    }
+    if !os.SameFile(before, after) || before.Size() != after.Size() ||
+        !before.ModTime().Equal(after.ModTime()) || int64(len(raw)) != after.Size() {
+        return nil, errors.New("input file changed while being read")
+    }
+
+    return raw, nil
+}
 
 func decodeValue(d *json.Decoder) (any, error) { return decodeValueDepth(d, 0) }
 
 func decodeValueDepth(d *json.Decoder, depth int) (any, error) {
-	if depth > 1000 { return nil, errors.New("JSON nesting exceeds 1000 levels") }
 	t, err := d.Token()
 	if err != nil { return nil, err }
+	if delimiter, ok := t.(json.Delim); ok && (delimiter == '{' || delimiter == '[') && depth >= 1000 {
+		return nil, errors.New("JSON nesting exceeds 1000 levels")
+	}
 	switch v := t.(type) {
 	case json.Delim:
 		switch v {
@@ -92,21 +146,37 @@ func decodeStrict(raw []byte) (any, error) {
 }
 
 func quoteString(s string) ([]byte, error) {
-	if !utf8.ValidString(s) { return nil, errors.New("invalid UTF-8 string") }
-	var b bytes.Buffer; b.WriteByte('"')
+	if !utf8.ValidString(s) {
+		return nil, errors.New("invalid UTF-8 string")
+	}
+	var b bytes.Buffer
+	b.WriteByte('"')
 	for _, r := range s {
 		switch r {
-		case '"': b.WriteString(\`\"\`)
-		case '\\': b.WriteString(\`\\\`)
-		case '\b': b.WriteString(\`\b\`)
-		case '\f': b.WriteString(\`\f\`)
-		case '\n': b.WriteString(\`\n\`)
-		case '\r': b.WriteString(\`\r\`)
-		case '\t': b.WriteString(\`\t\`)
-		default: if r < 0x20 { fmt.Fprintf(&b, \`\u%04x\`, r) } else { b.WriteRune(r) }
+		case '"':
+			b.WriteString("\\\"")
+		case '\\':
+			b.WriteString("\\\\")
+		case '\b':
+			b.WriteString("\\b")
+		case '\f':
+			b.WriteString("\\f")
+		case '\n':
+			b.WriteString("\\n")
+		case '\r':
+			b.WriteString("\\r")
+		case '\t':
+			b.WriteString("\\t")
+		default:
+			if r < 0x20 {
+				fmt.Fprintf(&b, "\\u%04x", r)
+			} else {
+				b.WriteRune(r)
+			}
 		}
 	}
-	b.WriteByte('"'); return b.Bytes(), nil
+	b.WriteByte('"')
+	return b.Bytes(), nil
 }
 
 // Python's json.dumps emits shortest round-trip float text with fixed notation
@@ -174,9 +244,15 @@ func eventHash(runID string, seq int, prev string, event map[string]any) (string
 
 func verify(path, keyPath, expectedFP string) map[string]any {
 	errorsOut := []string{}
-	raw, err := os.ReadFile(path); if err != nil { return map[string]any{"valid": false, "errors": []string{err.Error()}} }
+	raw, err := readBoundedFile(path, maxInput); if err != nil { return map[string]any{"valid": false, "errors": []string{err.Error()}} }
 	parsed, err := decodeStrict(raw); if err != nil { return map[string]any{"valid": false, "errors": []string{err.Error()}} }
 	p, ok := obj(parsed); if !ok { return map[string]any{"valid": false, "errors": []string{"evidence package must be a JSON object"}} }
+	if eventItems, ok := p["events"].([]any); ok && len(eventItems) > maxEvidenceEvents {
+		return map[string]any{
+			"valid": false,
+			"errors": []string{fmt.Sprintf("evidence event count exceeds the %d-event limit", maxEvidenceEvents)},
+		}
+	}
 	top := []string{"format", "run_id", "hash_algorithm", "signature_algorithm", "event_count", "genesis_hash", "final_hash", "events", "manifest", "public_key_fingerprint", "signature"}
 	if !exactKeys(p, top...) { errorsOut = append(errorsOut, "top-level fields do not match v0.1 specification") }
 	manifest, ok := obj(p["manifest"]); if !ok { return map[string]any{"valid": false, "errors": []string{"manifest must be an object"}} }
@@ -189,6 +265,12 @@ func verify(path, keyPath, expectedFP string) map[string]any {
 	runID, ok := str(manifest["run_id"]); if !ok || strings.TrimSpace(runID) == "" { errorsOut = append(errorsOut, "invalid run_id"); runID = "" }
 	count, countOK := integer(manifest["event_count"]); if !countOK || count < 0 { errorsOut = append(errorsOut, "invalid manifest event_count") }
 	events, ok := p["events"].([]any); if !ok { errorsOut = append(errorsOut, "events must be an array"); events = []any{} }
+	if len(events) > maxEvidenceEvents {
+		return map[string]any{
+			"valid": false,
+			"errors": []string{fmt.Sprintf("evidence event count exceeds the %d-event limit", maxEvidenceEvents)},
+		}
+	}
 	if countOK && count != int64(len(events)) { errorsOut = append(errorsOut, "event_count does not match events array") }
 	prev := genesis(runID); if manifest["genesis_hash"] != prev { errorsOut = append(errorsOut, "genesis_hash mismatch") }
 	for i, rawEvent := range events {
@@ -202,7 +284,7 @@ func verify(path, keyPath, expectedFP string) map[string]any {
 		if rec["event_hash"] != calculated { errorsOut = append(errorsOut, fmt.Sprintf("event_hash mismatch at sequence %d", i)) }; prev = calculated
 	}
 	if manifest["final_hash"] != prev { errorsOut = append(errorsOut, "final_hash mismatch") }
-	keyPEM, err := os.ReadFile(keyPath)
+	keyPEM, err := readBoundedFile(keyPath, maxPublicKeyInput)
 	if err != nil { errorsOut = append(errorsOut, "could not read verification key")
 	} else {
 		block, _ := pem.Decode(keyPEM)
@@ -222,7 +304,20 @@ func verify(path, keyPath, expectedFP string) map[string]any {
 			}
 		}
 	}
-	return map[string]any{"valid": len(errorsOut) == 0, "errors": errorsOut, "run_id": runID, "event_count": len(events), "final_hash": manifest["final_hash"], "verifier": "noca-evidence-go/0.1", "source_authenticity": "not_established"}
+	captureStatus, captureErrors := verifyEmbeddedHostCapture(events)
+	for _, captureErr := range captureErrors {
+		errorsOut = append(errorsOut, "embedded host capture journal: "+captureErr)
+	}
+	return map[string]any{
+		"valid": len(errorsOut) == 0,
+		"errors": errorsOut,
+		"run_id": runID,
+		"event_count": len(events),
+		"final_hash": manifest["final_hash"],
+		"verifier": "noca-evidence-go/0.1",
+		"source_authenticity": "not_established",
+		"capture_journal_status": captureStatus,
+	}
 }
 
 func main() {
