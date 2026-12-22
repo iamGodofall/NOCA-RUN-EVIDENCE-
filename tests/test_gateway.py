@@ -1669,7 +1669,7 @@ def test_short_upstream_body_with_content_length_is_incomplete_and_never_deliver
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
 
-@pytest.mark.parametrize("raw_value", ["+2", "-0", "2.0", "²", "1_0", "", "\\u00a02048", "2048\\u00a0", "\\u20032048"])
+@pytest.mark.parametrize("raw_value", ["+2", "-0", "2.0", "²", "1_0", "", "\u00a02048", "2048\u00a0", "\u20032048"])
 def test_upstream_content_length_requires_ascii_decimal_digits(raw_value):
     import http.client
     from noca_evidence.gateway import _parse_upstream_content_length
