@@ -274,6 +274,66 @@ def test_capture_journal_detects_path_replacement_during_append(tmp_path, monkey
     assert path.read_bytes() == b""
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows owner/SYSTEM DACL integration")
+def test_capture_journal_uses_owner_system_dacl_for_creation_and_append(
+    tmp_path, monkeypatch
+):
+    import noca_evidence.windows_acl as windows_acl
+
+    path = tmp_path / "private-capture.jsonl"
+    original_validate = windows_acl.validate_private_file_fd
+    checked_descriptors = []
+
+    def validate_and_record(descriptor):
+        checked_descriptors.append(descriptor)
+        original_validate(descriptor)
+
+    monkeypatch.setattr(
+        windows_acl, "validate_private_file_fd", validate_and_record
+    )
+
+    journal = CaptureJournal(path, collector_id="windows-private-journal-test")
+    windows_acl.validate_private_file(path)
+    assert path.read_bytes() == b""
+
+    _append_test_exchange(journal)
+
+    assert len(checked_descriptors) == 2
+    windows_acl.validate_private_file(path)
+    assert verify_capture_journal(path)["valid"] is True
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows DACL failure handling")
+def test_capture_journal_poisons_writer_when_post_append_dacl_check_fails(
+    tmp_path, monkeypatch
+):
+    import noca_evidence.windows_acl as windows_acl
+
+    path = tmp_path / "dacl-failure-capture.jsonl"
+    journal = CaptureJournal(path, collector_id="windows-dacl-failure-journal-test")
+    original_validate = windows_acl.validate_private_file_fd
+    calls = 0
+
+    def fail_after_append(descriptor):
+        nonlocal calls
+        calls += 1
+        original_validate(descriptor)
+        if calls == 2:
+            raise ValueError("simulated post-append DACL drift")
+
+    monkeypatch.setattr(
+        windows_acl, "validate_private_file_fd", fail_after_append
+    )
+
+    with pytest.raises(ValueError, match="owner/SYSTEM-only Windows DACL"):
+        _append_test_exchange(journal)
+
+    assert calls == 2
+    assert len(path.read_bytes().splitlines()) == 1
+    with pytest.raises(RuntimeError, match="poisoned"):
+        _append_test_exchange(journal)
+
+
 def test_capture_journal_verifier_rejects_symbolic_link_paths(tmp_path):
     source = tmp_path / "source.jsonl"
     source.write_bytes(b"not a capture journal\n")
