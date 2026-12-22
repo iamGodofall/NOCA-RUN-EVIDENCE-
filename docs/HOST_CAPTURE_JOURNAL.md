@@ -65,8 +65,14 @@ not retained. POSIX creation uses owner-only permissions. On Windows, the
 journal is created with a protected owner/SYSTEM-only DACL before the first
 record is written. Appends use a handle opened without following the final
 reparse point and require a regular disk file with the expected owner/SYSTEM
-DACL. The ACL is checked before and after each fsynced append. A DACL failure
-poisons the writer so later records are not appended.
+DACL. The ACL is checked before and after each fsynced append. Verification
+also opens the journal through the private-file reader, rejects broad,
+inherited or unsupported DACL entries, and rechecks the DACL after the bounded
+read. A DACL failure makes verification invalid. A raw Windows journal is
+scoped to its protected owner/SYSTEM security descriptor and is not a portable
+interchange file between different Windows owners. Use the signed evidence
+package for cross-host transfer. A DACL failure poisons the writer so later
+records are not appended.
 
 The journal is exclusively created and the empty file is flushed
 before the writer reports ready. macOS requests F_FULLFSYNC for file handles
