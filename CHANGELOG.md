@@ -3,6 +3,7 @@
 ## 0.6.1 - 2026-12-22
 
 - Add versioned GitHub prereleases with validated Python distributions, five standalone Go verifier binaries, CycloneDX SBOM, checksums and signed build provenance.
+- Automatically create version tags and publish verified GitHub prereleases after the full main-branch quality and attestation pipeline succeeds.
 - Publish the Go verifier submodule with a directory-prefixed version tag aligned to the repository release.
 - Add manually gated TestPyPI and PyPI publishing through GitHub Trusted Publishing after checksum and attestation verification.
 - Require a clean TestPyPI installation, package-version check, CLI smoke test and dependency check before allowing PyPI publication.
