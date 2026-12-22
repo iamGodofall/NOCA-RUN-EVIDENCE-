@@ -490,7 +490,6 @@ def test_key_loader_rejects_fifo_without_blocking(tmp_path):
         load_public(str(fifo))
 
 
-@pytest.mark.skipif(__import__("os").name == "nt", reason="Windows st_ctime is creation time, not change time")
 @pytest.mark.parametrize("file_type", [0, 2, 3])
 def test_windows_file_identity_rejects_non_disk_handles(file_type):
     from types import SimpleNamespace
@@ -522,6 +521,7 @@ def test_windows_file_identity_accepts_disk_handles():
     assert _file_identity(kernel, 123) == (10, 20, 30)
 
 
+@pytest.mark.skipif(__import__("os").name == "nt", reason="Windows st_ctime is creation time, not change time")
 def test_key_loader_rejects_change_time_drift_during_read(keys, monkeypatch):
     import os
     import noca_evidence.signing as signing
