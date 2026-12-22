@@ -47,13 +47,15 @@ def _read_key_file(path: str | os.PathLike[str], *, private: bool) -> bytes:
             os.close(descriptor)
 
 
-def _write_exclusive(path: Path, data: bytes, mode: int, *, private: bool = False) -> None:
+def _write_exclusive(path: Path, data: bytes, *, private: bool = False) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     if private and os.name == "nt":
         from .windows_acl import create_private_file_fd
         descriptor = create_private_file_fd(path)
+    elif private:
+        descriptor = os.open(path, flags, 0o600)
     else:
-        descriptor = os.open(path, flags, mode)
+        descriptor = os.open(path, flags, 0o644)
     try:
         with os.fdopen(descriptor, "wb", closefd=True) as stream:
             descriptor = -1
@@ -97,9 +99,9 @@ def generate_keypair(private_path: str, public_path: str) -> None:
 
     created: list[Path] = []
     try:
-        _write_exclusive(private_target, private_bytes, 0o600, private=True)
+        _write_exclusive(private_target, private_bytes, private=True)
         created.append(private_target)
-        _write_exclusive(public_target, public_data, 0o644)
+        _write_exclusive(public_target, public_data)
         created.append(public_target)
         parents = {path.parent.resolve() for path in created}
         for parent in parents:
