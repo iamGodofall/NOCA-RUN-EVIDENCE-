@@ -11,7 +11,7 @@ Created by Themba Enock Mpehle.
 
 NOCA Run Evidence correlates imported NOCA task and session records with independently captured host-side HTTP observations, approval records available from supported source stores, and artifact byte-digest checks. It produces portable, signed evidence packages for offline Python and Go verification, alongside semantic reconciliation across the evidence sources.
 
-> **Project status:** experimental pre-1.0 independent companion project. The public main branch includes the evidence package, Native/Codex and Lite adapters, host-side capture journal, bounded HTTP capture gateway, semantic reconciliation, and independent Python and Go verification. Package version 0.6.1 is under release preparation and has not been published. Automated validation covers Python 3.11–3.15, native Windows/macOS, Go verification, CodeQL, dependency audits and distribution packaging. Live NOCA Native, Codex and Lite rehearsals, real router/controller traffic capture, authenticated approval capture, OpenShell/firewall bypass tests, separate-host verification and independent security review remain open. The gateway buffers bounded responses until capture and journal commit complete. SSE framing is preserved, but time-to-first-token is not. Do not use the current gateway path for latency-sensitive streaming calls. This is not an official NVIDIA product, integration or endorsement.
+> **Project status:** experimental pre-1.0 independent companion project. The public main branch includes the evidence package, Native/Codex and Lite adapters, host-side capture journal, bounded HTTP capture gateway, semantic reconciliation, and independent Python and Go verification. Package version 0.6.1 is published as a GitHub prerelease. TestPyPI validation and production PyPI publication are separate gated steps. Automated validation covers Python 3.11–3.15, native Windows/macOS, Go verification, CodeQL, dependency audits and distribution packaging. Live NOCA Native, Codex and Lite rehearsals, real router/controller traffic capture, authenticated approval capture, OpenShell/firewall bypass tests, separate-host verification and independent security review remain open. The gateway buffers bounded responses until capture and journal commit complete. SSE framing is preserved, but time-to-first-token is not. Do not use the current gateway path for latency-sensitive streaming calls. This is not an official NVIDIA product, integration or endorsement.
 
 ## Why this exists
 
@@ -79,7 +79,7 @@ Python 3.11 through 3.15 is supported. Python 3.10 reached end of life on 2026-1
 
 [GitHub Releases](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/releases) is the persistent download channel for versioned NOCA distributions. The release pipeline accepts only tags matching `pyproject.toml` and pointing to commits reachable from `main`. Publication waits for the validated build and artifact attestations. Each release contains the Python wheel, source archive, standalone Go verifier binaries, CycloneDX SBOM and SHA-256 checksums. A matching Go submodule version tag supports version-pinned `go install`. Production PyPI publishing is gated on a clean TestPyPI install and CLI smoke test.
 
-Until the first versioned release is published, use the validated Main CI distribution artifact below. See [Release and Package Distribution](docs/RELEASING.md) for the release gates, download verification and separate TestPyPI/PyPI publishing process.
+Download the current [v0.6.1 GitHub prerelease](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/releases/tag/v0.6.1). The Python wheel and source archive are attached alongside the standalone Go verifier binaries, SBOM, checksums and signed attestations. TestPyPI and production PyPI publication are separate gated steps. See [Release and Package Distribution](docs/RELEASING.md) for download verification and package-index publishing.
 
 ### Install the prebuilt distribution
 
@@ -108,7 +108,7 @@ Linux and macOS:
 
 ```bash
 python -m venv .venv
-.venv/bin/python -m pip install ./noca_run_evidence-0.6.0-py3-none-any.whl
+.venv/bin/python -m pip install ./noca_run_evidence-0.6.1-py3-none-any.whl
 .venv/bin/noca-evidence --help
 ```
 
@@ -116,7 +116,7 @@ Windows PowerShell:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install .\noca_run_evidence-0.6.0-py3-none-any.whl
+.\.venv\Scripts\python.exe -m pip install .\noca_run_evidence-0.6.1-py3-none-any.whl
 .\.venv\Scripts\noca-evidence.exe --help
 ```
 
@@ -401,7 +401,7 @@ Successful pushes to `main` and version-tag builds publish signed GitHub artifac
 After downloading the distribution artifact and extracting it, verify the wheel's SLSA provenance:
 
 ```bash
-gh attestation verify dist/noca_run_evidence-0.6.0-py3-none-any.whl \
+gh attestation verify dist/noca_run_evidence-0.6.1-py3-none-any.whl \
   --repo iamGodofall/NOCA-RUN-EVIDENCE- \
   --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml
 ```
@@ -409,7 +409,7 @@ gh attestation verify dist/noca_run_evidence-0.6.0-py3-none-any.whl \
 Verify the CycloneDX SBOM attestation for the same wheel:
 
 ```bash
-gh attestation verify dist/noca_run_evidence-0.6.0-py3-none-any.whl \
+gh attestation verify dist/noca_run_evidence-0.6.1-py3-none-any.whl \
   --repo iamGodofall/NOCA-RUN-EVIDENCE- \
   --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml \
   --predicate-type https://cyclonedx.org/bom
