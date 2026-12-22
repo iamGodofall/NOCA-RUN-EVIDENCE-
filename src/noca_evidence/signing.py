@@ -1,9 +1,93 @@
 """Ed25519 key management and manifest signing."""
 from pathlib import Path
 import os
+import stat
+
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+MAX_KEY_FILE_BYTES = 64 * 1024
+
+
+def _read_key_file(path: str | os.PathLike[str], *, private: bool) -> bytes:
+    target = Path(path)
+    if os.name == "nt" and target.is_symlink():
+        raise ValueError("key file must not be a symbolic link")
+
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        if os.name == "nt":
+            if private:
+                from .windows_acl import open_private_file_fd
+                descriptor = open_private_file_fd(target)
+            else:
+                from .windows_acl import open_regular_file_fd
+                descriptor = open_regular_file_fd(target)
+        else:
+            descriptor = os.open(target, flags)
+    except OSError:
+        raise ValueError("key file is unavailable or is a symbolic link") from None
+
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError("key file must be a regular file")
+        if private and os.name != "nt" and metadata.st_mode & 0o077:
+            raise ValueError("private key file permissions must not grant group or other access")
+        if private and os.name == "nt":
+            from .windows_acl import validate_private_file_fd
+            validate_private_file_fd(descriptor)
+        with os.fdopen(descriptor, "rb", closefd=True) as stream:
+            descriptor = -1
+            raw = stream.read(MAX_KEY_FILE_BYTES + 1)
+        if len(raw) > MAX_KEY_FILE_BYTES:
+            raise ValueError(f"key file exceeds the {MAX_KEY_FILE_BYTES}-byte limit")
+        return raw
+    except OSError:
+        raise ValueError("key file could not be read") from None
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
+def _write_exclusive(path: Path, data: bytes, *, private: bool = False) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    if private and os.name == "nt":
+        from .windows_acl import create_private_file_fd
+        descriptor = create_private_file_fd(path)
+    elif private:
+        descriptor = os.open(path, flags, 0o600)
+    else:
+        descriptor = os.open(path, flags, 0o644)
+    try:
+        with os.fdopen(descriptor, "wb", closefd=True) as stream:
+            descriptor = -1
+            written = stream.write(data)
+            if written != len(data):
+                raise OSError("short write while creating key file")
+            stream.flush()
+            os.fsync(stream.fileno())
+    except Exception:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        raise
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
+def _fsync_directory(path: Path) -> None:
+    if os.name == "nt":
+        return
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    descriptor = os.open(path, flags)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def generate_keypair(private_path: str, public_path: str) -> None:
@@ -13,35 +97,37 @@ def generate_keypair(private_path: str, public_path: str) -> None:
     private = Ed25519PrivateKey.generate()
     public = private.public_key()
     private_bytes = private.private_bytes(
-        Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+        Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )
     public_data = public.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
-    created_private = False
+
+    created: list[Path] = []
     try:
-        fd = os.open(private_target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        created_private = True
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(private_bytes)
-        fd = os.open(public_target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(public_data)
+        _write_exclusive(private_target, private_bytes, private=True)
+        created.append(private_target)
+        _write_exclusive(public_target, public_data)
+        created.append(public_target)
+        parents = {path.parent.resolve() for path in created}
+        for parent in parents:
+            _fsync_directory(parent)
     except Exception:
-        if created_private:
+        for path in reversed(created):
             try:
-                private_target.unlink()
+                path.unlink()
             except OSError:
                 pass
         raise
 
 
 def load_private(path: str) -> Ed25519PrivateKey:
-    key = serialization.load_pem_private_key(Path(path).read_bytes(), password=None)
+    key = serialization.load_pem_private_key(_read_key_file(path, private=True), password=None)
     if not isinstance(key, Ed25519PrivateKey):
         raise ValueError("private key must be Ed25519")
     return key
 
 
 def load_public(path: str) -> Ed25519PublicKey:
-    key = serialization.load_pem_public_key(Path(path).read_bytes())
+    key = serialization.load_pem_public_key(_read_key_file(path, private=False))
     if not isinstance(key, Ed25519PublicKey):
         raise ValueError("public key must be Ed25519")
     return key

@@ -1,5 +1,32 @@
 import hashlib
 import json
+import os
+
+def _sign_evidence_without_builder_capture_preflight(events, run_id, private_key_path):
+    from noca_evidence.chain import FORMAT, build_chain, genesis_hash
+    from noca_evidence.signing import fingerprint, load_private, sign_manifest
+
+    private_key = load_private(str(private_key_path))
+    linked = build_chain(run_id, events)
+    genesis = genesis_hash(run_id)
+    final_hash = linked[-1]["event_hash"] if linked else genesis
+    manifest = {
+        "format": FORMAT,
+        "run_id": run_id,
+        "hash_algorithm": "sha256",
+        "signature_algorithm": "ed25519",
+        "event_count": len(linked),
+        "genesis_hash": genesis,
+        "final_hash": final_hash,
+    }
+    return {
+        **manifest,
+        "events": linked,
+        "manifest": manifest,
+        "public_key_fingerprint": fingerprint(private_key.public_key()),
+        "signature": sign_manifest(manifest, private_key),
+    }
+
 
 import pytest
 
@@ -107,11 +134,56 @@ def test_duplicate_json_keys_are_rejected(tmp_path):
     assert any("duplicate object key" in error for error in result["errors"])
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"\n",
+        b"{}\n\n",
+        b"{\xff}\n",
+        b"{}\r\n",
+        b"{}",
+        b"{not-json}\n",
+    ],
+)
+def test_capture_journal_rejects_malformed_framing_and_encoding(tmp_path, raw):
+    path = tmp_path / "malformed.jsonl"
+    path.write_bytes(raw)
+
+    result = verify_capture_journal(path)
+
+    assert result["valid"] is False
+    assert result["errors"]
+
+
 def test_journal_refuses_existing_file_to_avoid_unverified_append(tmp_path):
     path = tmp_path / "capture.jsonl"
     path.write_text("untrusted prior content\n")
     with pytest.raises(FileExistsError):
         CaptureJournal(path, collector_id="collector-test")
+
+def test_capture_journal_verifier_rejects_symbolic_link_paths(tmp_path):
+    source = tmp_path / "source.jsonl"
+    source.write_bytes(b"not a capture journal\n")
+    link = tmp_path / "capture-link.jsonl"
+    try:
+        link.symlink_to(source)
+    except (OSError, NotImplementedError):
+        pytest.skip("symbolic links are unavailable on this platform")
+
+    result = verify_capture_journal(link)
+
+    assert result["valid"] is False
+    assert any("symbolic link" in error for error in result["errors"])
+
+
+def test_capture_journal_verifier_rejects_non_regular_paths(tmp_path):
+    directory = tmp_path / "capture-directory"
+    directory.mkdir()
+
+    result = verify_capture_journal(directory)
+
+    assert result["valid"] is False
+    assert result["errors"]
 
 
 @pytest.mark.parametrize(
@@ -121,18 +193,22 @@ def test_journal_refuses_existing_file_to_avoid_unverified_append(tmp_path):
         {"outcome": "transport_error", "status_code": 503, "response_body": None},
         {"outcome": "response_received", "status_code": 200, "response_body": None},
         {"outcome": "not_attempted", "status_code": None, "response_body": b"unexpected"},
+        {"outcome": "transport_error", "status_code": None, "response_body": b"unexpected"},
+        {"outcome": "not_attempted", "status_code": None, "response_body": None, "request_body": b"not-sent"},
     ],
 )
 def test_invalid_exchange_outcome_combinations_rejected(tmp_path, kwargs):
     journal = CaptureJournal(tmp_path / "capture.jsonl", collector_id="collector-test")
     with pytest.raises(ValueError):
+        options = dict(kwargs)
+        request_body = options.pop("request_body", b"")
         journal.append_exchange(
             capture_type="controller_exchange",
             boundary="controller",
             method="POST",
             path="/execute",
-            request_body=b"",
-            **kwargs,
+            request_body=request_body,
+            **options,
         )
 
 
@@ -177,6 +253,7 @@ def test_capture_journal_exports_to_signed_evidence(tmp_path):
     result = verify_evidence(package, str(public_key))
     assert result["valid"] is True
     assert result["source_authenticity"] == "not_established"
+    assert result["capture_journal_status"] == "verified"
     assert source["capture_record_count"] == 1
     assert events[0]["event_type"] == "host_capture_journal_header"
     assert events[1]["payload"]["collector_record"]["event"]["provenance"] == "observed"
@@ -359,3 +436,746 @@ def test_capture_journal_accepts_streamed_body_digests(tmp_path):
     assert record['event']['response_sha256'] == hashlib.sha256(b'response-stream').hexdigest()
     assert record['event']['response_bytes'] == len(b'response-stream')
     assert verify_capture_journal(path)['valid'] is True
+
+def test_verifier_rejects_semantically_invalid_outcome_even_with_recomputed_chain(tmp_path):
+    from noca_evidence.collector import _event_hash
+
+    path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(path, collector_id="collector-semantic-test")
+    record = journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="controller",
+        method="POST",
+        path="/execute",
+        request_body=b"request",
+        response_body=b"response",
+        outcome="response_received",
+        status_code=200,
+    )
+    record["event"]["outcome"] = "transport_error"
+    record["event"]["http_status"] = None
+    record["record_hash"] = _event_hash(
+        record["collector_id"],
+        record["sequence"],
+        record["previous_hash"],
+        record["event"],
+    )
+    path.write_text(json.dumps(record) + "\n")
+    result = verify_capture_journal(path)
+    assert result["valid"] is False
+    assert any("transport_error" in error for error in result["errors"])
+
+
+def test_package_builder_and_verifier_reject_rehashed_but_semantically_invalid_capture(tmp_path):
+    from noca_evidence.collector import normalize_capture_journal, _event_hash
+    from noca_evidence.core import create_evidence, verify_evidence
+    from noca_evidence.signing import generate_keypair
+
+    journal_path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="collector-semantic-package-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="terminal-controller",
+        method="POST",
+        path="/execute",
+        request_body=b"command",
+        response_body=b"completed",
+        outcome="response_received",
+        status_code=200,
+    )
+    run_id, events, _ = normalize_capture_journal(journal_path)
+    record = events[1]["payload"]["collector_record"]
+    event = record["event"]
+    event["outcome"] = "transport_error"
+    event["http_status"] = None
+    record["record_hash"] = _event_hash(
+        record["collector_id"], record["sequence"], record["previous_hash"], event
+    )
+    events[0]["payload"]["journal_final_hash"] = record["record_hash"]
+
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    generate_keypair(str(private_key), str(public_key))
+    with pytest.raises(ValueError, match="transport_error"):
+        create_evidence(events, run_id, str(private_key))
+
+    # Exercise the independent verifier with a valid outer signature around
+    # an intentionally invalid nested collector record. This bypasses the
+    # package builder's new pre-signing capture validation.
+    package = _sign_evidence_without_builder_capture_preflight(events, run_id, private_key)
+    result = verify_evidence(package, str(public_key))
+    assert result["valid"] is False
+    assert result["capture_journal_status"] == "invalid"
+    assert any("transport_error" in error for error in result["errors"])
+
+
+def test_package_builder_and_verifier_reject_host_capture_hash_mismatch(tmp_path):
+    from noca_evidence.collector import normalize_capture_journal
+    from noca_evidence.core import create_evidence, verify_evidence
+    from noca_evidence.signing import generate_keypair
+
+    journal_path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="collector-hash-package-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="browser-controller",
+        method="GET",
+        path="/",
+        request_body=None,
+        response_body=b"page",
+        outcome="response_received",
+        status_code=200,
+    )
+    run_id, events, _ = normalize_capture_journal(journal_path)
+    events[1]["payload"]["collector_record"]["event"]["response_bytes"] = 999
+
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    generate_keypair(str(private_key), str(public_key))
+    with pytest.raises(ValueError, match="hash mismatch"):
+        create_evidence(events, run_id, str(private_key))
+
+    package = _sign_evidence_without_builder_capture_preflight(events, run_id, private_key)
+    result = verify_evidence(package, str(public_key))
+    assert result["valid"] is False
+    assert result["capture_journal_status"] == "invalid"
+    assert any("hash mismatch" in error for error in result["errors"])
+
+
+def test_two_independent_host_journals_combine_and_verify_in_one_signed_package(tmp_path):
+    from noca_evidence.collector import normalize_capture_journals
+    from noca_evidence.core import create_evidence, verify_evidence
+    from noca_evidence.signing import generate_keypair
+
+    first_path = tmp_path / "model-capture.jsonl"
+    second_path = tmp_path / "controller-capture.jsonl"
+    first = CaptureJournal(first_path, collector_id="model-host-collector")
+    second = CaptureJournal(second_path, collector_id="target-vm-collector")
+    first.append_exchange(
+        capture_type="model_exchange",
+        boundary="noca-model-router",
+        method="POST",
+        path="/v1/chat/completions",
+        request_body=b'{"prompt":"private model prompt"}',
+        response_body=b'{"answer":"private model response"}',
+        outcome="response_received",
+        status_code=200,
+    )
+    second.append_exchange(
+        capture_type="controller_exchange",
+        boundary="computer-controller",
+        method="POST",
+        path="/computer/actions/click",
+        request_body=b'{"target":"button-1"}',
+        response_body=b'{"ok":true}',
+        outcome="response_received",
+        status_code=200,
+    )
+
+    run_id, events, source = normalize_capture_journals(
+        [first_path, second_path], run_id="noca-task-multi-host"
+    )
+    assert run_id == "noca-task-multi-host"
+    assert source["journal_count"] == 2
+    assert source["capture_record_count"] == 2
+    assert [event["payload"]["collector_id"] for event in events if event["event_type"] == "host_capture_journal_header"] == [
+        "model-host-collector", "target-vm-collector"
+    ]
+
+    private_key = tmp_path / "private.pem"
+    public_key = tmp_path / "public.pem"
+    generate_keypair(str(private_key), str(public_key))
+    package = create_evidence(events, run_id, str(private_key))
+    result = verify_evidence(package, str(public_key))
+    assert result["valid"] is True
+    assert result["capture_journal_status"] == "verified"
+    raw_package = json.dumps(package).encode()
+    assert b"private model prompt" not in raw_package
+    assert b"private model response" not in raw_package
+
+
+def test_multiple_capture_journals_require_explicit_run_id(tmp_path):
+    from noca_evidence.collector import normalize_capture_journals
+
+    paths = []
+    for index in range(2):
+        path = tmp_path / f"capture-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id=f"collector-{index}")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        paths.append(path)
+    with pytest.raises(ValueError, match="run_id is required"):
+        normalize_capture_journals(paths)
+
+
+def test_multiple_capture_journals_reject_duplicate_collector_ids(tmp_path):
+    from noca_evidence.collector import normalize_capture_journals
+
+    paths = []
+    for index in range(2):
+        path = tmp_path / f"same-collector-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id="duplicated-collector-id")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        paths.append(path)
+    with pytest.raises(ValueError, match="distinct collector_id"):
+        normalize_capture_journals(paths, run_id="noca-task-duplicate")
+
+
+def test_incomplete_response_requires_http_status_and_response_digest(tmp_path):
+    journal = CaptureJournal(
+        tmp_path / "invalid-incomplete.jsonl",
+        collector_id="collector-invalid-incomplete-test",
+    )
+    with pytest.raises(ValueError, match="response_incomplete requires an HTTP status"):
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="browser-controller",
+            method="GET",
+            path="/",
+            request_body=None,
+            response_body=b"partial",
+            outcome="response_incomplete",
+        )
+    with pytest.raises(ValueError, match="response_incomplete requires response_body"):
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="browser-controller",
+            method="GET",
+            path="/",
+            request_body=None,
+            response_body=None,
+            outcome="response_incomplete",
+            status_code=200,
+        )
+
+
+def test_capture_journal_writer_enforces_size_limit_without_poisoning_writer(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+
+    path = tmp_path / "bounded-journal.jsonl"
+    journal = CaptureJournal(path, collector_id="bounded-writer-test")
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNAL_BYTES", 1)
+    options = dict(
+        capture_type="controller_exchange",
+        boundary="terminal-controller",
+        method="POST",
+        path="/command/execute",
+        request_body=b"command",
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    with pytest.raises(ValueError, match="capture journal exceeds"):
+        journal.append_exchange(**options)
+    assert path.stat().st_size == 0
+
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNAL_BYTES", 1024 * 1024)
+    journal.append_exchange(**options)
+    assert verify_capture_journal(path)["valid"] is True
+
+
+def test_capture_journal_reader_rejects_oversized_files(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+
+    path = tmp_path / "oversized-capture.jsonl"
+    path.write_bytes(b"x" * 33)
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNAL_BYTES", 32)
+    result = verify_capture_journal(path)
+    assert result["valid"] is False
+    assert "32-byte limit" in result["errors"][0]
+
+
+def test_capture_package_enforces_aggregate_journal_bytes(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+    from noca_evidence.collector import normalize_capture_journals
+
+    paths = []
+    for index in range(2):
+        path = tmp_path / f"aggregate-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id=f"aggregate-collector-{index}")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="browser-controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        paths.append(path)
+    total_bytes = sum(path.stat().st_size for path in paths)
+    monkeypatch.setattr(collector, "MAX_CAPTURE_TOTAL_BYTES", total_bytes - 1)
+    with pytest.raises(ValueError, match="aggregate limit"):
+        normalize_capture_journals(paths, run_id="noca-task-aggregate")
+
+
+def test_capture_package_enforces_aggregate_record_count(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+    from noca_evidence.collector import normalize_capture_journals
+
+    paths = []
+    for index in range(2):
+        path = tmp_path / f"records-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id=f"records-collector-{index}")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="computer-controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        paths.append(path)
+    monkeypatch.setattr(collector, "MAX_CAPTURE_RECORDS", 1)
+    with pytest.raises(ValueError, match="record aggregate limit"):
+        normalize_capture_journals(paths, run_id="noca-task-records")
+
+
+def test_package_builder_refuses_embedded_capture_group_over_journal_limit(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+    from noca_evidence.collector import normalize_capture_journal
+    from noca_evidence.core import create_evidence
+    from noca_evidence.signing import generate_keypair
+
+    path = tmp_path / "embedded-over-limit.jsonl"
+    journal = CaptureJournal(path, collector_id="embedded-limit-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="terminal-controller",
+        method="POST",
+        path="/command/execute",
+        request_body=b"command",
+        response_body=b"completed",
+        outcome="response_received",
+        status_code=200,
+    )
+    run_id, events, _ = normalize_capture_journal(path)
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    generate_keypair(str(private), str(public))
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNAL_BYTES", 32)
+    with pytest.raises(ValueError, match="embedded host capture evidence failed validation"):
+        create_evidence(events, run_id, str(private))
+
+
+def test_embedded_capture_verifier_enforces_aggregate_record_limit(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+    from noca_evidence.collector import normalize_capture_journals, verify_embedded_capture_events
+
+    paths = []
+    for index in range(2):
+        path = tmp_path / f"embedded-count-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id=f"embedded-count-{index}")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="browser-controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        paths.append(path)
+    _, events, _ = normalize_capture_journals(paths, run_id="noca-task-embedded-count")
+    monkeypatch.setattr(collector, "MAX_CAPTURE_RECORDS", 1)
+    status, errors = verify_embedded_capture_events([
+        {"event": event} for event in events
+    ])
+    assert status == "invalid"
+    assert any("record aggregate limit" in error for error in errors)
+
+
+
+def test_embedded_capture_verifier_enforces_collector_group_limit(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+    from noca_evidence.collector import normalize_capture_journals, verify_embedded_capture_events
+    from noca_evidence.core import create_evidence, verify_evidence
+    from noca_evidence.signing import generate_keypair
+
+    run_id = "noca-task-collector-group-limit"
+    source_events = []
+    journal_paths = []
+    for index in range(2):
+        path = tmp_path / f"collector-group-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id=f"collector-group-{index}")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="computer-controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        journal_paths.append(path)
+
+    _, source_events, _ = normalize_capture_journals(journal_paths, run_id=run_id)
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    generate_keypair(str(private), str(public))
+    package = create_evidence(source_events, run_id, str(private))
+
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNALS", 1)
+    status, errors = verify_embedded_capture_events(package["events"])
+    assert status == "invalid"
+    assert any("collector limit" in error for error in errors)
+
+    verification = verify_evidence(package, str(public))
+    assert verification["valid"] is False
+    assert any("collector limit" in error for error in verification["errors"])
+
+
+def test_embedded_capture_verifier_enforces_maximum_collector_groups(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+    from noca_evidence.collector import normalize_capture_journals, verify_embedded_capture_events
+
+    paths = []
+    for index in range(33):
+        path = tmp_path / f"group-{index}.jsonl"
+        journal = CaptureJournal(path, collector_id=f"group-collector-{index}")
+        journal.append_exchange(
+            capture_type="controller_exchange",
+            boundary="computer-controller",
+            method="GET",
+            path="/health",
+            request_body=None,
+            response_body=b"ok",
+            outcome="response_received",
+            status_code=200,
+        )
+        paths.append(path)
+
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNALS", 33)
+    _, events, _ = normalize_capture_journals(paths, run_id="noca-task-too-many-groups")
+    monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNALS", 32)
+    status, errors = verify_embedded_capture_events([
+        {"event": event} for event in events
+    ])
+    assert status == "invalid"
+    assert any("32-group limit" in error for error in errors)
+
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "2026-12-21T12:34:56Z",
+        "2026-12-21T12:34:56.123456789+02:00",
+        "2026-12-21T12:34:56.12345678901234567890Z",
+        "2026-12-21T12:34:56-05:30",
+        "2026-12-21T12:34:56+23:59",
+        "0000-02-29T12:34:56Z",
+    ],
+)
+def test_capture_event_accepts_rfc3339_timestamps(tmp_path, timestamp):
+    from noca_evidence.collector import _validate_capture_event
+
+    path = tmp_path / "timestamp.jsonl"
+    journal = CaptureJournal(path, collector_id="timestamp-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="browser-controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    event = json.loads(path.read_text())["event"]
+    event["observed_at"] = timestamp
+
+    _validate_capture_event(event)
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "2026-12-21 12:34:56+00:00",
+        "2026-12-21T12:34:56",
+        "2026-12-21t12:34:56z",
+        "2026-12-21T12:34:56+0000",
+        "2026-12-21T12:34:56+24:00",
+        "2026-12-21T12:34:56+23:60",
+        "2026-02-30T12:34:56Z",
+        "0000-02-30T12:34:56Z",
+    ],
+)
+def test_capture_event_rejects_non_rfc3339_timestamp_forms(tmp_path, timestamp):
+    from noca_evidence.collector import _validate_capture_event
+
+    path = tmp_path / "timestamp-invalid.jsonl"
+    journal = CaptureJournal(path, collector_id="timestamp-invalid-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="browser-controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    event = json.loads(path.read_text())["event"]
+    event["observed_at"] = timestamp
+
+    with pytest.raises(ValueError, match="RFC 3339"):
+        _validate_capture_event(event)
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ("malformed", "has an invalid payload"),
+        ({"collector_record": []}, "record is not an object"),
+    ],
+)
+def test_embedded_capture_counts_malformed_observations_consistently(
+    tmp_path, payload, expected
+):
+    from noca_evidence.collector import (
+        normalize_capture_journal,
+        verify_embedded_capture_events,
+    )
+
+    path = tmp_path / "malformed-observation.jsonl"
+    journal = CaptureJournal(path, collector_id="malformed-observation-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="computer-controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    _, events, _ = normalize_capture_journal(path)
+    events[1]["payload"] = payload
+
+    status, errors = verify_embedded_capture_events(events)
+
+    assert status == "invalid"
+    assert any(expected in error for error in errors)
+    assert not any("record_count does not match observations" in error for error in errors)
+
+
+def test_embedded_capture_observation_after_malformed_header_is_orphaned(tmp_path):
+    from noca_evidence.collector import (
+        normalize_capture_journal,
+        verify_embedded_capture_events,
+    )
+
+    path = tmp_path / "malformed-header.jsonl"
+    journal = CaptureJournal(path, collector_id="malformed-header-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="computer-controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    _, events, _ = normalize_capture_journal(path)
+    events[0]["payload"] = "malformed"
+
+    status, errors = verify_embedded_capture_events(events)
+
+    assert status == "invalid"
+    assert any("without a group header" in error for error in errors)
+
+
+def test_embedded_capture_journal_limit_reports_once_for_malformed_headers():
+    from noca_evidence.collector import verify_embedded_capture_events
+    from noca_evidence.limits import MAX_CAPTURE_JOURNALS
+
+    events = [
+        {
+            "event": {
+                "event_type": "host_capture_journal_header",
+                "payload": "malformed",
+            },
+        }
+        for _ in range(MAX_CAPTURE_JOURNALS + 1)
+    ]
+
+    status, errors = verify_embedded_capture_events(events)
+
+    assert status == "invalid"
+    limit_errors = [error for error in errors if "collector limit" in error]
+    assert len(limit_errors) == 1
+
+
+def test_embedded_capture_aggregate_limit_counts_malformed_observations():
+    from noca_evidence.collector import verify_embedded_capture_events
+    from noca_evidence.limits import MAX_CAPTURE_RECORDS
+
+    collector_id = "aggregate-malformed-observations"
+    events = [{
+        "event": {
+            "event_type": "host_capture_journal_header",
+            "payload": {
+                "journal_format": "noca-host-capture/0.1",
+                "collector_id": collector_id,
+                "record_count": MAX_CAPTURE_RECORDS + 1,
+                "journal_final_hash": "0" * 64,
+                "journal_integrity": "verified",
+                "collector_authenticity": "not_established",
+                "payload_retention": "digest_only",
+            },
+        },
+    }]
+    events.extend(
+        {
+            "event": {
+                "event_type": "host_capture_observation",
+                "payload": "malformed",
+            },
+        }
+        for _ in range(MAX_CAPTURE_RECORDS + 1)
+    )
+
+    status, errors = verify_embedded_capture_events(events)
+
+    assert status == "invalid"
+    aggregate_errors = [error for error in errors if "aggregate limit" in error]
+    assert len(aggregate_errors) == 1
+
+
+def test_capture_integer_fields_match_go_signed_64_bit_range(tmp_path):
+    from noca_evidence.collector import (
+        BodyDigest,
+        MAX_CAPTURE_INTEGER,
+        _validate_capture_event,
+    )
+
+    path = tmp_path / "int64-capture.jsonl"
+    journal = CaptureJournal(path, collector_id="int64-capture-test")
+    record = journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="computer-controller",
+        method="GET",
+        path="/health",
+        request_body=b"request",
+        response_body=b"response",
+        outcome="response_received",
+        status_code=200,
+    )
+    event = dict(record["event"])
+
+    assert BodyDigest("0" * 64, MAX_CAPTURE_INTEGER).byte_count == MAX_CAPTURE_INTEGER
+    with pytest.raises(ValueError):
+        BodyDigest("0" * 64, MAX_CAPTURE_INTEGER + 1)
+
+    for field in ("request_bytes", "response_bytes", "elapsed_ns"):
+        valid = dict(event)
+        valid[field] = MAX_CAPTURE_INTEGER
+        _validate_capture_event(valid)
+
+        invalid = dict(event)
+        invalid[field] = MAX_CAPTURE_INTEGER + 1
+        with pytest.raises(ValueError):
+            _validate_capture_event(invalid)
+
+
+def test_capture_journal_reports_missing_file_as_invalid_result(tmp_path):
+    path = tmp_path / "missing.jsonl"
+
+    result = verify_capture_journal(path)
+
+    assert result["valid"] is False
+    assert result["record_count"] == 0
+    assert result["errors"]
+    assert "missing.jsonl" in result["errors"][0]
+
+@pytest.mark.parametrize(
+    ("mutation", "expected_fragment"),
+    [
+        ("empty_group", "contains no observations"),
+        ("invalid_observation_payload", "invalid payload"),
+        ("orphan_observation", "without a group header"),
+    ],
+)
+def test_embedded_capture_rejects_malformed_group_boundaries(
+    tmp_path, mutation, expected_fragment
+):
+    from noca_evidence.collector import (
+        normalize_capture_journal,
+        verify_embedded_capture_events,
+    )
+
+    path = tmp_path / f"{mutation}.jsonl"
+    journal = CaptureJournal(path, collector_id=f"boundary-{mutation}")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="computer-controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    _, events, _ = normalize_capture_journal(path)
+    wrapped = [{"event": event} for event in events]
+
+    if mutation == "empty_group":
+        wrapped = wrapped[:1]
+    elif mutation == "invalid_observation_payload":
+        wrapped[1]["event"]["payload"] = {"unexpected": True}
+    else:
+        wrapped = wrapped[1:]
+
+    status, errors = verify_embedded_capture_events(wrapped)
+
+    assert status == "invalid"
+    assert any(expected_fragment in error for error in errors)
+
+
+
+def test_capture_journal_reports_unreadable_directory_as_invalid_result(tmp_path):
+    path = tmp_path / "not-a-file"
+    path.mkdir()
+
+    result = verify_capture_journal(path)
+
+    assert result["valid"] is False
+    assert result["record_count"] == 0
+    assert result["errors"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle-level reparse-point check")
+def test_windows_regular_file_open_rejects_symbolic_links(tmp_path):
+    from noca_evidence.windows_acl import open_regular_file_fd
+
+    source = tmp_path / "source.jsonl"
+    source.write_bytes(b"capture data")
+    link = tmp_path / "capture-link.jsonl"
+    try:
+        link.symlink_to(source)
+    except (OSError, NotImplementedError):
+        pytest.skip("symbolic links are unavailable on this Windows runner")
+
+    with pytest.raises(ValueError, match="regular non-reparse file"):
+        open_regular_file_fd(link)
