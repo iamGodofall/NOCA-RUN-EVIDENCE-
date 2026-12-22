@@ -587,6 +587,29 @@ def _route_for(config: CaptureProxyConfig, request_path: str) -> ProxyRoute | No
     return None
 
 
+def _resolve_upstream_address(host: str, port: int, *, allow_loopback: bool) -> str:
+    """Resolve once, reject forbidden address classes, and return a pinned IP."""
+    try:
+        records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        raise OSError("upstream hostname resolution failed") from None
+    addresses = list(dict.fromkeys(record[4][0] for record in records))
+    if not addresses:
+        raise OSError("upstream hostname resolved to no stream addresses")
+    for address in addresses:
+        try:
+            parsed_address = ipaddress.ip_address(address)
+        except ValueError:
+            raise OSError("upstream hostname returned an invalid address") from None
+        if allow_loopback:
+            permitted = parsed_address.is_loopback
+        else:
+            permitted = parsed_address.is_global
+        if not permitted:
+            raise OSError("upstream hostname resolved outside its permitted address scope")
+    return addresses[0]
+
+
 def _upstream_target(route: ProxyRoute, request_path: str, query: str) -> tuple[str, int | None, bool, str]:
     parsed = urlsplit(route.upstream_url)
     route_path = request_path[len(route.prefix):] if route.strip_prefix else request_path
@@ -934,6 +957,14 @@ def create_capture_proxy_server(
                 host, port, is_https, target = _upstream_target(route, request_path, query)
                 parsed_upstream = urlsplit(route.upstream_url)
                 effective_port = port or (443 if is_https else 80)
+                if route.connect_host:
+                    # Explicit loopback pinning is reserved for controlled local
+                    # TLS deployments and tests with a separately configured SNI.
+                    resolved_address = route.connect_host
+                else:
+                    resolved_address = _resolve_upstream_address(
+                        host, effective_port, allow_loopback=not is_https
+                    )
                 if is_https:
                     tls_context = ssl.create_default_context(
                         cafile=str(route.tls_ca_file) if route.tls_ca_file else None
@@ -944,13 +975,12 @@ def create_capture_proxy_server(
                         effective_port,
                         context=tls_context,
                         timeout=config.timeout_seconds,
-                        connect_host=route.connect_host,
+                        connect_host=resolved_address,
                         server_hostname=route.tls_server_name,
                     )
                 else:
-                    connection_host = route.connect_host or host
                     connection = http.client.HTTPConnection(
-                        connection_host, effective_port, timeout=config.timeout_seconds
+                        resolved_address, effective_port, timeout=config.timeout_seconds
                     )
 
                 incoming_connection_tokens = {
