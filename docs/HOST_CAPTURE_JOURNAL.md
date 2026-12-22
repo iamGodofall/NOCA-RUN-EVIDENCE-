@@ -62,11 +62,16 @@ operator-controlled directories with restrictive access.
 
 Each record has a collector-local sequence and a domain-separated SHA-256
 chain. The journal uses strict LF-only JSONL framing. CR and CRLF separators
-are rejected to avoid ambiguous record boundaries. Appends are serialized
-among threads using one journal object, flushed and fsynced. Use one writer
-process per journal file. Existing non-empty files are deliberately refused.
-Automatic append/recovery is not implemented, so a possibly truncated or
-attacker-modified journal cannot silently become a trusted continuation.
+are rejected to avoid ambiguous record boundaries. Appends are serialized among threads using one journal object,
+flushed and fsynced. The writer creates the file exclusively, records its
+device/inode/mode identity and expected byte length, then checks both the open
+descriptor and non-following path identity before and after each append.
+Replaced paths, symlinks, non-regular files, permission changes and
+out-of-band size changes poison the writer and prevent further appends. Use
+one writer process per journal file. Existing non-empty files are deliberately
+refused. Automatic append/recovery is not implemented, so a possibly
+truncated or attacker-modified journal cannot silently become a trusted
+continuation.
 
 ## Verify and package one journal
 
