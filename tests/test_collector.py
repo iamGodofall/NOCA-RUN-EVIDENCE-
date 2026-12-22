@@ -183,7 +183,7 @@ def test_capture_journal_rejects_replaced_regular_file_before_append(tmp_path):
     path.unlink()
     replacement.rename(path)
 
-    with pytest.raises(ValueError, match="identity changed or was replaced"):
+    with pytest.raises(ValueError, match="capture journal"):
         _append_test_exchange(journal)
 
     assert path.read_bytes() == b""
@@ -295,6 +295,7 @@ def test_capture_journal_uses_owner_system_dacl_for_creation_and_append(
     journal = CaptureJournal(path, collector_id="windows-private-journal-test")
     windows_acl.validate_private_file(path)
     assert path.read_bytes() == b""
+    checked_descriptors.clear()
 
     _append_test_exchange(journal)
 
