@@ -46,6 +46,19 @@ A Python-generated capture record fixture is included under `testdata` to
 check cross-language compatibility.
 
 
+## Input file boundary
+
+The verifier accepts evidence and public-key inputs only as regular files.
+On Linux and macOS, it opens the final path component with no-follow and
+non-blocking flags. On Windows, it opens the final component with
+`FILE_FLAG_OPEN_REPARSE_POINT` and rejects reparse points. Directories,
+FIFOs and other non-regular inputs are rejected before their contents are
+read. The verifier also checks file identity, size and modification time
+across the read to detect replacement or mutation.
+
+These controls cover the final path component. Parent directories remain an
+operator trust assumption and should be protected from untrusted modification.
+
 ## Native CLI smoke test
 
 After building the executable from the repository root, run the shared
