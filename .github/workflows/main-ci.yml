@@ -448,7 +448,7 @@ jobs:
             changelog_header="$(grep -m1 -E '^## [0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md || true)"
             release_tag="v${version}"
 
-            if [[ "$changelog_header" == "## $version (unreleased)" ]]; then
+            if grep -qi 'unreleased' <<< "$changelog_header"; then
               echo "Release skipped: CHANGELOG.md still marks $version as unreleased."
               echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
               echo "publish=false" >> "$GITHUB_OUTPUT"
