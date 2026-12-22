@@ -53,6 +53,13 @@ The journal strips query strings and fragments from paths. Callers should
 still use route templates and must not place secrets in path segments, labels
 or correlation IDs.
 
+On Windows, journal verification and artifact snapshot reads open the final
+path component with `FILE_FLAG_OPEN_REPARSE_POINT` and inspect the resulting
+file handle. Reparse points and directories are rejected before bytes are
+read. This check does not establish trust in parent directories or prevent a
+privileged actor from changing the directory tree. Keep evidence paths inside
+operator-controlled directories with restrictive access.
+
 Each record has a collector-local sequence and a domain-separated SHA-256
 chain. The journal uses strict LF-only JSONL framing. CR and CRLF separators
 are rejected to avoid ambiguous record boundaries. Appends are serialized
