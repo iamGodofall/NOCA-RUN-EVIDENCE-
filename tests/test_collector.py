@@ -161,6 +161,119 @@ def test_journal_refuses_existing_file_to_avoid_unverified_append(tmp_path):
     with pytest.raises(FileExistsError):
         CaptureJournal(path, collector_id="collector-test")
 
+def _append_test_exchange(journal):
+    return journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="test-controller",
+        method="POST",
+        path="/execute",
+        request_body=b"request",
+        response_body=b"response",
+        outcome="response_received",
+        status_code=200,
+    )
+
+
+def test_capture_journal_rejects_replaced_regular_file_before_append(tmp_path):
+    path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(path, collector_id="collector-identity-test")
+    replacement = tmp_path / "replacement.jsonl"
+    replacement.write_bytes(b"")
+
+    path.unlink()
+    replacement.rename(path)
+
+    with pytest.raises(ValueError, match="identity changed or was replaced"):
+        _append_test_exchange(journal)
+
+    assert path.read_bytes() == b""
+    with pytest.raises(RuntimeError, match="poisoned"):
+        _append_test_exchange(journal)
+
+
+def test_capture_journal_rejects_symlink_replacement_without_writing_target(tmp_path):
+    path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(path, collector_id="collector-symlink-replacement-test")
+    target = tmp_path / "target.jsonl"
+    target.write_bytes(b"target must remain unchanged")
+
+    path.unlink()
+    try:
+        path.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("symbolic link creation is unavailable")
+
+    with pytest.raises(ValueError, match="capture journal"):
+        _append_test_exchange(journal)
+
+    assert target.read_bytes() == b"target must remain unchanged"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX owner-only mode validation")
+def test_capture_journal_rejects_permissions_broadened_after_creation(tmp_path):
+    path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(path, collector_id="collector-permission-change-test")
+    path.chmod(0o640)
+
+    with pytest.raises(ValueError, match="identity changed or was replaced"):
+        _append_test_exchange(journal)
+
+
+def test_capture_journal_rejects_external_size_change_before_append(tmp_path):
+    path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(path, collector_id="collector-size-change-test")
+    _append_test_exchange(journal)
+    with path.open("ab") as stream:
+        stream.write(b"external modification\n")
+
+    with pytest.raises(ValueError, match="size changed outside this writer"):
+        _append_test_exchange(journal)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFO creation is unavailable")
+def test_capture_journal_rejects_fifo_replacement_without_blocking(tmp_path):
+    path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(path, collector_id="collector-fifo-replacement-test")
+    path.unlink()
+    try:
+        os.mkfifo(path, 0o600)
+    except (OSError, NotImplementedError):
+        pytest.skip("FIFO creation is unavailable")
+
+    with pytest.raises(ValueError, match="capture journal"):
+        _append_test_exchange(journal)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Replacing an open file path is POSIX-specific")
+def test_capture_journal_detects_path_replacement_during_append(tmp_path, monkeypatch):
+    from pathlib import Path
+    import noca_evidence.collector as collector
+
+    path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(path, collector_id="collector-mid-append-replacement-test")
+    replacement = tmp_path / "replacement.jsonl"
+    replacement.write_bytes(b"")
+    original_stat = os.stat
+    calls = 0
+
+    def replace_before_post_write_path_check(target, *args, **kwargs):
+        nonlocal calls
+        if Path(target) == path and kwargs.get("follow_symlinks") is False:
+            calls += 1
+            if calls == 2:
+                path.unlink()
+                replacement.rename(path)
+        return original_stat(target, *args, **kwargs)
+
+    monkeypatch.setattr(collector.os, "stat", replace_before_post_write_path_check)
+
+    with pytest.raises(ValueError, match="identity changed or was replaced"):
+        _append_test_exchange(journal)
+
+    assert calls == 2
+    assert path.read_bytes() == b""
+
+
 def test_capture_journal_verifier_rejects_symbolic_link_paths(tmp_path):
     source = tmp_path / "source.jsonl"
     source.write_bytes(b"not a capture journal\n")

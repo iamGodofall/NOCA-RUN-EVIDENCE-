@@ -186,6 +186,9 @@ correlation mechanism is present.
   independently.
 - Each host journal has its own collector ID, local sequence, genesis hash
   and final hash.
+- Capture journal writers bind appends to the original regular-file identity,
+  reject symlink/non-regular replacements, and enforce the expected file size
+  before and after each fsynced append.
 - Nested journals are validated by two separate implementations.
 - Raw HTTP payloads and authorization headers are not persisted by the
   gateway.

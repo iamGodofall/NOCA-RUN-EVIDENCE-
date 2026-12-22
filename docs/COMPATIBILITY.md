@@ -4,47 +4,53 @@ Last reviewed: 2026-12-22. This matrix separates source-level compatibility,
 synthetic tests and live deployment validation. Passing unit tests are not
 equivalent to a live NOCA installation test.
 
-## Mainline validation snapshot after PR #2 promotion
+## Mainline validation snapshot after PR #6 promotion
 
 Main is at commit
-`517729cdc20c43cc88903880906ae3b76851cc5e` (2026-12-22), including
-signing-key read hardening, deterministic release SBOM identity, creator
-attribution, Windows disk-file handle validation, the PR/release workflow split,
-and CodeQL action v4.39.7.
+`e5e5aa8cb165c6523b28628c69c091a164d12aba` (2026-12-22), including
+signing-key read hardening, Windows disk-file handle checks, Windows key-read
+handle-level ChangeTime checks, creator attribution, the PR/release workflow
+split, and CodeQL action v4.39.7.
 
-- [Main CI run 51006575900](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51006575900):
-  Python 3.11–3.15, native Windows, native Apple Silicon macOS 26, independent
-  Go verification, dependency auditing, distribution build and clean install
-  all passed. Signed release provenance and CycloneDX SBOM attestations were
-  uploaded and verified.
-- [Main CodeQL run 51006575706](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51006575706):
+- [Main CI run 51009182480](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51009182480),
+  attempt 2: Python 3.11–3.15, native Windows, native Apple Silicon macOS 26,
+  independent Go verification, dependency auditing, distribution packaging,
+  clean installation and both release attestation verification steps passed.
+- [Main CodeQL run 51009182670](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51009182670):
+  Python and Go analyses passed.
+- [PR #6 Quality run 51008334719](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51008334719):
+  Python 3.11–3.15, native Windows, native macOS 15 Intel, Go verification,
+  dependency auditing, creator metadata, clean wheel installation, five
+  cross-platform Go verifier builds, Python-to-Go end-to-end verification,
+  CycloneDX 1.6 SBOM validation, deterministic serial number and checksums
+  passed.
+- [PR #6 CodeQL run 51008334745](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51008334745):
   Python and Go analyses passed.
 - [PR #5 Quality run 51003001016](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51003001016):
-  Python 3.11–3.15, native Windows, native macOS 15 Intel, independent Go
-  verification, dependency audit and distribution packaging/installation
-  passed.
+  Python 3.11–3.15, native Windows, native macOS 15 Intel, Go verification,
+  dependency audit and distribution packaging/installation passed.
 - [PR #5 CodeQL run 51003001090](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51003001090):
   Python and Go analyses passed.
 - [PR #2 Quality run 51004977085](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51004977085):
-  Python 3.11–3.15, native Windows, native macOS 15 Intel, independent Go
-  verification, dependency audit and distribution packaging/installation
-  passed.
+  Python 3.11–3.15, native Windows, native macOS 15 Intel, Go verification,
+  dependency audit and distribution packaging/installation passed.
 - [PR #2 CodeQL run 51004977040](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51004977040):
   Python and Go analyses passed.
 
 Signed mainline attestations for commit
-`517729cdc20c43cc88903880906ae3b76851cc5e`:
+`e5e5aa8cb165c6523b28628c69c091a164d12aba`:
 
-- [SLSA build provenance](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/attestations/85050348)
-- [CycloneDX SBOM attestation](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/attestations/85050361)
+- [SLSA build provenance](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/attestations/85061257)
+- [CycloneDX SBOM attestation](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/attestations/85061274)
 
 Pull-request Quality uses the macOS 15 Intel runner for native macOS
 compatibility. Main CI retains `macos-latest` on Apple Silicon macOS 26, so
 release validation continues to exercise the ARM64 platform.
 
 The project remains experimental. Live Native, Codex and Lite rehearsals,
-real router/controller capture, authenticated approval capture, bypass tests,
-separate-host verification and independent security review remain open.
+real router/controller traffic capture, authenticated approval capture,
+OpenShell/firewall bypass tests, separate-host verification and independent
+security review remain open.
 
 ## Historical engineering-branch validation snapshot (2026-12-21)
 
