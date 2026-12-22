@@ -419,10 +419,14 @@ def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
     target = Path(path)
     if target.is_symlink():
         raise ValueError("capture journal path is a symbolic link")
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        descriptor = os.open(target, flags)
-    except OSError:
+        if os.name == "nt":
+            from .windows_acl import open_regular_file_fd
+            descriptor = open_regular_file_fd(target)
+        else:
+            flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            descriptor = os.open(target, flags)
+    except (OSError, ValueError):
         raise ValueError(
             f"capture journal {target.name!r} is unavailable or is a symbolic link"
         ) from None
