@@ -601,6 +601,21 @@ def _upstream_target(route: ProxyRoute, request_path: str, query: str) -> tuple[
     return parsed.hostname or "", parsed.port, parsed.scheme == "https", path
 
 
+def _parse_upstream_content_length(values: list[str]) -> int | None:
+    """Parse the upstream framing length using HTTP's strict 1*DIGIT grammar."""
+    if not values:
+        return None
+    if len(values) != 1:
+        raise http.client.HTTPException("ambiguous upstream Content-Length")
+    raw_value = values[0].strip()
+    if not raw_value.isascii() or not raw_value.isdigit():
+        raise http.client.HTTPException("invalid upstream Content-Length")
+    try:
+        return int(raw_value, 10)
+    except ValueError:
+        raise http.client.HTTPException("invalid upstream Content-Length") from None
+
+
 def _bearer_matches(
     header: str | None,
     environment_name: str | None,
@@ -988,16 +1003,7 @@ def create_capture_proxy_server(
                     for key, value in upstream_headers
                     if key.lower() == "content-length"
                 ]
-                if len(content_lengths) > 1:
-                    raise http.client.HTTPException("ambiguous upstream Content-Length")
-                if content_lengths:
-                    raw_content_length = content_lengths[0]
-                    if not raw_content_length.isascii() or not raw_content_length.isdigit():
-                        raise http.client.HTTPException("invalid upstream Content-Length")
-                    try:
-                        expected_response_bytes = int(raw_content_length, 10)
-                    except ValueError:
-                        raise http.client.HTTPException("invalid upstream Content-Length") from None
+                expected_response_bytes = _parse_upstream_content_length(content_lengths)
                 response_headers = [
                     (key, value)
                     for key, value in upstream_headers
