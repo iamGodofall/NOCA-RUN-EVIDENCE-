@@ -1251,3 +1251,18 @@ def test_capture_journal_reader_rejects_windows_change_time_drift(tmp_path, monk
     assert result["valid"] is False
     assert any("changed or was replaced" in error for error in result["errors"])
     assert len(calls) == 2
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX FIFO regression")
+def test_capture_journal_reader_rejects_fifo_without_blocking(tmp_path):
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO creation is unavailable")
+    fifo = tmp_path / "capture.pipe"
+    try:
+        os.mkfifo(fifo, 0o600)
+    except (OSError, NotImplementedError):
+        pytest.skip("FIFO creation is unavailable")
+
+    result = verify_capture_journal(fifo)
+    assert result["valid"] is False
+    assert any("regular file" in error for error in result["errors"])
