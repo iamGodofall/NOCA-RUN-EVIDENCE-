@@ -1874,3 +1874,74 @@ def test_response_header_values_accept_http_field_octets():
     assert _HEADER_VALUE.fullmatch("text/plain; charset=utf-8")
     assert _HEADER_VALUE.fullmatch("tab\tseparated")
     assert _HEADER_VALUE.fullmatch("latin1-\xff")
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission and change-time validation")
+def test_secret_file_reader_rejects_permissions_changed_during_read(tmp_path, monkeypatch):
+    import os
+    import stat
+    import noca_evidence.gateway as gateway
+
+    secret = tmp_path / "secret-token"
+    secret.write_text("stable-token\n", encoding="utf-8")
+    os.chmod(secret, 0o600)
+    assert gateway._read_secret_file(secret) == "stable-token"
+
+    original_fstat = os.fstat
+    calls = 0
+
+    class BroadenedPermissions:
+        def __init__(self, metadata):
+            self._metadata = metadata
+            self.st_mode = metadata.st_mode | stat.S_IRGRP
+
+        def __getattr__(self, name):
+            return getattr(self._metadata, name)
+
+    def report_broadened_permissions(descriptor):
+        nonlocal calls
+        metadata = original_fstat(descriptor)
+        calls += 1
+        if calls == 2:
+            return BroadenedPermissions(metadata)
+        return metadata
+
+    monkeypatch.setattr(gateway.os, "fstat", report_broadened_permissions)
+    assert gateway._read_secret_file(secret) == ""
+    assert calls == 2
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle change-time validation")
+def test_secret_file_reader_rejects_windows_change_time_drift(tmp_path, monkeypatch):
+    import noca_evidence.gateway as gateway
+    import noca_evidence.windows_acl as windows_acl
+
+    secret = tmp_path / "windows-secret-token"
+    secret.write_text("stable-token\n", encoding="utf-8")
+    _secure_windows_private_file(secret)
+    values = iter((100, 101))
+    calls = []
+
+    def drifting_change_time(descriptor):
+        calls.append(descriptor)
+        return next(values)
+
+    monkeypatch.setattr(windows_acl, "get_file_change_time_fd", drifting_change_time)
+    assert gateway._read_secret_file(secret) == ""
+    assert len(calls) == 2
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX FIFO regression")
+def test_secret_file_reader_rejects_fifo_without_blocking(tmp_path):
+    import os
+    from noca_evidence.gateway import _read_secret_file
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO creation is unavailable")
+    fifo = tmp_path / "secret.pipe"
+    try:
+        os.mkfifo(fifo, 0o600)
+    except (OSError, NotImplementedError):
+        pytest.skip("FIFO creation is unavailable")
+
+    assert _read_secret_file(fifo) == ""
+
