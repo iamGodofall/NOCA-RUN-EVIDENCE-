@@ -77,7 +77,7 @@ Python 3.11 through 3.15 is supported. Python 3.10 reached end of life on 2026-1
 
 ### Versioned releases
 
-[GitHub Releases](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/releases) is the persistent download channel for versioned NOCA distributions. The release pipeline accepts only tags matching `pyproject.toml` and pointing to commits reachable from `main`. Publication waits for the validated build and artifact attestations. Each release contains the Python wheel, source archive, standalone Go verifier binaries, CycloneDX SBOM and SHA-256 checksums. A matching Go submodule version tag supports version-pinned `go install`.
+[GitHub Releases](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/releases) is the persistent download channel for versioned NOCA distributions. The release pipeline accepts only tags matching `pyproject.toml` and pointing to commits reachable from `main`. Publication waits for the validated build and artifact attestations. Each release contains the Python wheel, source archive, standalone Go verifier binaries, CycloneDX SBOM and SHA-256 checksums. A matching Go submodule version tag supports version-pinned `go install`. Production PyPI publishing is gated on a clean TestPyPI install and CLI smoke test.
 
 Until the first versioned release is published, use the validated Main CI distribution artifact below. See [Release and Package Distribution](docs/RELEASING.md) for the release gates, download verification and separate TestPyPI/PyPI publishing process.
 
