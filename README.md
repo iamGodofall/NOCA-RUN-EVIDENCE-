@@ -75,6 +75,12 @@ network-path coverage, or source authenticity.
 
 Python 3.11 through 3.15 is supported. Python 3.10 reached end of life on 2026-10-01 and no longer receives security updates.
 
+### Versioned releases
+
+The persistent download location is [GitHub Releases](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/releases). The versioned release workflow is being introduced through an engineering review branch. After the workflow is merged, matching version tags on validated commits reachable from `main` will publish prereleases with the Python wheel, source archive, standalone Go verifier binaries, CycloneDX SBOM and SHA-256 checksums.
+
+Until a versioned release is available, use the validated Main CI distribution artifact below. See [Release and Package Distribution](docs/RELEASING.md) for the release gates, download verification and separate TestPyPI/PyPI publishing process.
+
 ### Install the prebuilt distribution
 
 Download the `noca-run-evidence-main-distribution` artifact from a successful [Main CI run](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/main-ci.yml), then extract the ZIP archive.
@@ -447,6 +453,7 @@ See [WHY_EVIDENCE.md](docs/WHY_EVIDENCE.md) for practical use cases and assuranc
 - [Host-side capture journal: API, CLI and assurance limits](docs/HOST_CAPTURE_JOURNAL.md)
 - [Semantic evidence reconciliation](docs/RECONCILIATION.md)
 - [NOCA compatibility and release validation matrix](docs/COMPATIBILITY.md)
+- [Release and package distribution](docs/RELEASING.md)
 - [Upstream research proposal](UPSTREAM_PROPOSAL.md)
 - [JSON Schema](schemas/evidence-v0.1.schema.json)
 - [Contribution guide](CONTRIBUTING.md)
