@@ -474,6 +474,43 @@ def test_private_key_loader_rejects_symbolic_links(keys, tmp_path):
         load_private(str(link))
 
 
+def test_key_loader_rejects_fifo_without_blocking(tmp_path):
+    import os
+    from noca_evidence.signing import load_public
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO creation is unavailable")
+    fifo = tmp_path / "public-key.pipe"
+    try:
+        os.mkfifo(fifo, 0o600)
+    except (OSError, NotImplementedError):
+        pytest.skip("FIFO creation is unavailable")
+
+    with pytest.raises(ValueError, match="regular file"):
+        load_public(str(fifo))
+
+
+def test_key_loader_rejects_path_replacement_during_read(keys, tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    import noca_evidence.signing as signing
+
+    _, public = keys
+    target = Path(public)
+    replacement = tmp_path / "replacement-public.pem"
+    replacement.write_bytes(target.read_bytes())
+    original_fdopen = os.fdopen
+
+    def replace_after_open(descriptor, mode, closefd=True):
+        stream = original_fdopen(descriptor, mode, closefd=closefd)
+        os.replace(replacement, target)
+        return stream
+
+    monkeypatch.setattr(signing.os, "fdopen", replace_after_open)
+    with pytest.raises(ValueError, match="changed or was replaced"):
+        signing.load_public(str(target))
+
+
 @pytest.mark.skipif(__import__("os").name != "nt", reason="Windows handle-level open integration")
 def test_public_key_loader_uses_handle_level_windows_open(keys, monkeypatch):
     import os
