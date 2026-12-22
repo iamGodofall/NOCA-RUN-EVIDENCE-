@@ -999,7 +999,7 @@ def create_capture_proxy_server(
                 for header_name, header_value in upstream_headers:
                     upstream_headers_by_name.setdefault(header_name.lower(), []).append(header_value)
                 content_lengths = [
-                    value.strip()
+                    value
                     for key, value in upstream_headers
                     if key.lower() == "content-length"
                 ]
