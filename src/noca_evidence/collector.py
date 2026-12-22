@@ -569,14 +569,14 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
 
 
 def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
-    """Read one bounded regular-file snapshot without following a final symlink."""
+    """Read one private, bounded regular-file snapshot without a final symlink."""
     target = Path(path)
     if target.is_symlink():
         raise ValueError("capture journal path is a symbolic link")
     try:
         if os.name == "nt":
-            from .windows_acl import open_regular_file_fd
-            descriptor = open_regular_file_fd(target)
+            from .windows_acl import open_private_file_fd
+            descriptor = open_private_file_fd(target)
         else:
             flags = (
                 os.O_RDONLY
@@ -587,7 +587,7 @@ def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
             descriptor = os.open(target, flags)
     except (OSError, ValueError):
         raise ValueError(
-            f"capture journal {target.name!r} is unavailable or is a symbolic link"
+            f"capture journal {target.name!r} is unavailable, non-private or is a symbolic link"
         ) from None
 
     try:
@@ -596,6 +596,10 @@ def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
             before = os.fstat(stream.fileno())
             if not stat.S_ISREG(before.st_mode):
                 raise ValueError("capture journal must be a regular file")
+            if os.name != "nt" and before.st_mode & 0o077:
+                raise ValueError(
+                    "capture journal permissions must not grant group or other access"
+                )
 
             change_time_before = None
             if os.name == "nt":
@@ -608,6 +612,11 @@ def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
                     f"capture journal exceeds the {MAX_CAPTURE_JOURNAL_BYTES}-byte limit"
                 )
             after = os.fstat(stream.fileno())
+            if os.name != "nt" and after.st_mode & 0o077:
+                raise ValueError("capture journal permissions changed during reading")
+            if os.name == "nt":
+                from .windows_acl import validate_private_file_fd
+                validate_private_file_fd(stream.fileno())
 
             try:
                 path_after = os.stat(target, follow_symlinks=False)
@@ -617,6 +626,10 @@ def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
                 ) from None
             if stat.S_ISLNK(path_after.st_mode) or not stat.S_ISREG(path_after.st_mode):
                 raise ValueError("capture journal path changed to a non-regular file")
+            if os.name != "nt" and path_after.st_mode & 0o077:
+                raise ValueError(
+                    "capture journal path permissions must not grant group or other access"
+                )
 
             change_time_after = None
             if os.name == "nt":
