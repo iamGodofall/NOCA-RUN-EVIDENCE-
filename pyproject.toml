@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "noca-run-evidence"
-version = "0.6.0"
+version = "0.6.1"
 description = "Offline-verifiable evidence and provenance capture for computer-use agent runs"
 authors = [{ name = "Themba Enock Mpehle" }]
 readme = "README.md"
