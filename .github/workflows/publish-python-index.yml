@@ -148,6 +148,35 @@ jobs:
           packages-dir: dist
           repository-url: https://test.pypi.org/legacy/
 
+  verify-testpypi-install:
+    name: Install and smoke-test TestPyPI candidate
+    needs: [validate-and-prepare, verify-testpypi-install]
+    if: ${{ github.ref == 'refs/heads/main' && inputs.target_index == 'pypi' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install package runtime dependency from PyPI
+        run: python -m pip install --index-url https://pypi.org/simple/ "cryptography>=42.0"
+      - name: Install the same release version from TestPyPI
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          python -m pip install --no-deps --index-url https://test.pypi.org/simple/ "noca-run-evidence==${version}"
+      - name: Verify TestPyPI package version and CLI
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          python -c 'import importlib.metadata as metadata, sys; actual = metadata.version("noca-run-evidence"); expected = sys.argv[1]; assert actual == expected, (actual, expected); print(actual)' "$version"
+          noca-evidence --help
+          python -m pip check
+
   publish-pypi:
     name: Publish verified distributions to PyPI
     needs: [validate-and-prepare]
