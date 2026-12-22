@@ -720,8 +720,7 @@ def test_windows_private_file_creation_failure_does_not_unlink_replacement(
     import noca_evidence.windows_acl as windows_acl
 
     target = tmp_path / "private-key.pem"
-    replacement = tmp_path / "replacement.pem"
-    replacement.write_bytes(b"unrelated replacement must survive")
+    replacement_bytes = b"unrelated replacement must survive"
 
     class FakeAdvapi:
         @staticmethod
@@ -749,7 +748,7 @@ def test_windows_private_file_creation_failure_does_not_unlink_replacement(
 
     def replace_path_then_reject(_handle):
         target.unlink()
-        replacement.rename(target)
+        target.write_bytes(replacement_bytes)
         raise ValueError("simulated handle validation failure")
 
     monkeypatch.setattr(
