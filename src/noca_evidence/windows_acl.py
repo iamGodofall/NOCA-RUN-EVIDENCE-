@@ -77,6 +77,16 @@ class _FILETIME(ctypes.Structure):
     _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
 
 
+class _FILE_BASIC_INFO(ctypes.Structure):
+    _fields_ = [
+        ("CreationTime", ctypes.c_longlong),
+        ("LastAccessTime", ctypes.c_longlong),
+        ("LastWriteTime", ctypes.c_longlong),
+        ("ChangeTime", ctypes.c_longlong),
+        ("FileAttributes", wintypes.DWORD),
+    ]
+
+
 class _BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
     _fields_ = [
         ("dwFileAttributes", wintypes.DWORD),
@@ -186,6 +196,13 @@ def _apis():
         ctypes.POINTER(_BY_HANDLE_FILE_INFORMATION),
     ]
     kernel.GetFileInformationByHandle.restype = wintypes.BOOL
+    kernel.GetFileInformationByHandleEx.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    ]
+    kernel.GetFileInformationByHandleEx.restype = wintypes.BOOL
     kernel.CreateFileW.argtypes = [
         wintypes.LPCWSTR,
         wintypes.DWORD,
@@ -250,6 +267,35 @@ def _file_identity(kernel, handle) -> tuple[int, int, int]:
         int(info.nFileIndexHigh),
         int(info.nFileIndexLow),
     )
+
+
+def _file_change_time(kernel, handle) -> int:
+    """Return the Windows handle-level FILE_BASIC_INFO.ChangeTime value."""
+    info = _FILE_BASIC_INFO()
+    if not kernel.GetFileInformationByHandleEx(
+        handle,
+        0,  # FileBasicInfo
+        ctypes.byref(info),
+        ctypes.sizeof(info),
+    ):
+        raise ValueError("Windows file change time could not be checked")
+    return int(info.ChangeTime)
+
+
+def get_file_change_time_fd(descriptor: int) -> int:
+    """Read FILE_BASIC_INFO.ChangeTime from an open regular disk-file descriptor."""
+    if os.name != "nt":
+        raise RuntimeError("Windows file change-time APIs are only available on Windows")
+
+    import msvcrt
+
+    try:
+        handle = wintypes.HANDLE(msvcrt.get_osfhandle(descriptor))
+    except OSError:
+        raise ValueError("Windows file change time could not be checked") from None
+    _, kernel = _apis()
+    _check_regular_handle(kernel, handle)
+    return _file_change_time(kernel, handle)
 
 
 def _check_regular_handle(kernel, handle) -> None:
