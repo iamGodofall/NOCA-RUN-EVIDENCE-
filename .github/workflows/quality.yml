@@ -349,7 +349,7 @@ jobs:
           uuid.UUID(bom["serialNumber"].removeprefix("urn:uuid:"))
           root = bom["metadata"]["component"]
           assert root["name"] == "noca-run-evidence", root
-          assert root["version"] == "0.6.0", root
+          assert root["version"] == "0.6.1", root
           component_names = {
               component.get("name", "").lower()
               for component in bom.get("components", [])
