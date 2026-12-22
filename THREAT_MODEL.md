@@ -120,8 +120,9 @@ Mitigation: Each journal has a domain-separated local hash chain. Python and
 Go revalidate the nested group after packaging. They check sequence, genesis,
 previous hashes, record hashes, final hash, digest/length pairing, timestamps
 and response-outcome semantics. The writer creates its journal exclusively,
-flushes the new file before returning, and on POSIX fsyncs the parent directory
-to persist the new directory entry. Each append is bound to the original
+flushes the new file before returning, requests macOS F_FULLFSYNC where
+supported (falling back to fsync when unavailable), and on POSIX fsyncs the
+parent directory to persist the new directory entry. Each append is bound to the original
 regular-file identity. Before and after an append the writer checks the open
 descriptor, non-following path identity, owner-only POSIX mode and expected
 file size. Replaced paths, symlinks, non-regular files and out-of-band size
