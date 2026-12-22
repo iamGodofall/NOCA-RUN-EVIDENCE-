@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: main-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   python:
@@ -264,6 +264,7 @@ jobs:
           python - <<'PY'
           import hashlib
           import json
+          import sys
           import uuid
           from pathlib import Path
 
@@ -286,8 +287,10 @@ jobs:
           PY
       - name: Validate SBOM identity and runtime dependencies
         run: |
-          python - <<'PY'
+          version="$(python -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])')"
+          python - "$version" <<'PY'
           import json
+          import sys
           import uuid
           from pathlib import Path
 
@@ -298,7 +301,7 @@ jobs:
           uuid.UUID(bom["serialNumber"].removeprefix("urn:uuid:"))
           root = bom["metadata"]["component"]
           assert root["name"] == "noca-run-evidence", root
-          assert root["version"] == "0.6.1", root
+          assert root["version"] == sys.argv[1], (root, sys.argv[1])
           component_names = {
               component.get("name", "").lower()
               for component in bom.get("components", [])
@@ -372,7 +375,7 @@ jobs:
     name: Publish versioned GitHub prerelease
     runs-on: ubuntu-latest
     needs: [package, attest]
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     permissions:
       attestations: read
       contents: write
@@ -424,12 +427,99 @@ jobs:
               --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml \
               --predicate-type https://cyclonedx.org/bom
           done
-      - name: Publish the Go submodule version tag
+      - name: Resolve release version and publication decision
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          module_tag="go-verifier/${GITHUB_REF_NAME}"
+          repository="iamGodofall/NOCA-RUN-EVIDENCE-"
+
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            release_tag="$GITHUB_REF_NAME"
+            publish=true
+          else
+            version="$(python -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])')"
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([A-Za-z][0-9]+|[.-][0-9A-Za-z.-]+)?$ ]]; then
+              echo "Invalid package version for release: $version" >&2
+              exit 1
+            fi
+
+            changelog_header="$(grep -m1 -E '^## [0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md || true)"
+            release_tag="v${version}"
+
+            if grep -qi 'unreleased' <<< "$changelog_header"; then
+              echo "Release skipped: CHANGELOG.md still marks $version as unreleased."
+              echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            if [[ "$changelog_header" != "## $version" && "$changelog_header" != "## $version "* ]]; then
+              echo "Top CHANGELOG.md section does not match package version $version." >&2
+              exit 1
+            fi
+
+            existing_tag_sha="$(gh api "repos/$repository/git/ref/tags/$release_tag" --jq '.object.sha' 2>/dev/null || true)"
+            if release_json="$(gh release view "$release_tag" --repo "$repository" --json isPrerelease,assets 2>/dev/null)"; then
+              is_prerelease="$(jq -r '.isPrerelease' <<< "$release_json")"
+              if [[ "$is_prerelease" != "true" ]]; then
+                echo "Existing release $release_tag is not marked as a prerelease." >&2
+                exit 1
+              fi
+              local_assets="$(find dist -maxdepth 1 -type f -printf '%f\n' | sort)"
+              remote_assets="$(jq -r '.assets[].name' <<< "$release_json" | sort)"
+              if [[ "$local_assets" == "$remote_assets" ]]; then
+                echo "Release $release_tag already contains the complete validated asset set."
+                publish=false
+              elif [[ "$existing_tag_sha" == "$GITHUB_SHA" ]]; then
+                echo "Release $release_tag has an incomplete asset set. The validated run will repair it."
+                publish=true
+              else
+                echo "Release $release_tag has incomplete assets and its tag does not point to this commit. Refusing to replace assets from a different source revision." >&2
+                exit 1
+              fi
+            elif [[ -n "$existing_tag_sha" && "$existing_tag_sha" != "$GITHUB_SHA" ]]; then
+              echo "Tag $release_tag exists at $existing_tag_sha but the release is missing. Refusing to move or replace the tag." >&2
+              exit 1
+            else
+              publish=true
+            fi
+          fi
+
+          echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Release decision: tag=$release_tag publish=$publish"
+
+      - name: Create release tag after successful validation
+        if: ${{ github.ref == 'refs/heads/main' && steps.release.outputs.publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          repository="iamGodofall/NOCA-RUN-EVIDENCE-"
+          existing_tag_sha="$(gh api "repos/$repository/git/ref/tags/$RELEASE_TAG" --jq '.object.sha' 2>/dev/null || true)"
+          if [[ -n "$existing_tag_sha" ]]; then
+            if [[ "$existing_tag_sha" != "$GITHUB_SHA" ]]; then
+              echo "Release tag $RELEASE_TAG already points to a different commit." >&2
+              exit 1
+            fi
+            echo "Release tag $RELEASE_TAG already points to this validated commit."
+          else
+            gh api --method POST "repos/$repository/git/refs" \
+              --field "ref=refs/tags/$RELEASE_TAG" \
+              --field "sha=$GITHUB_SHA"
+          fi
+
+      - name: Publish the Go submodule version tag
+        if: ${{ steps.release.outputs.publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          module_tag="go-verifier/${RELEASE_TAG}"
           existing_sha="$(gh api "repos/iamGodofall/NOCA-RUN-EVIDENCE-/git/ref/tags/${module_tag}" --jq '.object.sha' 2>/dev/null || true)"
           if [[ -n "$existing_sha" ]]; then
             if [[ "$existing_sha" != "$GITHUB_SHA" ]]; then
@@ -443,22 +533,24 @@ jobs:
               --field "sha=${GITHUB_SHA}"
           fi
       - name: Publish GitHub prerelease with verified assets
+        if: ${{ steps.release.outputs.publish == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.release_tag }}
         run: |
           set -euo pipefail
           repository="iamGodofall/NOCA-RUN-EVIDENCE-"
-          if gh release view "$GITHUB_REF_NAME" --repo "$repository" >/dev/null 2>&1; then
-            is_prerelease="$(gh release view "$GITHUB_REF_NAME" --repo "$repository" --json isPrerelease --jq '.isPrerelease')"
+          if gh release view "$RELEASE_TAG" --repo "$repository" >/dev/null 2>&1; then
+            is_prerelease="$(gh release view "$RELEASE_TAG" --repo "$repository" --json isPrerelease --jq '.isPrerelease')"
             if [[ "$is_prerelease" != "true" ]]; then
-              echo "Existing release $GITHUB_REF_NAME is not marked as a prerelease." >&2
+              echo "Existing release $RELEASE_TAG is not marked as a prerelease." >&2
               exit 1
             fi
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber --repo "$repository"
+            gh release upload "$RELEASE_TAG" dist/* --clobber --repo "$repository"
           else
-            gh release create "$GITHUB_REF_NAME" dist/* \
+            gh release create "$RELEASE_TAG" dist/* \
               --repo "$repository" \
-              --title "NOCA Run Evidence $GITHUB_REF_NAME" \
+              --title "NOCA Run Evidence $RELEASE_TAG" \
               --notes "Experimental pre-1.0 distribution. Review the README and threat model before use. Release assets include Python distributions, standalone Go verifier binaries, a CycloneDX SBOM and SHA-256 checksums. Build attestations establish artifact provenance, not the truth of captured agent activity." \
               --prerelease \
               --latest=false \
