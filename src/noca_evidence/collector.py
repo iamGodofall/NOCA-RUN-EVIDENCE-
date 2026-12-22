@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import threading
 import uuid
 from dataclasses import dataclass
@@ -414,8 +415,41 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
 
 
 def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
-    with Path(path).open("rb") as stream:
-        raw = stream.read(MAX_CAPTURE_JOURNAL_BYTES + 1)
+    """Read one regular-file snapshot without following a final symlink."""
+    target = Path(path)
+    if target.is_symlink():
+        raise ValueError("capture journal path is a symbolic link")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(target, flags)
+    except OSError:
+        raise ValueError("capture journal is unavailable or is a symbolic link") from None
+
+    try:
+        before = os.fstat(descriptor)
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError("capture journal must be a regular file")
+        with os.fdopen(descriptor, "rb", closefd=True) as stream:
+            descriptor = -1
+            raw = stream.read(MAX_CAPTURE_JOURNAL_BYTES + 1)
+            after = os.fstat(stream.fileno())
+        try:
+            path_after = os.stat(target, follow_symlinks=False)
+        except OSError:
+            raise ValueError("capture journal changed or became unavailable during reading") from None
+        if stat.S_ISLNK(path_after.st_mode) or not stat.S_ISREG(path_after.st_mode):
+            raise ValueError("capture journal path changed to a non-regular file")
+        identity_before = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
+        identity_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
+        path_identity = (
+            path_after.st_dev, path_after.st_ino, path_after.st_size, path_after.st_mtime_ns
+        )
+        if identity_before != identity_after or identity_after != path_identity:
+            raise ValueError("capture journal changed or was replaced while being read")
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
     if len(raw) > MAX_CAPTURE_JOURNAL_BYTES:
         raise ValueError(
             f"capture journal exceeds the {MAX_CAPTURE_JOURNAL_BYTES}-byte limit"
