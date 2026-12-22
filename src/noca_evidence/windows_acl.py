@@ -504,6 +504,54 @@ def open_private_file_fd(path: str | os.PathLike[str]) -> int:
             kernel.CloseHandle(handle)
 
 
+def open_private_file_append_fd(path: str | os.PathLike[str]) -> int:
+    """Open an existing owner/SYSTEM-only journal for append without following reparse points."""
+    if os.name != "nt":
+        flags = (
+            os.O_WRONLY
+            | os.O_APPEND
+            | getattr(os, "O_BINARY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
+        return os.open(path, flags)
+
+    import msvcrt
+
+    target = Path(path)
+    _, kernel = _apis()
+    invalid_handle = ctypes.c_void_p(-1).value
+    handle = kernel.CreateFileW(
+        str(target),
+        _GENERIC_WRITE | _READ_CONTROL | _FILE_READ_ATTRIBUTES,
+        _FILE_SHARE_ALL,
+        None,
+        _OPEN_EXISTING,
+        _FILE_FLAG_OPEN_REPARSE_POINT,
+        None,
+    )
+    if handle == invalid_handle:
+        error = ctypes.get_last_error()
+        raise OSError(error, ctypes.FormatError(error), str(target))
+
+    try:
+        _check_regular_handle(kernel, handle)
+        _validate_handle(handle)
+        descriptor = msvcrt.open_osfhandle(
+            handle,
+            os.O_WRONLY | os.O_APPEND | os.O_BINARY,
+        )
+        handle = invalid_handle
+        return descriptor
+    except (OSError, ValueError, TypeError):
+        raise ValueError(
+            "capture journal must be a regular disk file with an owner/SYSTEM-only DACL"
+        ) from None
+    finally:
+        if handle != invalid_handle:
+            kernel.CloseHandle(handle)
+
+
 def create_private_file_fd(path: str | os.PathLike[str]) -> int:
     """Create a new private file with a protected owner/SYSTEM DACL before writing."""
     if os.name != "nt":
@@ -550,10 +598,10 @@ def create_private_file_fd(path: str | os.PathLike[str]) -> int:
         handle = invalid_handle
         return file_descriptor
     except (OSError, ValueError, TypeError):
-        try:
-            Path(path).unlink()
-        except OSError:
-            pass
+        # Do not unlink by pathname while the original handle is open. The
+        # pathname might have been replaced after CreateFileW, and deleting it
+        # here would risk removing an unrelated file. Leave the empty,
+        # exclusively-created file for operator cleanup instead.
         raise ValueError("new private file could not be secured with an owner/SYSTEM DACL") from None
     finally:
         if handle != invalid_handle:

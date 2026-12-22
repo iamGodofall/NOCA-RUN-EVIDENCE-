@@ -168,6 +168,26 @@ unsupported ACEs are rejected. This is a host-local file ACL control, not
 protection from an administrator, SYSTEM, malware running as the same user,
 or a compromised process.
 
+### Capture journal metadata disclosure
+
+Threat: A local user reads or modifies host-capture metadata, including route
+names, request paths, correlation identifiers, target labels, status codes,
+sizes and timings. A replaced path or changed DACL redirects the writer or
+exposes later records.
+
+Mitigation: POSIX journals are created with owner-only permissions. On
+Windows, the journal is created with a protected owner/SYSTEM-only DACL before
+any record is written. Each append opens the existing journal through a
+regular disk-file handle without following the final reparse point, validates
+the owner/SYSTEM DACL before writing, and validates it again after fsync. File
+identity and expected-size checks are also enforced before and after the
+append. A failed check poisons the writer.
+
+Limitations: The controls do not protect against SYSTEM, an administrator,
+malware running as the journal owner, a compromised process or untrusted
+parent directories. They do not provide encryption at rest or an external
+authenticity attestation.
+
 ### Malicious or malformed HTTP input
 
 Threat: Oversized bodies, slow clients, duplicate authentication headers,

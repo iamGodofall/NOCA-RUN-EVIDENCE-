@@ -160,6 +160,15 @@ def _validate_capture_journal_file(
         raise _CaptureJournalPathError(
             "capture journal permissions must not grant group or other access"
         )
+    if os.name == "nt":
+        try:
+            from .windows_acl import validate_private_file_fd
+
+            validate_private_file_fd(descriptor)
+        except ValueError:
+            raise _CaptureJournalPathError(
+                "capture journal must retain an owner/SYSTEM-only Windows DACL"
+            ) from None
     return descriptor_metadata
 
 
@@ -182,15 +191,9 @@ class CaptureJournal:
         self._failed = False
         if self.path.exists() and self.path.stat().st_size:
             raise FileExistsError("capture journal already exists; refusing to append without verified recovery")
-        flags = (
-            os.O_WRONLY
-            | os.O_CREAT
-            | os.O_EXCL
-            | getattr(os, "O_BINARY", 0)
-            | getattr(os, "O_NOFOLLOW", 0)
-            | getattr(os, "O_NONBLOCK", 0)
-        )
-        fd = os.open(self.path, flags, 0o600)
+        from .windows_acl import create_private_file_fd
+
+        fd = create_private_file_fd(self.path)
         try:
             metadata = os.fstat(fd)
             path_metadata = os.stat(self.path, follow_symlinks=False)
@@ -309,18 +312,13 @@ class CaptureJournal:
             if len(encoded) > MAX_LINE_BYTES:
                 raise ValueError("capture record exceeds the one-megabyte journal line limit")
             try:
-                fd = os.open(
-                    self.path,
-                    os.O_WRONLY
-                    | os.O_APPEND
-                    | getattr(os, "O_BINARY", 0)
-                    | getattr(os, "O_NOFOLLOW", 0)
-                    | getattr(os, "O_NONBLOCK", 0),
-                )
-            except OSError:
+                from .windows_acl import open_private_file_append_fd
+
+                fd = open_private_file_append_fd(self.path)
+            except (OSError, ValueError):
                 self._failed = True
                 raise _CaptureJournalPathError(
-                    "capture journal path became unavailable or changed"
+                    "capture journal path or Windows security descriptor became unavailable or changed"
                 ) from None
 
             try:
