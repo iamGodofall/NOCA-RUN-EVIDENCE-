@@ -1511,3 +1511,68 @@ def test_capture_journal_reader_rejects_fifo_without_blocking(tmp_path):
     assert result["valid"] is False
     assert any("regular file" in error for error in result["errors"])
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows owner/SYSTEM journal DACL validation")
+def test_capture_journal_verifier_rejects_explicit_everyone_grant(tmp_path):
+    import subprocess
+
+    path = tmp_path / "everyone-readable-capture.jsonl"
+    journal = CaptureJournal(path, collector_id="everyone-readable-journal-test")
+    _append_test_exchange(journal)
+
+    subprocess.run(
+        ["icacls", str(path), "/grant", "*S-1-1-0:(F)"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    result = verify_capture_journal(path)
+
+    assert result["valid"] is False
+    assert any("non-private" in error for error in result["errors"])
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows post-read DACL validation")
+def test_capture_journal_verifier_rechecks_windows_dacl_after_read(
+    tmp_path, monkeypatch
+):
+    import noca_evidence.windows_acl as windows_acl
+
+    path = tmp_path / "post-read-dacl-capture.jsonl"
+    journal = CaptureJournal(path, collector_id="post-read-dacl-journal-test")
+    _append_test_exchange(journal)
+    original_validate = windows_acl.validate_private_file_fd
+    calls = 0
+
+    def reject_after_read(descriptor):
+        nonlocal calls
+        calls += 1
+        original_validate(descriptor)
+        raise ValueError("simulated post-read DACL change")
+
+    monkeypatch.setattr(
+        windows_acl, "validate_private_file_fd", reject_after_read
+    )
+
+    result = verify_capture_journal(path)
+
+    assert calls == 1
+    assert result["valid"] is False
+    assert any("simulated post-read DACL change" in error for error in result["errors"])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX owner-only journal permissions")
+def test_capture_journal_verifier_rejects_broad_file_permissions(tmp_path):
+    path = tmp_path / "broad-permissions.jsonl"
+    journal = CaptureJournal(path, collector_id="broad-journal-permissions-test")
+    _append_test_exchange(journal)
+    path.chmod(0o640)
+
+    result = verify_capture_journal(path)
+
+    assert result["valid"] is False
+    assert any(
+        "permissions must not grant group or other access" in error
+        for error in result["errors"]
+    )
+
