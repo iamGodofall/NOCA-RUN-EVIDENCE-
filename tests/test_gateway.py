@@ -1771,3 +1771,56 @@ def test_gateway_rejects_transfer_encoding_and_content_length_from_raw_upstream(
     finally:
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
+
+@pytest.mark.parametrize(
+    "addresses",
+    [
+        ["10.0.0.8"],
+        ["93.184.216.34", "169.254.169.254"],
+        ["127.0.0.1"],
+        ["::1"],
+    ],
+)
+def test_https_upstream_resolution_rejects_non_public_addresses(monkeypatch, addresses):
+    import socket
+    from noca_evidence.gateway import _resolve_upstream_address
+
+    def fake_getaddrinfo(_host, port, *, type):
+        return [
+            (socket.AF_INET6 if ":" in address else socket.AF_INET, type, 0, "", (address, port))
+            for address in addresses
+        ]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    with pytest.raises(OSError, match="outside its permitted address scope"):
+        _resolve_upstream_address("provider.example", 443, allow_loopback=False)
+
+
+def test_https_upstream_resolution_returns_pinned_public_address(monkeypatch):
+    import socket
+    from noca_evidence.gateway import _resolve_upstream_address
+
+    def fake_getaddrinfo(_host, port, *, type):
+        return [
+            (socket.AF_INET, type, 0, "", ("93.184.216.34", port)),
+        ]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    assert _resolve_upstream_address(
+        "provider.example", 443, allow_loopback=False
+    ) == "93.184.216.34"
+
+
+def test_http_upstream_resolution_allows_only_loopback(monkeypatch):
+    import socket
+    from noca_evidence.gateway import _resolve_upstream_address
+
+    def fake_getaddrinfo(_host, port, *, type):
+        return [
+            (socket.AF_INET, type, 0, "", ("127.0.0.1", port)),
+        ]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    assert _resolve_upstream_address(
+        "localhost", 8080, allow_loopback=True
+    ) == "127.0.0.1"
