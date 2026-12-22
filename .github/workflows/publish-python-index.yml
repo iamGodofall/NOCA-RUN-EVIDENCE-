@@ -150,7 +150,7 @@ jobs:
 
   verify-testpypi-install:
     name: Install and smoke-test TestPyPI candidate
-    needs: [validate-and-prepare, verify-testpypi-install]
+    needs: [validate-and-prepare]
     if: ${{ github.ref == 'refs/heads/main' && inputs.target_index == 'pypi' }}
     runs-on: ubuntu-latest
     steps:
@@ -179,7 +179,7 @@ jobs:
 
   publish-pypi:
     name: Publish verified distributions to PyPI
-    needs: [validate-and-prepare]
+    needs: [validate-and-prepare, verify-testpypi-install]
     if: ${{ github.ref == 'refs/heads/main' && inputs.target_index == 'pypi' }}
     runs-on: ubuntu-latest
     environment:
