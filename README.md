@@ -5,7 +5,9 @@
 
 **Independent, offline-first evidence and provenance infrastructure for computer-use agents.**
 
-NOCA Run Evidence combines imported NOCA task/session records, independently captured host-side HTTP observations, approval records available in the source store, and artifact byte-digest checks into portable signed evidence packages. It provides offline Python and Go verification plus semantic reconciliation across the evidence sources.
+Created by Themba Enock Mpehle.
+
+NOCA Run Evidence correlates imported NOCA task and session records with independently captured host-side HTTP observations, approval records available from supported source stores, and artifact byte-digest checks. It produces portable, signed evidence packages for offline Python and Go verification, alongside semantic reconciliation across the evidence sources.
 
 > **Project status:** experimental pre-1.0 independent companion project. The public main branch includes the evidence package, Native/Codex and Lite adapters, host-side capture journal, bounded HTTP capture gateway, semantic reconciliation, and independent Python and Go verification. Package metadata remains 0.6.0 until a release is approved. Automated validation covers Python 3.11–3.15, native Windows/macOS, Go verification, CodeQL, dependency audits and distribution packaging. Live NOCA Native, Codex and Lite rehearsals, real router/controller traffic capture, authenticated approval capture, OpenShell/firewall bypass tests, separate-host verification and independent security review remain open. The gateway buffers bounded responses until capture and journal commit complete. SSE framing is preserved, but time-to-first-token is not. Do not use the current gateway path for latency-sensitive streaming calls. This is not an official NVIDIA product, integration or endorsement.
 
