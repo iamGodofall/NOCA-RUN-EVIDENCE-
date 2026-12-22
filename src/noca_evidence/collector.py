@@ -423,7 +423,9 @@ def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
     try:
         descriptor = os.open(target, flags)
     except OSError:
-        raise ValueError("capture journal is unavailable or is a symbolic link") from None
+        raise ValueError(
+            f"capture journal {target.name!r} is unavailable or is a symbolic link"
+        ) from None
 
     try:
         before = os.fstat(descriptor)
