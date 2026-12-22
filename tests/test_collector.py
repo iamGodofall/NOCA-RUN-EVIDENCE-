@@ -160,6 +160,30 @@ def test_journal_refuses_existing_file_to_avoid_unverified_append(tmp_path):
     with pytest.raises(FileExistsError):
         CaptureJournal(path, collector_id="collector-test")
 
+def test_capture_journal_verifier_rejects_symbolic_link_paths(tmp_path):
+    source = tmp_path / "source.jsonl"
+    source.write_bytes(b"not a capture journal\n")
+    link = tmp_path / "capture-link.jsonl"
+    try:
+        link.symlink_to(source)
+    except (OSError, NotImplementedError):
+        pytest.skip("symbolic links are unavailable on this platform")
+
+    result = verify_capture_journal(link)
+
+    assert result["valid"] is False
+    assert any("symbolic link" in error for error in result["errors"])
+
+
+def test_capture_journal_verifier_rejects_non_regular_paths(tmp_path):
+    directory = tmp_path / "capture-directory"
+    directory.mkdir()
+
+    result = verify_capture_journal(directory)
+
+    assert result["valid"] is False
+    assert result["errors"]
+
 
 @pytest.mark.parametrize(
     "kwargs",
