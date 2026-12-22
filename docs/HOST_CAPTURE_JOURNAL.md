@@ -68,6 +68,13 @@ reparse point and require a regular disk file with the expected owner/SYSTEM
 DACL. The ACL is checked before and after each fsynced append. A DACL failure
 poisons the writer so later records are not appended.
 
+The journal is exclusively created and the empty file is flushed
+before the writer reports ready. On POSIX, the parent directory is also
+fsynced so the new directory entry is durable. Windows flushes the newly
+created file handle. If validation, binding or TLS startup fails after file
+creation, the empty journal is left in place for operator review. The process
+does not unlink by pathname because the path might have been replaced.
+
 Each record has a collector-local sequence and a domain-separated SHA-256
 chain. The journal uses strict LF-only JSONL framing. CR and CRLF separators
 are rejected to avoid ambiguous record boundaries. Appends are serialized among threads using one journal object,
