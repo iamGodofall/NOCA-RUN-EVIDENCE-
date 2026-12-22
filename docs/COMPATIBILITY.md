@@ -4,30 +4,31 @@ Last reviewed: 2026-12-22. This matrix separates source-level compatibility,
 synthetic tests and live deployment validation. Passing unit tests are not
 equivalent to a live NOCA installation test.
 
-## Current mainline validation snapshot
+## Mainline validation snapshot after PR #4 promotion
 
-Main is at commit
-`bf5b65d2fcbbdb675e5f87fc0f0999c26f656612` (2026-12-22). The latest main-push
-workflows are:
+Main is at commit `48bf7564237a5f13b03e39c3b2cf4e2aab039c23`
+(2026-12-22), which includes the signing-key read hardening, deterministic
+release SBOM identity, creator attribution and separation of PR validation
+from main/tag release validation.
 
-- [Main CI run 50991018312](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50991018312):
+- [Main CI run 50998863720](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50998863720):
   Python 3.11–3.15, native Windows, independent Go verification and dependency
-  audit passed. Native macOS was queued when this snapshot was recorded.
-- [Quality run 50991018316](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50991018316):
-  Python 3.11–3.15, native Windows, independent Go verification and dependency
-  audit passed. Native macOS was queued when this snapshot was recorded.
-- [CodeQL run 50991018390](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50991018390):
+  audit passed. Native macOS was still queued when this snapshot was recorded.
+  Distribution packaging and mainline attestations were pending the macOS gate.
+- [CodeQL run 50998863750](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50998863750):
   Python and Go analyses passed.
+- Before promotion, [PR Quality run 50998175529](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50998175529)
+  passed Python 3.11–3.15, native Windows and macOS, the independent Go
+  verifier, dependency audit, distribution packaging and clean installation.
+  Its distribution check confirmed the creator name in wheel METADATA and
+  source PKG-INFO, validated the CycloneDX 1.6 SBOM and deterministic UUID
+  serial number, generated checksums and uploaded the validation artifact.
+  [PR CodeQL run 50998175494](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50998175494)
+  passed Python and Go analyses.
 
-The same source tree was validated before promotion by
-[PR Quality run 50990238413](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50990238413)
-and [PR CodeQL run 50990238288](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50990238288).
-The PR Quality run passed Linux Python 3.11–3.15, native Windows and macOS,
-the independent Go verifier, dependency audit, source and wheel packaging,
-clean installation, five platform verifier builds, Python-to-Go end-to-end
-verification, CycloneDX SBOM validation and checksums. Both CodeQL analyses
-passed. The PR source commit was `c4fee042148873a79fd732c68349a5e987d9fcb6`,
-merged into the mainline commit above.
+Quality runs on pull requests and manual dispatch. Main CI runs on main and
+version-tag pushes, owns distribution release validation and produces signed
+SLSA provenance and SBOM attestations after the release gates pass.
 
 The project remains experimental. Live Native, Codex and Lite rehearsals,
 real router/controller capture, authenticated approval capture, bypass tests,
