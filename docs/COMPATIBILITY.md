@@ -4,20 +4,20 @@ Last reviewed: 2026-12-22. This matrix separates source-level compatibility,
 synthetic tests and live deployment validation. Passing unit tests are not
 equivalent to a live NOCA installation test.
 
-## Mainline validation snapshot after PR #5 promotion
+## Mainline validation snapshot after PR #2 promotion
 
 Main is at commit
-`da5d59af50775b31aef60bafe69c6a42e0f96368` (2026-12-22), including
+`517729cdc20c43cc88903880906ae3b76851cc5e` (2026-12-22), including
 signing-key read hardening, deterministic release SBOM identity, creator
-attribution, Windows disk-file handle validation, and the split between
-pull-request and main/release macOS runner architectures.
+attribution, Windows disk-file handle validation, the PR/release workflow split,
+and CodeQL action v4.39.7.
 
-- [Main CI run 51004602328](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51004602328):
+- [Main CI run 51006575900](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51006575900):
   Python 3.11–3.15, native Windows, native Apple Silicon macOS 26, independent
   Go verification, dependency auditing, distribution build and clean install
-  all passed. Signed release provenance and SBOM attestations were uploaded
-  and verified.
-- [Main CodeQL run 51004602281](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51004602281):
+  all passed. Signed release provenance and CycloneDX SBOM attestations were
+  uploaded and verified.
+- [Main CodeQL run 51006575706](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51006575706):
   Python and Go analyses passed.
 - [PR #5 Quality run 51003001016](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51003001016):
   Python 3.11–3.15, native Windows, native macOS 15 Intel, independent Go
@@ -25,11 +25,18 @@ pull-request and main/release macOS runner architectures.
   passed.
 - [PR #5 CodeQL run 51003001090](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51003001090):
   Python and Go analyses passed.
+- [PR #2 Quality run 51004977085](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51004977085):
+  Python 3.11–3.15, native Windows, native macOS 15 Intel, independent Go
+  verification, dependency audit and distribution packaging/installation
+  passed.
+- [PR #2 CodeQL run 51004977040](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/51004977040):
+  Python and Go analyses passed.
 
-Signed mainline attestations for commit `da5d59af50775b31aef60bafe69c6a42e0f96368`:
+Signed mainline attestations for commit
+`517729cdc20c43cc88903880906ae3b76851cc5e`:
 
-- [SLSA build provenance](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/attestations/85045589)
-- [CycloneDX SBOM attestation](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/attestations/85045608)
+- [SLSA build provenance](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/attestations/85050348)
+- [CycloneDX SBOM attestation](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/attestations/85050361)
 
 Pull-request Quality uses the macOS 15 Intel runner for native macOS
 compatibility. Main CI retains `macos-latest` on Apple Silicon macOS 26, so
