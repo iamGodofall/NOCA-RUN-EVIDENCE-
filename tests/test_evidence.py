@@ -474,11 +474,12 @@ def test_private_key_loader_rejects_symbolic_links(keys, tmp_path):
         load_private(str(link))
 
 
-def test_windows_file_identity_rejects_non_disk_handles():
+@pytest.mark.parametrize("file_type", [0, 2, 3])
+def test_windows_file_identity_rejects_non_disk_handles(file_type):
     from types import SimpleNamespace
     from noca_evidence.windows_acl import _file_identity
 
-    kernel = SimpleNamespace(GetFileType=lambda _handle: 3)
+    kernel = SimpleNamespace(GetFileType=lambda _handle: file_type)
 
     with pytest.raises(ValueError, match="regular disk file"):
         _file_identity(kernel, 123)
