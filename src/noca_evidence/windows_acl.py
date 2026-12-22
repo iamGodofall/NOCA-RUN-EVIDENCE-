@@ -385,7 +385,7 @@ def _apply_owner_system_dacl(handle) -> None:
 
 
 def open_regular_file_fd(path: str | os.PathLike[str]) -> int:
-    """Open a regular file by handle without following Windows reparse points."""
+    """Open a regular file by handle without following a final Windows reparse point."""
     if os.name != "nt":
         return os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
 
