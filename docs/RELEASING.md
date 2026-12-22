@@ -8,6 +8,7 @@ Each release contains:
 
 - Python wheel and source distribution.
 - Standalone Go verifier binaries for Windows amd64, Linux amd64, Linux arm64, macOS amd64 and macOS arm64.
+- A matching `go-verifier/v0.6.1` module version tag pointing to the same source commit.
 - CycloneDX 1.6 SBOM.
 - SHA-256 checksum manifest.
 
@@ -86,6 +87,14 @@ python -m venv .venv
 ```
 
 The standalone Go verifier is a separate release asset. Choose the binary matching the operating system and CPU architecture, then run its `--help` command before verifying an evidence package.
+
+The verifier is also published as a Go module. From a Go-enabled environment, install the command from the matching versioned module tag:
+
+```bash
+go install github.com/iamGodofall/NOCA-RUN-EVIDENCE-/go-verifier/cmd/noca-evidence-verify@v0.6.1
+```
+
+Because the module lives under `go-verifier/`, the release workflow creates the prefixed repository tag `go-verifier/v0.6.1` at the same commit as the root `v0.6.1` release. This follows Go's module version-tag rule for modules in repository subdirectories.
 
 ## Publish to TestPyPI and PyPI
 
