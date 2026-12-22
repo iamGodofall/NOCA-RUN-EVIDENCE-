@@ -710,3 +710,57 @@ def test_write_json_is_atomic_owner_only_and_replaces_existing_file(tmp_path):
     if os.name != "nt":
         assert output.stat().st_mode & 0o077 == 0
     assert not list(tmp_path.glob(".evidence.json.*.tmp"))
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows private-file creation handle race")
+def test_windows_private_file_creation_failure_does_not_unlink_replacement(
+    tmp_path, monkeypatch
+):
+    import ctypes
+    from pathlib import Path
+    import noca_evidence.windows_acl as windows_acl
+
+    target = tmp_path / "private-key.pem"
+    replacement = tmp_path / "replacement.pem"
+    replacement.write_bytes(b"unrelated replacement must survive")
+
+    class FakeAdvapi:
+        @staticmethod
+        def ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            _descriptor, _revision, output_pointer, _size_pointer
+        ):
+            ctypes.cast(
+                output_pointer, ctypes.POINTER(ctypes.c_void_p)
+            ).contents.value = 123
+            return 1
+
+    class FakeKernel:
+        @staticmethod
+        def CreateFileW(path, *_args):
+            Path(path).write_bytes(b"new private file")
+            return 456
+
+        @staticmethod
+        def CloseHandle(_handle):
+            return None
+
+        @staticmethod
+        def LocalFree(_descriptor):
+            return None
+
+    def replace_path_then_reject(_handle):
+        target.unlink()
+        replacement.rename(target)
+        raise ValueError("simulated handle validation failure")
+
+    monkeypatch.setattr(
+        windows_acl, "_apis", lambda: (FakeAdvapi(), FakeKernel())
+    )
+    monkeypatch.setattr(
+        windows_acl, "_check_regular_handle", replace_path_then_reject
+    )
+
+    with pytest.raises(ValueError, match="new private file could not be secured"):
+        windows_acl.create_private_file_fd(target)
+
+    assert target.read_bytes() == b"unrelated replacement must survive"
+
