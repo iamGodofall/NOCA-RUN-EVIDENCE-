@@ -991,12 +991,13 @@ def create_capture_proxy_server(
                 if len(content_lengths) > 1:
                     raise http.client.HTTPException("ambiguous upstream Content-Length")
                 if content_lengths:
+                    raw_content_length = content_lengths[0]
+                    if not raw_content_length.isascii() or not raw_content_length.isdigit():
+                        raise http.client.HTTPException("invalid upstream Content-Length")
                     try:
-                        expected_response_bytes = int(content_lengths[0], 10)
+                        expected_response_bytes = int(raw_content_length, 10)
                     except ValueError:
                         raise http.client.HTTPException("invalid upstream Content-Length") from None
-                    if expected_response_bytes < 0:
-                        raise http.client.HTTPException("negative upstream Content-Length")
                 response_headers = [
                     (key, value)
                     for key, value in upstream_headers
