@@ -607,7 +607,7 @@ def _parse_upstream_content_length(values: list[str]) -> int | None:
         return None
     if len(values) != 1:
         raise http.client.HTTPException("ambiguous upstream Content-Length")
-    raw_value = values[0].strip()
+    raw_value = values[0].strip(" \\t")
     if not raw_value.isascii() or not raw_value.isdigit():
         raise http.client.HTTPException("invalid upstream Content-Length")
     try:
