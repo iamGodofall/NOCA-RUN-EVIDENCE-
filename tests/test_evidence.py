@@ -521,6 +521,69 @@ def test_windows_file_identity_accepts_disk_handles():
     assert _file_identity(kernel, 123) == (10, 20, 30)
 
 
+def test_windows_file_change_time_reads_file_basic_info():
+    import ctypes
+    from types import SimpleNamespace
+    from noca_evidence.windows_acl import _FILE_BASIC_INFO, _file_change_time
+
+    expected = 132456789012345678
+
+    def query_file_information(handle, information_class, output, size):
+        assert handle == 123
+        assert information_class == 0
+        assert size == ctypes.sizeof(_FILE_BASIC_INFO)
+        info = ctypes.cast(output, ctypes.POINTER(_FILE_BASIC_INFO)).contents
+        info.ChangeTime = expected
+        return 1
+
+    kernel = SimpleNamespace(GetFileInformationByHandleEx=query_file_information)
+
+    assert _file_change_time(kernel, 123) == expected
+
+
+def test_windows_file_change_time_rejects_api_failure():
+    from types import SimpleNamespace
+    from noca_evidence.windows_acl import _file_change_time
+
+    kernel = SimpleNamespace(GetFileInformationByHandleEx=lambda *_args: 0)
+
+    with pytest.raises(ValueError, match="Windows file change time could not be checked"):
+        _file_change_time(kernel, 123)
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX permission-bit validation")
+def test_private_key_loader_rejects_permissions_changed_during_read(keys, monkeypatch):
+    import os
+    import stat
+    import noca_evidence.signing as signing
+    from noca_evidence.signing import load_private
+
+    private, _ = keys
+    original_fstat = os.fstat
+    calls = 0
+
+    class BroadenedPermissions:
+        def __init__(self, metadata):
+            self._metadata = metadata
+            self.st_mode = metadata.st_mode | stat.S_IRGRP
+
+        def __getattr__(self, name):
+            return getattr(self._metadata, name)
+
+    def report_broadened_permissions(descriptor):
+        nonlocal calls
+        metadata = original_fstat(descriptor)
+        calls += 1
+        if calls == 2:
+            return BroadenedPermissions(metadata)
+        return metadata
+
+    monkeypatch.setattr(signing.os, "fstat", report_broadened_permissions)
+    with pytest.raises(ValueError, match="permissions changed during reading"):
+        load_private(str(private))
+    assert calls == 2
+
+
 @pytest.mark.skipif(__import__("os").name == "nt", reason="Windows st_ctime is creation time, not change time")
 def test_key_loader_rejects_change_time_drift_during_read(keys, monkeypatch):
     import os
@@ -572,6 +635,25 @@ def test_key_loader_rejects_path_identity_change_during_read(keys, tmp_path, mon
     monkeypatch.setattr(signing.os, "stat", report_replaced_path)
     with pytest.raises(ValueError, match="changed or was replaced"):
         signing.load_public(str(target))
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows handle-level change-time integration")
+def test_windows_public_key_loader_rejects_change_time_drift(keys, monkeypatch):
+    import noca_evidence.windows_acl as windows_acl
+    from noca_evidence.signing import load_public
+
+    _, public = keys
+    values = iter((100, 101))
+    calls = []
+
+    def drifting_change_time(descriptor):
+        calls.append(descriptor)
+        return next(values)
+
+    monkeypatch.setattr(windows_acl, "get_file_change_time_fd", drifting_change_time)
+    with pytest.raises(ValueError, match="changed or was replaced"):
+        load_public(str(public))
+    assert len(calls) == 2
 
 
 @pytest.mark.skipif(__import__("os").name != "nt", reason="Windows handle-level open integration")
