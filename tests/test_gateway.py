@@ -1723,3 +1723,51 @@ def test_gateway_rejects_non_ows_whitespace_in_upstream_content_length(tmp_path)
     finally:
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
+
+
+def test_gateway_rejects_transfer_encoding_and_content_length_from_raw_upstream(tmp_path):
+    import socketserver
+
+    class RawResponseHandler(socketserver.BaseRequestHandler):
+        def handle(self):
+            self.request.settimeout(2)
+            received = bytearray()
+            while b"\\r\\n\\r\\n" not in received:
+                chunk = self.request.recv(4096)
+                if not chunk:
+                    return
+                received.extend(chunk)
+            self.request.sendall(
+                b"HTTP/1.1 200 OK\\r\\n"
+                b"Transfer-Encoding: chunked\\r\\n"
+                b"Content-Length: 2\\r\\n"
+                b"Connection: close\\r\\n"
+                b"\\r\\n"
+                b"2\\r\\nok\\r\\n"
+                b"0\\r\\n\\r\\n"
+            )
+
+    upstream = socketserver.ThreadingTCPServer(("127.0.0.1", 0), RawResponseHandler)
+    upstream.daemon_threads = True
+    upstream_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+    upstream_thread.start()
+
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_address[1]}")
+    journal_path = tmp_path / "conflicting-upstream-framing.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-conflicting-framing")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    try:
+        with pytest.raises(HTTPError) as error:
+            urlopen(base + "/v1/resource", timeout=3)
+        assert error.value.code == 502
+        payload = json.loads(error.value.read())
+        assert payload["error"] == "upstream_response_incomplete"
+        assert payload["outcome"] == "response_incomplete"
+
+        record = json.loads(journal_path.read_text(encoding="utf-8").splitlines()[0])
+        assert record["event"]["outcome"] == "response_incomplete"
+        assert record["event"]["http_status"] == 200
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
