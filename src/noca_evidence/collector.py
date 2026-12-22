@@ -116,6 +116,27 @@ class _CaptureJournalPathError(ValueError):
     """Raised when a capture journal path no longer identifies its created file."""
 
 
+def _fsync_file_descriptor(descriptor: int) -> None:
+    """Flush file data and metadata, requesting a media barrier on macOS."""
+    if sys.platform == "darwin":
+        import errno
+        import fcntl
+
+        full_sync = getattr(fcntl, "F_FULLFSYNC", 51)
+        try:
+            fcntl.fcntl(descriptor, full_sync)
+            return
+        except OSError as exc:
+            unsupported = {
+                errno.EINVAL,
+                getattr(errno, "ENOTSUP", errno.EINVAL),
+                getattr(errno, "ENOTTY", errno.EINVAL),
+            }
+            if exc.errno not in unsupported:
+                raise
+    os.fsync(descriptor)
+
+
 def _fsync_parent_directory(directory: Path) -> None:
     """Persist a newly created journal's directory entry on POSIX filesystems."""
     if os.name == "nt":
@@ -237,7 +258,7 @@ class CaptureJournal:
             # Flush the empty file and its creation metadata before the writer
             # reports ready. POSIX also needs the parent directory fsynced to
             # persist the new directory entry across a crash.
-            os.fsync(fd)
+            _fsync_file_descriptor(fd)
         finally:
             os.close(fd)
 
@@ -357,7 +378,7 @@ class CaptureJournal:
                         if written != len(encoded):
                             raise OSError("short write while appending capture record")
                         stream.flush()
-                        os.fsync(stream.fileno())
+                        _fsync_file_descriptor(stream.fileno())
                         metadata_after = _validate_capture_journal_file(
                             self.path,
                             stream.fileno(),
