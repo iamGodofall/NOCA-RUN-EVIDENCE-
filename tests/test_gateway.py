@@ -1668,3 +1668,26 @@ def test_short_upstream_body_with_content_length_is_incomplete_and_never_deliver
     finally:
         stop_server(proxy, proxy_thread)
         stop_server(upstream, upstream_thread)
+
+@pytest.mark.parametrize("raw_value", ["+2", "-0", "2.0", "²", "1_0", ""])
+def test_upstream_content_length_requires_ascii_decimal_digits(raw_value):
+    import http.client
+    from noca_evidence.gateway import _parse_upstream_content_length
+
+    with pytest.raises(http.client.HTTPException, match="invalid upstream Content-Length"):
+        _parse_upstream_content_length([raw_value])
+
+
+def test_upstream_content_length_rejects_duplicate_fields():
+    import http.client
+    from noca_evidence.gateway import _parse_upstream_content_length
+
+    with pytest.raises(http.client.HTTPException, match="ambiguous upstream Content-Length"):
+        _parse_upstream_content_length(["2", "2"])
+
+
+def test_upstream_content_length_accepts_valid_optional_whitespace():
+    from noca_evidence.gateway import _parse_upstream_content_length
+
+    assert _parse_upstream_content_length([" 2048 "]) == 2048
+    assert _parse_upstream_content_length([]) is None
