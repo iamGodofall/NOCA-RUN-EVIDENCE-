@@ -179,32 +179,84 @@ def _secret_file(value: Any, field: str) -> Path | None:
 
 
 def _read_secret_file(path: Path) -> str:
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    """Read a bounded credential snapshot and fail closed on metadata drift."""
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
     try:
         if os.name == "nt":
             from .windows_acl import open_private_file_fd
             descriptor = open_private_file_fd(path)
         else:
             descriptor = os.open(path, flags)
-    except OSError:
+    except (OSError, ValueError):
         return ""
+
     try:
-        metadata = os.fstat(descriptor)
-        if not stat.S_ISREG(metadata.st_mode):
-            return ""
-        if os.name != "nt" and metadata.st_mode & 0o077:
-            return ""
         with os.fdopen(descriptor, "rb", closefd=True) as stream:
             descriptor = -1
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode):
+                return ""
+            if os.name != "nt" and before.st_mode & 0o077:
+                return ""
+
+            change_time_before = None
+            if os.name == "nt":
+                from .windows_acl import get_file_change_time_fd
+                change_time_before = get_file_change_time_fd(stream.fileno())
+
             raw = stream.read(4097)
-        if len(raw) > 4096:
+            if len(raw) > 4096:
+                return ""
+            after = os.fstat(stream.fileno())
+            if os.name != "nt" and after.st_mode & 0o077:
+                return ""
+            if os.name == "nt":
+                from .windows_acl import validate_private_file_fd
+                validate_private_file_fd(stream.fileno())
+
+            try:
+                path_after = os.stat(path, follow_symlinks=False)
+            except OSError:
+                return ""
+            if stat.S_ISLNK(path_after.st_mode) or not stat.S_ISREG(path_after.st_mode):
+                return ""
+
+            change_time_after = None
+            if os.name == "nt":
+                from .windows_acl import get_file_change_time_fd
+                change_time_after = get_file_change_time_fd(stream.fileno())
+
+        def identity(metadata: os.stat_result) -> tuple[int, int, int, int, int, int | None]:
+            # Windows st_ctime_ns is creation time. Use the handle-level value instead.
+            change_time = metadata.st_ctime_ns if os.name != "nt" else None
+            return (
+                metadata.st_dev,
+                metadata.st_ino,
+                metadata.st_mode,
+                metadata.st_size,
+                metadata.st_mtime_ns,
+                change_time,
+            )
+
+        if (
+            identity(before) != identity(after)
+            or identity(after) != identity(path_after)
+            or len(raw) != after.st_size
+            or (os.name == "nt" and change_time_before != change_time_after)
+        ):
             return ""
         value = raw.decode("utf-8", errors="strict")
-    except (OSError, UnicodeDecodeError):
+    except (OSError, UnicodeDecodeError, ValueError):
         return ""
     finally:
         if descriptor >= 0:
             os.close(descriptor)
+
     if value.endswith("\r\n"):
         value = value[:-2]
     elif value.endswith("\n"):

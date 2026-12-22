@@ -33,6 +33,15 @@ import pytest
 from noca_evidence.collector import CaptureJournal, verify_capture_journal
 
 
+def _secure_test_capture_file(path):
+    """Apply the same private-file permissions required by journal readers."""
+    if os.name == "nt":
+        from noca_evidence.windows_acl import restrict_private_file
+        restrict_private_file(path)
+    else:
+        path.chmod(0o600)
+
+
 def test_capture_journal_records_digests_without_payloads(tmp_path):
     path = tmp_path / "capture.jsonl"
     journal = CaptureJournal(path, collector_id="collector-test")
@@ -129,6 +138,7 @@ def test_tampered_capture_record_is_rejected(tmp_path):
 def test_duplicate_json_keys_are_rejected(tmp_path):
     path = tmp_path / "capture.jsonl"
     path.write_text('{"collector_id":"x","collector_id":"y"}\n')
+    _secure_test_capture_file(path)
     result = verify_capture_journal(path)
     assert result["valid"] is False
     assert any("duplicate object key" in error for error in result["errors"])
@@ -148,6 +158,7 @@ def test_duplicate_json_keys_are_rejected(tmp_path):
 def test_capture_journal_rejects_malformed_framing_and_encoding(tmp_path, raw):
     path = tmp_path / "malformed.jsonl"
     path.write_bytes(raw)
+    _secure_test_capture_file(path)
 
     result = verify_capture_journal(path)
 
@@ -478,6 +489,7 @@ def test_invalid_capture_journal_cannot_be_exported(tmp_path):
 def test_nonstandard_json_constants_are_rejected(tmp_path):
     path = tmp_path / "capture.jsonl"
     path.write_text('{"collector_id":"x","sequence":0,"previous_hash":null,"event":{"n":NaN},"record_hash":"x"}\n')
+    _secure_test_capture_file(path)
     result = verify_capture_journal(path)
     assert result["valid"] is False
     assert any("invalid JSON constant" in error for error in result["errors"])
@@ -941,6 +953,7 @@ def test_capture_journal_reader_rejects_oversized_files(tmp_path, monkeypatch):
 
     path = tmp_path / "oversized-capture.jsonl"
     path.write_bytes(b"x" * 33)
+    _secure_test_capture_file(path)
     monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNAL_BYTES", 32)
     result = verify_capture_journal(path)
     assert result["valid"] is False
@@ -1424,3 +1437,155 @@ def test_windows_regular_file_open_rejects_symbolic_links(tmp_path):
 
     with pytest.raises(ValueError, match="regular non-reparse file"):
         open_regular_file_fd(link)
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX change-time validation")
+def test_capture_journal_reader_rejects_change_time_drift(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+
+    path = tmp_path / "change-time-drift.jsonl"
+    journal = CaptureJournal(path, collector_id="change-time-drift-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    original_fstat = os.fstat
+    calls = 0
+
+    class ChangedChangeTime:
+        def __init__(self, metadata):
+            self._metadata = metadata
+            self.st_ctime_ns = metadata.st_ctime_ns + 1
+
+        def __getattr__(self, name):
+            return getattr(self._metadata, name)
+
+    def report_changed_change_time(descriptor):
+        nonlocal calls
+        metadata = original_fstat(descriptor)
+        calls += 1
+        if calls == 2:
+            return ChangedChangeTime(metadata)
+        return metadata
+
+    monkeypatch.setattr(collector.os, "fstat", report_changed_change_time)
+    result = verify_capture_journal(path)
+    assert result["valid"] is False
+    assert any("changed or was replaced" in error for error in result["errors"])
+    assert calls == 2
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle change-time validation")
+def test_capture_journal_reader_rejects_windows_change_time_drift(tmp_path, monkeypatch):
+    import noca_evidence.windows_acl as windows_acl
+
+    path = tmp_path / "windows-change-time-drift.jsonl"
+    journal = CaptureJournal(path, collector_id="windows-change-time-drift-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    values = iter((100, 101))
+    calls = []
+
+    def drifting_change_time(descriptor):
+        calls.append(descriptor)
+        return next(values)
+
+    monkeypatch.setattr(windows_acl, "get_file_change_time_fd", drifting_change_time)
+    result = verify_capture_journal(path)
+    assert result["valid"] is False
+    assert any("changed or was replaced" in error for error in result["errors"])
+    assert len(calls) == 2
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX FIFO regression")
+def test_capture_journal_reader_rejects_fifo_without_blocking(tmp_path):
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO creation is unavailable")
+    fifo = tmp_path / "capture.pipe"
+    try:
+        os.mkfifo(fifo, 0o600)
+    except (OSError, NotImplementedError):
+        pytest.skip("FIFO creation is unavailable")
+
+    result = verify_capture_journal(fifo)
+    assert result["valid"] is False
+    assert any("regular file" in error for error in result["errors"])
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows owner/SYSTEM journal DACL validation")
+def test_capture_journal_verifier_rejects_explicit_everyone_grant(tmp_path):
+    import subprocess
+
+    path = tmp_path / "everyone-readable-capture.jsonl"
+    journal = CaptureJournal(path, collector_id="everyone-readable-journal-test")
+    _append_test_exchange(journal)
+
+    subprocess.run(
+        ["icacls", str(path), "/grant", "*S-1-1-0:(F)"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    result = verify_capture_journal(path)
+
+    assert result["valid"] is False
+    assert any("non-private" in error for error in result["errors"])
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows post-read DACL validation")
+def test_capture_journal_verifier_rechecks_windows_dacl_after_read(
+    tmp_path, monkeypatch
+):
+    import noca_evidence.windows_acl as windows_acl
+
+    path = tmp_path / "post-read-dacl-capture.jsonl"
+    journal = CaptureJournal(path, collector_id="post-read-dacl-journal-test")
+    _append_test_exchange(journal)
+    original_validate = windows_acl.validate_private_file_fd
+    calls = 0
+
+    def reject_after_read(descriptor):
+        nonlocal calls
+        calls += 1
+        original_validate(descriptor)
+        raise ValueError("simulated post-read DACL change")
+
+    monkeypatch.setattr(
+        windows_acl, "validate_private_file_fd", reject_after_read
+    )
+
+    result = verify_capture_journal(path)
+
+    assert calls == 1
+    assert result["valid"] is False
+    assert any("simulated post-read DACL change" in error for error in result["errors"])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX owner-only journal permissions")
+def test_capture_journal_verifier_rejects_broad_file_permissions(tmp_path):
+    path = tmp_path / "broad-permissions.jsonl"
+    journal = CaptureJournal(path, collector_id="broad-journal-permissions-test")
+    _append_test_exchange(journal)
+    path.chmod(0o640)
+
+    result = verify_capture_journal(path)
+
+    assert result["valid"] is False
+    assert any(
+        "permissions must not grant group or other access" in error
+        for error in result["errors"]
+    )
+

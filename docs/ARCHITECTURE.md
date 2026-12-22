@@ -192,6 +192,11 @@ correlation mechanism is present.
 - Windows capture journals are created with a protected owner/SYSTEM DACL.
   Append handles reject reparse points and non-disk files, then validate the
   DACL before and after each append.
+- Windows journal readers use a private-file handle, reject broad or inherited
+  DACLs and revalidate the DACL after the bounded read.
+- POSIX journal readers check owner-only permissions before and after a
+  snapshot, and compare file identity, size, mode, modification time and
+  inode change-time across the read.
 - POSIX capture journals are created with owner-only permissions.
 - Journal creation flushes the new file, requests macOS F_FULLFSYNC where
   supported, and on POSIX fsyncs the parent directory before reporting

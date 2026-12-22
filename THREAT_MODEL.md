@@ -180,13 +180,16 @@ names, request paths, correlation identifiers, target labels, status codes,
 sizes and timings. A replaced path or changed DACL redirects the writer or
 exposes later records.
 
-Mitigation: POSIX journals are created with owner-only permissions. On
-Windows, the journal is created with a protected owner/SYSTEM-only DACL before
-any record is written. Each append opens the existing journal through a
-regular disk-file handle without following the final reparse point, validates
-the owner/SYSTEM DACL before writing, and validates it again after fsync. File
-identity and expected-size checks are also enforced before and after the
-append. A failed check poisons the writer.
+Mitigation: POSIX journals are created with owner-only permissions, and
+verification checks the opened descriptor and final path for broad permissions
+before accepting a bounded snapshot. On Windows, the journal is created with
+a protected owner/SYSTEM-only DACL before any record is written. Each append
+opens the existing journal through a regular disk-file handle without following
+the final reparse point, validates the owner/SYSTEM DACL before writing, and
+validates again after fsync. Verification opens the journal through a
+private-file handle and validates the DACL before and after the bounded read.
+File identity, change-time and expected-size checks are also enforced across
+the snapshot. A failed check makes verification invalid or poisons the writer.
 
 Limitations: The controls do not protect against SYSTEM, an administrator,
 malware running as the journal owner, a compromised process or untrusted

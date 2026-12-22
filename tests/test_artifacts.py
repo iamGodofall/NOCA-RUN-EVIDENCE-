@@ -179,3 +179,71 @@ def test_handoff_check_rejects_invalid_artifact_ids_before_signing(tmp_path, key
         append_artifact_handoff_check(
             package, artifact, artifact_id, public, private
         )
+
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX change-time validation")
+def test_artifact_snapshot_rejects_change_time_drift_during_hash(tmp_path, monkeypatch):
+    import os
+    import noca_evidence.artifacts as artifacts
+
+    artifact = tmp_path / "artifact.bin"
+    artifact.write_bytes(b"artifact contents")
+    original_fstat = os.fstat
+    calls = 0
+
+    class ChangedChangeTime:
+        def __init__(self, metadata):
+            self._metadata = metadata
+            self.st_ctime_ns = metadata.st_ctime_ns + 1
+
+        def __getattr__(self, name):
+            return getattr(self._metadata, name)
+
+    def report_changed_change_time(descriptor):
+        nonlocal calls
+        metadata = original_fstat(descriptor)
+        calls += 1
+        if calls == 2:
+            return ChangedChangeTime(metadata)
+        return metadata
+
+    monkeypatch.setattr(artifacts.os, "fstat", report_changed_change_time)
+    with pytest.raises(ValueError, match="artifact changed or was replaced"):
+        make_artifact_observation(artifact, "artifact-ctime-drift")
+    assert calls == 2
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows handle change-time validation")
+def test_artifact_snapshot_rejects_windows_change_time_drift(tmp_path, monkeypatch):
+    import noca_evidence.windows_acl as windows_acl
+
+    artifact = tmp_path / "artifact.bin"
+    artifact.write_bytes(b"artifact contents")
+    values = iter((100, 101))
+    calls = []
+
+    def drifting_change_time(descriptor):
+        calls.append(descriptor)
+        return next(values)
+
+    monkeypatch.setattr(windows_acl, "get_file_change_time_fd", drifting_change_time)
+    with pytest.raises(ValueError, match="artifact changed or was replaced"):
+        make_artifact_observation(artifact, "artifact-windows-ctime-drift")
+    assert len(calls) == 2
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX FIFO regression")
+def test_artifact_snapshot_rejects_fifo_without_blocking(tmp_path):
+    import os
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO creation is unavailable")
+    fifo = tmp_path / "artifact.pipe"
+    try:
+        os.mkfifo(fifo, 0o600)
+    except (OSError, NotImplementedError):
+        pytest.skip("FIFO creation is unavailable")
+
+    with pytest.raises(ValueError, match="regular file"):
+        make_artifact_observation(fifo, "artifact-fifo")
