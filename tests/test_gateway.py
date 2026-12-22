@@ -1156,7 +1156,7 @@ def test_check_config_rejects_invalid_upstream_ca_bundle(tmp_path):
         config.validate_runtime()
 
 
-def test_gateway_bind_failure_removes_only_the_empty_journal_created_by_startup(tmp_path):
+def test_gateway_bind_failure_leaves_empty_journal_for_operator_review(tmp_path):
     import socket
 
     blocker = socket.socket()
@@ -1182,9 +1182,45 @@ def test_gateway_bind_failure_removes_only_the_empty_journal_created_by_startup(
                 journal_path,
                 collector_id="startup-failure-collector",
             )
-        assert not journal_path.exists()
+        assert journal_path.exists()
+        assert journal_path.read_bytes() == b""
     finally:
         blocker.close()
+
+
+def test_gateway_startup_failure_does_not_unlink_replaced_empty_journal(
+    tmp_path, monkeypatch
+):
+    import noca_evidence.gateway as gateway
+
+    config = CaptureProxyConfig.from_dict({
+        "listen_host": "127.0.0.1",
+        "listen_port": 0,
+        "routes": [{
+            "name": "model-provider",
+            "prefix": "/v1",
+            "upstream_url": "http://127.0.0.1:9000",
+            "capture_type": "model_exchange",
+        }],
+    })
+    journal_path = tmp_path / "replaced-startup-failure.jsonl"
+
+    def replace_then_fail(_config, journal):
+        journal.path.unlink()
+        journal.path.write_bytes(b"")
+        raise OSError("simulated bind failure after path replacement")
+
+    monkeypatch.setattr(gateway, "create_capture_proxy_server", replace_then_fail)
+
+    with pytest.raises(OSError, match="simulated bind failure"):
+        serve_capture_proxy(
+            config,
+            journal_path,
+            collector_id="replaced-startup-failure-collector",
+        )
+
+    assert journal_path.exists()
+    assert journal_path.read_bytes() == b""
 
 
 def test_gateway_startup_failure_never_removes_nonempty_existing_journal(tmp_path):
