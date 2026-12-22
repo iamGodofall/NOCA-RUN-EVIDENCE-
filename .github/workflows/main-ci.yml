@@ -377,11 +377,22 @@ jobs:
         run: |
           set -euo pipefail
           (cd dist && sha256sum --check SHA256SUMS)
-          test -n "$(find dist -maxdepth 1 -type f -name '*.whl' -print -quit)"
-          test -n "$(find dist -maxdepth 1 -type f -name '*.tar.gz' -print -quit)"
+          wheels=(dist/*.whl)
+          sdists=(dist/*.tar.gz)
+          verifiers=(dist/noca-evidence-verify-*)
+          [[ "${#wheels[@]}" -eq 1 ]] || { echo "Expected exactly one Python wheel." >&2; exit 1; }
+          [[ "${#sdists[@]}" -eq 1 ]] || { echo "Expected exactly one Python source distribution." >&2; exit 1; }
+          [[ "${#verifiers[@]}" -eq 5 ]] || { echo "Expected five standalone Go verifier binaries." >&2; exit 1; }
+          for expected in \
+            noca-evidence-verify-windows-amd64.exe \
+            noca-evidence-verify-linux-amd64 \
+            noca-evidence-verify-linux-arm64 \
+            noca-evidence-verify-darwin-amd64 \
+            noca-evidence-verify-darwin-arm64; do
+            test -s "dist/$expected" || { echo "Missing release binary: $expected" >&2; exit 1; }
+          done
           test -s dist/SBOM.cdx.json
           test -s dist/SHA256SUMS
-          test -n "$(find dist -maxdepth 1 -type f -name 'noca-evidence-verify-*' -print -quit)"
       - name: Verify signed build provenance for every release asset
         env:
           GH_TOKEN: ${{ github.token }}
