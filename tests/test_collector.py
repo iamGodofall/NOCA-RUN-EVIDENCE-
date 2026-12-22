@@ -209,6 +209,16 @@ def test_capture_journal_rejects_symlink_replacement_without_writing_target(tmp_
     assert target.read_bytes() == b"target must remain unchanged"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX owner-only mode validation")
+def test_capture_journal_rejects_permissions_broadened_after_creation(tmp_path):
+    path = tmp_path / "capture.jsonl"
+    journal = CaptureJournal(path, collector_id="collector-permission-change-test")
+    path.chmod(0o640)
+
+    with pytest.raises(ValueError, match="identity changed or was replaced"):
+        _append_test_exchange(journal)
+
+
 def test_capture_journal_rejects_external_size_change_before_append(tmp_path):
     path = tmp_path / "capture.jsonl"
     journal = CaptureJournal(path, collector_id="collector-size-change-test")
