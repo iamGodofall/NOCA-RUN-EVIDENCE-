@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 
 def _sign_evidence_without_builder_capture_preflight(events, run_id, private_key_path):
     from noca_evidence.chain import FORMAT, build_chain, genesis_hash
@@ -1162,3 +1163,19 @@ def test_capture_journal_reports_unreadable_directory_as_invalid_result(tmp_path
     assert result["valid"] is False
     assert result["record_count"] == 0
     assert result["errors"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle-level reparse-point check")
+def test_windows_regular_file_open_rejects_symbolic_links(tmp_path):
+    from noca_evidence.windows_acl import open_regular_file_fd
+
+    source = tmp_path / "source.jsonl"
+    source.write_bytes(b"capture data")
+    link = tmp_path / "capture-link.jsonl"
+    try:
+        link.symlink_to(source)
+    except (OSError, NotImplementedError):
+        pytest.skip("symbolic links are unavailable on this Windows runner")
+
+    with pytest.raises(ValueError, match="regular non-reparse file"):
+        open_regular_file_fd(link)
