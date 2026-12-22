@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing verified GitHub prerelease tag, for example v0.6.0
+        description: Existing verified GitHub prerelease tag, for example v0.6.1
         required: true
         type: string
       target_index:
@@ -40,7 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([A-Za-z][0-9]+|[.-][0-9A-Za-z.-]+)?$ ]] || {
-            echo "Expected a version tag such as v0.6.0 or v0.6.1rc1." >&2
+            echo "Expected a version tag such as v0.6.1 or v0.6.1rc1." >&2
             exit 1
           }
       - name: Download all assets from the existing GitHub release
