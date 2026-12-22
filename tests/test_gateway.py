@@ -51,7 +51,8 @@ def start_upstream(responder):
             self.send_response(status)
             for key, value in headers.items():
                 self.send_header(key, value)
-            self.send_header("Content-Length", str(len(response_body)))
+            if not any(key.lower() == "content-length" for key in headers):
+                self.send_header("Content-Length", str(len(response_body)))
             self.send_header("Connection", "close")
             self.end_headers()
             if self.command != "HEAD":
@@ -1691,3 +1692,26 @@ def test_upstream_content_length_accepts_valid_optional_whitespace():
 
     assert _parse_upstream_content_length([" 2048 "]) == 2048
     assert _parse_upstream_content_length([]) is None
+
+
+def test_gateway_rejects_non_ows_whitespace_in_upstream_content_length(tmp_path):
+    upstream, upstream_thread = start_upstream(
+        lambda _request: (200, {"Content-Length": "\u00a02"}, b"ok")
+    )
+    config = proxy_config(f"http://127.0.0.1:{upstream.server_port}")
+    journal_path = tmp_path / "non-ows-upstream-content-length.jsonl"
+    journal = CaptureJournal(journal_path, collector_id="proxy-non-ows-content-length")
+    proxy, proxy_thread, base = start_proxy(config, journal)
+    try:
+        with pytest.raises(HTTPError) as error:
+            urlopen(base + "/v1/resource", timeout=3)
+        assert error.value.code == 502
+        payload = json.loads(error.value.read())
+        assert payload["error"] == "upstream_response_incomplete"
+        assert payload["outcome"] == "response_incomplete"
+        record = json.loads(journal_path.read_text(encoding="utf-8").splitlines()[0])
+        assert record["event"]["outcome"] == "response_incomplete"
+        assert verify_capture_journal(journal_path)["valid"] is True
+    finally:
+        stop_server(proxy, proxy_thread)
+        stop_server(upstream, upstream_thread)
