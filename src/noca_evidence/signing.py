@@ -17,9 +17,13 @@ def _read_key_file(path: str | os.PathLike[str], *, private: bool) -> bytes:
 
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        if private and os.name == "nt":
-            from .windows_acl import open_private_file_fd
-            descriptor = open_private_file_fd(target)
+        if os.name == "nt":
+            if private:
+                from .windows_acl import open_private_file_fd
+                descriptor = open_private_file_fd(target)
+            else:
+                from .windows_acl import open_regular_file_fd
+                descriptor = open_regular_file_fd(target)
         else:
             descriptor = os.open(target, flags)
     except OSError:
