@@ -46,10 +46,19 @@ def _read_key_file(path: str | os.PathLike[str], *, private: bool) -> bytes:
             from .windows_acl import validate_private_file_fd
             validate_private_file_fd(descriptor)
 
+        change_time_before = None
+        if os.name == "nt":
+            from .windows_acl import get_file_change_time_fd
+            change_time_before = get_file_change_time_fd(descriptor)
+
+        change_time_after = None
         with os.fdopen(descriptor, "rb", closefd=True) as stream:
             descriptor = -1
             raw = stream.read(MAX_KEY_FILE_BYTES + 1)
             metadata_after = os.fstat(stream.fileno())
+            if os.name == "nt":
+                from .windows_acl import get_file_change_time_fd
+                change_time_after = get_file_change_time_fd(stream.fileno())
             if private and os.name != "nt" and metadata_after.st_mode & 0o077:
                 raise ValueError("private key file permissions changed during reading")
             if private and os.name == "nt":
@@ -58,6 +67,8 @@ def _read_key_file(path: str | os.PathLike[str], *, private: bool) -> bytes:
 
         if len(raw) > MAX_KEY_FILE_BYTES:
             raise ValueError(f"key file exceeds the {MAX_KEY_FILE_BYTES}-byte limit")
+        if os.name == "nt" and change_time_before != change_time_after:
+            raise ValueError("key file changed or was replaced while being read")
 
         path_after = os.stat(target, follow_symlinks=False)
         if stat.S_ISLNK(path_after.st_mode) or not stat.S_ISREG(path_after.st_mode):
