@@ -60,6 +60,14 @@ read. This check does not establish trust in parent directories or prevent a
 privileged actor from changing the directory tree. Keep evidence paths inside
 operator-controlled directories with restrictive access.
 
+Journal files contain operational metadata even though raw HTTP bodies are
+not retained. POSIX creation uses owner-only permissions. On Windows, the
+journal is created with a protected owner/SYSTEM-only DACL before the first
+record is written. Appends use a handle opened without following the final
+reparse point and require a regular disk file with the expected owner/SYSTEM
+DACL. The ACL is checked before and after each fsynced append. A DACL failure
+poisons the writer so later records are not appended.
+
 Each record has a collector-local sequence and a domain-separated SHA-256
 chain. The journal uses strict LF-only JSONL framing. CR and CRLF separators
 are rejected to avoid ambiguous record boundaries. Appends are serialized among threads using one journal object,
