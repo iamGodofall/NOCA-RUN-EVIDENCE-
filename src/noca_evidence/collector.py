@@ -424,7 +424,7 @@ def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
             from .windows_acl import open_regular_file_fd
             descriptor = open_regular_file_fd(target)
         else:
-            flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
             descriptor = os.open(target, flags)
     except (OSError, ValueError):
         raise ValueError(
