@@ -3,11 +3,15 @@
 [![Main CI](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/main-ci.yml/badge.svg?branch=main)](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/main-ci.yml)
 [![CodeQL](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/codeql.yml)
 
+## About
+
 **Independent, offline-first evidence and provenance infrastructure for computer-use agents.**
 
-NOCA Run Evidence combines imported NOCA task/session records, independently captured host-side HTTP observations, approval records available in the source store, and artifact byte-digest checks into portable signed evidence packages. It provides offline Python and Go verification plus semantic reconciliation across the evidence sources.
+Created by Themba Enock Mpehle.
 
-> **Project status:** experimental pre-1.0 engineering branch. This branch contains unreleased work targeting 0.6.1. Package metadata remains 0.6.0 until a release is approved. Continuous validation covers Python 3.11–3.15, native Windows/macOS, independent Go verification, CodeQL, dependency audits and distribution packaging. Current results are available in the repository Actions tab. Live NOCA Native, Codex and Lite rehearsals, real router/controller traffic capture, authenticated approval capture, OpenShell/firewall bypass tests, separate-host verification and independent security review remain open. The gateway buffers bounded responses until capture and journal commit complete. SSE framing is preserved, but time-to-first-token is not. Do not use the current gateway path for latency-sensitive streaming calls. This is an independent companion project, not an official NVIDIA product, integration or endorsement.
+NOCA Run Evidence correlates imported NOCA task and session records with independently captured host-side HTTP observations, approval records available from supported source stores, and artifact byte-digest checks. It produces portable, signed evidence packages for offline Python and Go verification, alongside semantic reconciliation across the evidence sources.
+
+> **Project status:** experimental pre-1.0 independent companion project. The public main branch includes the evidence package, Native/Codex and Lite adapters, host-side capture journal, bounded HTTP capture gateway, semantic reconciliation, and independent Python and Go verification. Package metadata remains 0.6.0 until a release is approved. Automated validation covers Python 3.11–3.15, native Windows/macOS, Go verification, CodeQL, dependency audits and distribution packaging. Live NOCA Native, Codex and Lite rehearsals, real router/controller traffic capture, authenticated approval capture, OpenShell/firewall bypass tests, separate-host verification and independent security review remain open. The gateway buffers bounded responses until capture and journal commit complete. SSE framing is preserved, but time-to-first-token is not. Do not use the current gateway path for latency-sensitive streaming calls. This is not an official NVIDIA product, integration or endorsement.
 
 ## Why this exists
 
@@ -31,7 +35,7 @@ It does **not** prove that an event truly occurred, that screenshots or observat
 - Preservation of NOCA's original event sequence numbers, kinds, payloads, and complete CLI event objects.
 - Explicitly scoped completeness claims for SQLite snapshots; CLI event imports do not claim authenticated completeness.
 - Strict JSON validation, a 64 MiB standalone input cap, 1,000-level nesting limit, 24 MiB aggregate source-export cap, 25,000 source-row cap including the selected task/session record, 32-page CLI import cap, 16 MiB per-journal cap, 24 MiB combined journal cap, 25,000 aggregate capture records, 32 collectors and 55,000 outer evidence events.
-- Private-key reads enforce a 64 KiB cap, regular-file/no-follow checks where supported, owner-only POSIX permissions and protected Windows DACLs. Windows key creation applies an owner/SYSTEM-only DACL before key bytes are written. Windows private-file readers reject reparse points, inherited or inheritable ACEs, and grants beyond the owner-rights SID and LocalSystem. Evidence output is written atomically with owner-only permissions where supported.
+- Signing and verification key reads enforce a 64 KiB cap, non-blocking regular-file-only access, final-component no-follow checks where supported, and file identity/size/metadata consistency checks across each read. Private keys additionally require owner-only POSIX permissions or protected Windows DACLs. Windows key creation applies an owner/SYSTEM-only DACL before key bytes are written. Windows private-file readers reject reparse points, inherited or inheritable ACEs, and grants beyond the owner-rights SID and LocalSystem. Evidence output is written atomically with owner-only permissions where supported.
 - Source-scope inspection that clearly distinguishes metadata display from cryptographic verification.
 - Verification reports signed source metadata separately from source authenticity.
 - Published canonical JSON and complete hash-chain vectors with exact preimages and SHA-256 digests.

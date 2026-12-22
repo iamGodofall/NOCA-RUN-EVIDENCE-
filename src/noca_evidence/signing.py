@@ -15,7 +15,12 @@ def _read_key_file(path: str | os.PathLike[str], *, private: bool) -> bytes:
     if os.name == "nt" and target.is_symlink():
         raise ValueError("key file must not be a symbolic link")
 
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
     try:
         if os.name == "nt":
             if private:
@@ -30,22 +35,55 @@ def _read_key_file(path: str | os.PathLike[str], *, private: bool) -> bytes:
         raise ValueError("key file is unavailable or is a symbolic link") from None
 
     try:
-        metadata = os.fstat(descriptor)
-        if not stat.S_ISREG(metadata.st_mode):
+        metadata_before = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata_before.st_mode):
             raise ValueError("key file must be a regular file")
-        if private and os.name != "nt" and metadata.st_mode & 0o077:
+        if metadata_before.st_size > MAX_KEY_FILE_BYTES:
+            raise ValueError(f"key file exceeds the {MAX_KEY_FILE_BYTES}-byte limit")
+        if private and os.name != "nt" and metadata_before.st_mode & 0o077:
             raise ValueError("private key file permissions must not grant group or other access")
         if private and os.name == "nt":
             from .windows_acl import validate_private_file_fd
             validate_private_file_fd(descriptor)
+
         with os.fdopen(descriptor, "rb", closefd=True) as stream:
             descriptor = -1
             raw = stream.read(MAX_KEY_FILE_BYTES + 1)
+            metadata_after = os.fstat(stream.fileno())
+            if private and os.name != "nt" and metadata_after.st_mode & 0o077:
+                raise ValueError("private key file permissions changed during reading")
+            if private and os.name == "nt":
+                from .windows_acl import validate_private_file_fd
+                validate_private_file_fd(stream.fileno())
+
         if len(raw) > MAX_KEY_FILE_BYTES:
             raise ValueError(f"key file exceeds the {MAX_KEY_FILE_BYTES}-byte limit")
+
+        path_after = os.stat(target, follow_symlinks=False)
+        if stat.S_ISLNK(path_after.st_mode) or not stat.S_ISREG(path_after.st_mode):
+            raise ValueError("key file path changed to a symbolic link or non-regular file")
+
+        def identity(metadata: os.stat_result) -> tuple[int, int, int, int, int, int | None]:
+            # Windows st_ctime_ns is the creation time, not the POSIX change time.
+            change_time = metadata.st_ctime_ns if os.name != "nt" else None
+            return (
+                metadata.st_dev,
+                metadata.st_ino,
+                metadata.st_mode,
+                metadata.st_size,
+                metadata.st_mtime_ns,
+                change_time,
+            )
+
+        if (
+            identity(metadata_before) != identity(metadata_after)
+            or identity(metadata_after) != identity(path_after)
+            or len(raw) != metadata_after.st_size
+        ):
+            raise ValueError("key file changed or was replaced while being read")
         return raw
     except OSError:
-        raise ValueError("key file could not be read") from None
+        raise ValueError("key file could not be read consistently") from None
     finally:
         if descriptor >= 0:
             os.close(descriptor)

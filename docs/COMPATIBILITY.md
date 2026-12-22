@@ -1,10 +1,39 @@
 # Compatibility and validation matrix
 
-Last reviewed: 2026-12-21. This matrix separates source-level compatibility,
+Last reviewed: 2026-12-22. This matrix separates source-level compatibility,
 synthetic tests and live deployment validation. Passing unit tests are not
 equivalent to a live NOCA installation test.
 
-## Latest engineering-branch validation
+## Current mainline validation snapshot
+
+Main is at commit
+`bf5b65d2fcbbdb675e5f87fc0f0999c26f656612` (2026-12-22). The latest main-push
+workflows are:
+
+- [Main CI run 50991018312](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50991018312):
+  Python 3.11–3.15, native Windows, independent Go verification and dependency
+  audit passed. Native macOS was queued when this snapshot was recorded.
+- [Quality run 50991018316](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50991018316):
+  Python 3.11–3.15, native Windows, independent Go verification and dependency
+  audit passed. Native macOS was queued when this snapshot was recorded.
+- [CodeQL run 50991018390](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50991018390):
+  Python and Go analyses passed.
+
+The same source tree was validated before promotion by
+[PR Quality run 50990238413](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50990238413)
+and [PR CodeQL run 50990238288](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50990238288).
+The PR Quality run passed Linux Python 3.11–3.15, native Windows and macOS,
+the independent Go verifier, dependency audit, source and wheel packaging,
+clean installation, five platform verifier builds, Python-to-Go end-to-end
+verification, CycloneDX SBOM validation and checksums. Both CodeQL analyses
+passed. The PR source commit was `c4fee042148873a79fd732c68349a5e987d9fcb6`,
+merged into the mainline commit above.
+
+The project remains experimental. Live Native, Codex and Lite rehearsals,
+real router/controller capture, authenticated approval capture, bypass tests,
+separate-host verification and independent security review remain open.
+
+## Historical engineering-branch validation snapshot (2026-12-21)
 
 Source and workflow commit `9762319515a123f97d824270328a878821417bbc`
 passed [GitHub Actions Quality run 50858170423](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50858170423)
@@ -86,7 +115,7 @@ exact tested commit.
 | Component | Automated validation | Live validation |
 |---|---|---|
 | Resource limits | 64 MiB standalone JSON/evidence input, 24 MiB source export aggregate, 25,000 source rows including the selected task/session row, 32 CLI event pages, 16 MiB per capture journal, 24 MiB combined journal bytes, 25,000 aggregate capture records, 32 collectors and 55,000 outer evidence events | Boundary and oversized fixtures in CI |
-| Key, capture and artifact files | 64 KiB key-file cap, no-follow private-key reads where supported, owner-only POSIX permissions, protected Windows owner/SYSTEM DACLs, exclusive key creation, atomic owner-only evidence output, and regular-file snapshot checks for capture journals and artifacts | Windows capture and artifact readers open the final path component with `FILE_FLAG_OPEN_REPARSE_POINT`, then inspect the opened handle and reject reparse points and directories. Parent path components and directory ownership remain deployment trust assumptions. Native Windows CI also validates TOKEN_OWNER ownership, protected DACLs, inherited/unprotected DACL rejection, owner-rights/SYSTEM-only grants and explicit Everyone-grant rejection. Production key custody still requires deployment review |
+| Key, capture and artifact files | 64 KiB key-file cap, non-blocking regular-file-only signing/verification key reads, final-component no-follow checks where supported, file identity/size/mode/mtime checks across key reads, owner-only POSIX permissions, protected Windows owner/SYSTEM DACLs, exclusive key creation, atomic owner-only evidence output, and regular-file snapshot checks for capture journals and artifacts. The independent Go verifier also requires regular input files and checks identity/size/mtime across bounded reads. | Windows key, capture and artifact readers open the final path component with `FILE_FLAG_OPEN_REPARSE_POINT`, then inspect the opened handle and reject reparse points and directories. The Go verifier uses equivalent handle-level final-component checks. Parent path components and directory ownership remain deployment trust assumptions. Native Windows CI validates TOKEN_OWNER ownership, protected DACLs, inherited/unprotected DACL rejection, owner-rights/SYSTEM-only grants and explicit Everyone-grant rejection. Production key custody still requires deployment review |
 | Python package | Full pytest suite on Python 3.11, 3.12, 3.13, 3.14 and 3.15 on Ubuntu, plus Python 3.15 full suite on native Windows and macOS runners | Clean wheel install. Windows ACL behavior is checked using native Windows security APIs, not POSIX mode-bit assumptions. |
 | Evidence package v0.1 | Python creation and verification, malformed input and tamper tests | Independent machine rehearsal still required |
 | Go verifier | Go 1.27.5 compiler, go vet, tests and native CLI smoke test on Linux, Windows and macOS. Cross-platform release binaries are also built for Windows x64, Linux x64/ARM64 and macOS x64/ARM64. | Native ARM64 execution and deployment-specific compatibility rehearsal still required |

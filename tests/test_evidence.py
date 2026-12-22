@@ -474,6 +474,75 @@ def test_private_key_loader_rejects_symbolic_links(keys, tmp_path):
         load_private(str(link))
 
 
+def test_key_loader_rejects_fifo_without_blocking(tmp_path):
+    import os
+    from noca_evidence.signing import load_public
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO creation is unavailable")
+    fifo = tmp_path / "public-key.pipe"
+    try:
+        os.mkfifo(fifo, 0o600)
+    except (OSError, NotImplementedError):
+        pytest.skip("FIFO creation is unavailable")
+
+    with pytest.raises(ValueError, match="regular file"):
+        load_public(str(fifo))
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="Windows st_ctime is creation time, not change time")
+def test_key_loader_rejects_change_time_drift_during_read(keys, monkeypatch):
+    import os
+    import noca_evidence.signing as signing
+    from noca_evidence.signing import load_public
+
+    _, public = keys
+    original_fstat = os.fstat
+    calls = 0
+
+    class ChangedChangeTime:
+        def __init__(self, metadata):
+            self._metadata = metadata
+            self.st_ctime_ns = metadata.st_ctime_ns + 1
+
+        def __getattr__(self, name):
+            return getattr(self._metadata, name)
+
+    def report_changed_change_time(descriptor):
+        nonlocal calls
+        metadata = original_fstat(descriptor)
+        calls += 1
+        if calls == 2:
+            return ChangedChangeTime(metadata)
+        return metadata
+
+    monkeypatch.setattr(signing.os, "fstat", report_changed_change_time)
+    with pytest.raises(ValueError, match="changed or was replaced"):
+        load_public(str(public))
+
+
+def test_key_loader_rejects_path_identity_change_during_read(keys, tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    import noca_evidence.signing as signing
+
+    _, public = keys
+    target = Path(public)
+    replacement = tmp_path / "replacement-public.pem"
+    replacement.write_bytes(target.read_bytes())
+    replacement_metadata = os.stat(replacement)
+    original_stat = os.stat
+
+    def report_replaced_path(path, *args, **kwargs):
+        if Path(path) == target and kwargs.get("follow_symlinks") is False:
+            return replacement_metadata
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(signing.os, "stat", report_replaced_path)
+    with pytest.raises(ValueError, match="changed or was replaced"):
+        signing.load_public(str(target))
+
+
 @pytest.mark.skipif(__import__("os").name != "nt", reason="Windows handle-level open integration")
 def test_public_key_loader_uses_handle_level_windows_open(keys, monkeypatch):
     import os
