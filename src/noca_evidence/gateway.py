@@ -179,7 +179,7 @@ def _secret_file(value: Any, field: str) -> Path | None:
 
 
 def _read_secret_file(path: Path) -> str:
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         if os.name == "nt":
             from .windows_acl import open_private_file_fd
