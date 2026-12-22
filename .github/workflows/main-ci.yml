@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: main-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   python:
@@ -290,6 +290,7 @@ jobs:
           version="$(python -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])')"
           python - "$version" <<'PY'
           import json
+          import sys
           import uuid
           from pathlib import Path
 
@@ -460,9 +461,24 @@ jobs:
             fi
 
             existing_tag_sha="$(gh api "repos/$repository/git/ref/tags/$release_tag" --jq '.object.sha' 2>/dev/null || true)"
-            if gh release view "$release_tag" --repo "$repository" >/dev/null 2>&1; then
-              echo "Release $release_tag already exists. No duplicate publication will be created."
-              publish=false
+            if release_json="$(gh release view "$release_tag" --repo "$repository" --json isPrerelease,assets 2>/dev/null)"; then
+              is_prerelease="$(jq -r '.isPrerelease' <<< "$release_json")"
+              if [[ "$is_prerelease" != "true" ]]; then
+                echo "Existing release $release_tag is not marked as a prerelease." >&2
+                exit 1
+              fi
+              local_assets="$(find dist -maxdepth 1 -type f -printf '%f\n' | sort)"
+              remote_assets="$(jq -r '.assets[].name' <<< "$release_json" | sort)"
+              if [[ "$local_assets" == "$remote_assets" ]]; then
+                echo "Release $release_tag already contains the complete validated asset set."
+                publish=false
+              elif [[ "$existing_tag_sha" == "$GITHUB_SHA" ]]; then
+                echo "Release $release_tag has an incomplete asset set. The validated run will repair it."
+                publish=true
+              else
+                echo "Release $release_tag has incomplete assets and its tag does not point to this commit. Refusing to replace assets from a different source revision." >&2
+                exit 1
+              fi
             elif [[ -n "$existing_tag_sha" && "$existing_tag_sha" != "$GITHUB_SHA" ]]; then
               echo "Tag $release_tag exists at $existing_tag_sha but the release is missing. Refusing to move or replace the tag." >&2
               exit 1
