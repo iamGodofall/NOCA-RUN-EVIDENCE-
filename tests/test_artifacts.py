@@ -230,3 +230,20 @@ def test_artifact_snapshot_rejects_windows_change_time_drift(tmp_path, monkeypat
     with pytest.raises(ValueError, match="artifact changed or was replaced"):
         make_artifact_observation(artifact, "artifact-windows-ctime-drift")
     assert len(calls) == 2
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX FIFO regression")
+def test_artifact_snapshot_rejects_fifo_without_blocking(tmp_path):
+    import os
+    from noca_evidence.artifacts import make_artifact_observation
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO creation is unavailable")
+    fifo = tmp_path / "artifact.pipe"
+    try:
+        os.mkfifo(fifo, 0o600)
+    except (OSError, NotImplementedError):
+        pytest.skip("FIFO creation is unavailable")
+
+    with pytest.raises(ValueError, match="regular file"):
+        make_artifact_observation(fifo, "artifact-fifo")
