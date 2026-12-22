@@ -1474,3 +1474,87 @@ def test_windows_regular_file_open_rejects_symbolic_links(tmp_path):
 
     with pytest.raises(ValueError, match="regular non-reparse file"):
         open_regular_file_fd(link)
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX change-time validation")
+def test_capture_journal_reader_rejects_change_time_drift(tmp_path, monkeypatch):
+    import noca_evidence.collector as collector
+
+    path = tmp_path / "change-time-drift.jsonl"
+    journal = CaptureJournal(path, collector_id="change-time-drift-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    original_fstat = os.fstat
+    calls = 0
+
+    class ChangedChangeTime:
+        def __init__(self, metadata):
+            self._metadata = metadata
+            self.st_ctime_ns = metadata.st_ctime_ns + 1
+
+        def __getattr__(self, name):
+            return getattr(self._metadata, name)
+
+    def report_changed_change_time(descriptor):
+        nonlocal calls
+        metadata = original_fstat(descriptor)
+        calls += 1
+        if calls == 2:
+            return ChangedChangeTime(metadata)
+        return metadata
+
+    monkeypatch.setattr(collector.os, "fstat", report_changed_change_time)
+    result = verify_capture_journal(path)
+    assert result["valid"] is False
+    assert any("changed or was replaced" in error for error in result["errors"])
+    assert calls == 2
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle change-time validation")
+def test_capture_journal_reader_rejects_windows_change_time_drift(tmp_path, monkeypatch):
+    import noca_evidence.windows_acl as windows_acl
+
+    path = tmp_path / "windows-change-time-drift.jsonl"
+    journal = CaptureJournal(path, collector_id="windows-change-time-drift-test")
+    journal.append_exchange(
+        capture_type="controller_exchange",
+        boundary="controller",
+        method="GET",
+        path="/health",
+        request_body=None,
+        response_body=b"ok",
+        outcome="response_received",
+        status_code=200,
+    )
+    values = iter((100, 101))
+    calls = []
+
+    def drifting_change_time(descriptor):
+        calls.append(descriptor)
+        return next(values)
+
+    monkeypatch.setattr(windows_acl, "get_file_change_time_fd", drifting_change_time)
+    result = verify_capture_journal(path)
+    assert result["valid"] is False
+    assert any("changed or was replaced" in error for error in result["errors"])
+    assert len(calls) == 2
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX FIFO regression")
+def test_capture_journal_reader_rejects_fifo_without_blocking(tmp_path):
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO creation is unavailable")
+    fifo = tmp_path / "capture.pipe"
+    try:
+        os.mkfifo(fifo, 0o600)
+    except (OSError, NotImplementedError):
+        pytest.skip("FIFO creation is unavailable")
+
+    result = verify_capture_journal(fifo)
+    assert result["valid"] is False
+    assert any("regular file" in error for error in result["errors"])
