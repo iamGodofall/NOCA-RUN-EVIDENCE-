@@ -129,7 +129,7 @@ Confirm that the `noca-run-evidence` project name is available and controlled by
 
 After the GitHub prerelease exists, open Actions and run `Publish Python package to an index` from the `main` branch. Supply the existing tag, such as `v0.6.1`, and select `testpypi`.
 
-After the TestPyPI upload succeeds, dispatch the same tag again and select `pypi`. The production job is blocked until a separate clean runner installs that exact package version from TestPyPI, confirms the installed distribution version, runs `noca-evidence --help`, and passes `python -m pip check`. A failed or missing TestPyPI installation prevents the PyPI upload job from starting.
+After the TestPyPI upload succeeds, dispatch the same tag again and select `pypi`. The production gate runs on a separate clean runner. Before installation, it downloads the TestPyPI wheel and source archive and compares both file digests against the verified GitHub release assets. The test then installs the byte-identical wheel, confirms the installed distribution version, runs `noca-evidence --help`, and passes `python -m pip check`. A missing, altered, or incorrectly versioned TestPyPI distribution blocks production publication. Configure the GitHub `pypi` environment with required reviewer approval before enabling production publishing.
 
 The two destinations are separate indexes, so the same validated version is tested on TestPyPI before publication to PyPI. A single workflow dispatch selects only one destination. The workflow does not publish to either index automatically when a tag is pushed.
 
