@@ -119,6 +119,7 @@ def _is_sensitive_request_header(name: str) -> bool:
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _HEADER_TOKEN = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_HEADER_VALUE = re.compile(r"[ \\t\\x21-\\x7e\\x80-\\xff]*")
 
 
 def _env_name(value: Any, field: str) -> str | None:
@@ -1219,8 +1220,7 @@ def create_capture_proxy_server(
                     # characters rather than allowing response splitting.
                     if (
                         not _HEADER_TOKEN.fullmatch(key)
-                        or _CONTROL.search(key)
-                        or _CONTROL.search(value)
+                        or not _HEADER_VALUE.fullmatch(value)
                     ):
                         continue
                     response_header_name = key.lower()
