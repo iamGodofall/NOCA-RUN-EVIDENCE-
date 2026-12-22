@@ -33,6 +33,15 @@ import pytest
 from noca_evidence.collector import CaptureJournal, verify_capture_journal
 
 
+def _secure_test_capture_file(path):
+    """Apply the same private-file permissions required by journal readers."""
+    if os.name == "nt":
+        from noca_evidence.windows_acl import restrict_private_file
+        restrict_private_file(path)
+    else:
+        path.chmod(0o600)
+
+
 def test_capture_journal_records_digests_without_payloads(tmp_path):
     path = tmp_path / "capture.jsonl"
     journal = CaptureJournal(path, collector_id="collector-test")
@@ -129,6 +138,7 @@ def test_tampered_capture_record_is_rejected(tmp_path):
 def test_duplicate_json_keys_are_rejected(tmp_path):
     path = tmp_path / "capture.jsonl"
     path.write_text('{"collector_id":"x","collector_id":"y"}\n')
+    _secure_test_capture_file(path)
     result = verify_capture_journal(path)
     assert result["valid"] is False
     assert any("duplicate object key" in error for error in result["errors"])
@@ -148,6 +158,7 @@ def test_duplicate_json_keys_are_rejected(tmp_path):
 def test_capture_journal_rejects_malformed_framing_and_encoding(tmp_path, raw):
     path = tmp_path / "malformed.jsonl"
     path.write_bytes(raw)
+    _secure_test_capture_file(path)
 
     result = verify_capture_journal(path)
 
@@ -478,6 +489,7 @@ def test_invalid_capture_journal_cannot_be_exported(tmp_path):
 def test_nonstandard_json_constants_are_rejected(tmp_path):
     path = tmp_path / "capture.jsonl"
     path.write_text('{"collector_id":"x","sequence":0,"previous_hash":null,"event":{"n":NaN},"record_hash":"x"}\n')
+    _secure_test_capture_file(path)
     result = verify_capture_journal(path)
     assert result["valid"] is False
     assert any("invalid JSON constant" in error for error in result["errors"])
@@ -941,6 +953,7 @@ def test_capture_journal_reader_rejects_oversized_files(tmp_path, monkeypatch):
 
     path = tmp_path / "oversized-capture.jsonl"
     path.write_bytes(b"x" * 33)
+    _secure_test_capture_file(path)
     monkeypatch.setattr(collector, "MAX_CAPTURE_JOURNAL_BYTES", 32)
     result = verify_capture_journal(path)
     assert result["valid"] is False
