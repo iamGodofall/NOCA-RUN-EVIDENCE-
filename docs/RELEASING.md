@@ -20,17 +20,22 @@ The package version in `pyproject.toml` is authoritative. A release tag must mat
 
 Before tagging, finalize the matching top-level `CHANGELOG.md` section by removing its `(unreleased)` marker. The tag workflow rejects a tag when the top changelog version does not match the package version or the matching section remains marked unreleased.
 
-A tag push through `main-ci.yml` runs the complete Main CI validation pipeline. The workflow checks that the tag points to a commit reachable from `main`, matches the Python package version, and matches the finalized changelog version. Release publication waits for the package build and attestation jobs to pass. The pipeline then:
+A push to `main` runs the complete Main CI validation pipeline. When every required quality, packaging and attestation job succeeds, the release job reads the package version from `pyproject.toml` and checks the top `CHANGELOG.md` section. An `(unreleased)` section is not eligible for publication. A matching finalized section makes the validated main commit eligible for an automatic version tag and GitHub prerelease.
+
+The release job creates the root tag only after all distribution checks and attestations pass, then creates the Go submodule tag and publishes the GitHub prerelease in the same workflow run. This same-run publication is intentional because tags created with the repository's `GITHUB_TOKEN` do not start a second Actions run. The job therefore does not depend on a tag-push event to finish publication.
+
+The pipeline then:
 
 1. Downloads the already validated distribution artifact.
-2. Verifies the SHA-256 manifest.
+2. Verifies the SHA-256 manifest and complete asset inventory.
 3. Verifies signed build provenance for every release asset.
 4. Verifies CycloneDX SBOM attestations for the Python wheel and source archive.
-5. Creates a GitHub prerelease and attaches the validated assets.
+5. Creates the matching root and Go module tags.
+6. Creates a GitHub prerelease and attaches the validated assets.
 
-Every GitHub release stays marked as a prerelease while NOCA Run Evidence remains pre-1.0. The release workflow requires an existing pushed tag and does not create a tag from the latest default-branch commit.
+A routine push with a version whose GitHub release already exists does not create or overwrite a release. If a matching version is still marked unreleased, publication is skipped. If a tag exists without its release and points to another commit, the workflow stops rather than moving the tag.
 
-Do not tag a branch, pull request head, or unvalidated commit. Tag only a reviewed commit on `main` after all required validation has passed.
+Every GitHub release stays marked as a prerelease while NOCA Run Evidence remains pre-1.0. Manual pushes of a matching version tag remain supported and pass through the same validation and asset-verification gates.
 
 ## Download and verify
 
