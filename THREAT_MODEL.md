@@ -122,13 +122,17 @@ previous hashes, record hashes, final hash, digest/length pairing, timestamps
 and response-outcome semantics. The writer creates its journal exclusively,
 flushes the new file before returning, requests macOS F_FULLFSYNC where
 supported (falling back to fsync when unavailable), and on POSIX fsyncs the
-parent directory to persist the new directory entry. Each append is bound to the original
-regular-file identity. Before and after an append the writer checks the open
-descriptor, non-following path identity, owner-only POSIX mode and expected
-file size. Replaced paths, symlinks, non-regular files and out-of-band size
-changes poison the writer rather than redirecting output. Failed initialization
-or proxy startup does not unlink the journal by pathname. A newly created empty
-file is left for operator review, avoiding deletion of a replacement file.
+parent directory to persist the new directory entry. Each append is bound to
+the original regular-file identity. Before and after an append the writer
+checks the open descriptor, non-following path identity, owner-only POSIX
+mode and expected file size. On Windows, journal creation applies a protected
+owner/SYSTEM DACL before any record is written. Append handles and journal
+readers validate that DACL on the opened handle. Readers validate before and
+after the bounded read. Replaced paths, symlinks, non-regular files, broad
+Windows DACLs and out-of-band size changes fail closed. Failed initialization
+or proxy startup does not unlink the journal by pathname. A newly created
+empty file is left for operator review, avoiding deletion of a replacement
+file.
 
 Limitation: Anyone able to rewrite the entire journal before packaging can
 recompute the local chain. The outer signature then authenticates the
