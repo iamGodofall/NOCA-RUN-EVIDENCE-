@@ -518,7 +518,8 @@ def test_capture_journal_creation_fsyncs_file_and_parent_directory(
         original_file_sync(descriptor)
 
     def record_directory_sync(directory):
-        flushed.append("directory")
+        if os.name != "nt":
+            flushed.append("directory")
         original_directory_sync(directory)
 
     monkeypatch.setattr(
