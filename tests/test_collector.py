@@ -303,6 +303,26 @@ def test_capture_journal_uses_owner_system_dacl_for_creation_and_append(
     assert verify_capture_journal(path)["valid"] is True
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows reparse-point append handle")
+def test_private_capture_journal_append_open_rejects_symlink(tmp_path):
+    from noca_evidence.windows_acl import open_private_file_append_fd
+
+    target = tmp_path / "target.jsonl"
+    journal = CaptureJournal(target, collector_id="windows-private-journal-link-target")
+    link = tmp_path / "capture-link.jsonl"
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("symbolic link creation is unavailable on this Windows runner")
+
+    with pytest.raises((OSError, ValueError), match="regular|reparse|private|file"):
+        open_private_file_append_fd(link)
+
+    assert target.read_bytes() == b""
+    _append_test_exchange(journal)
+    assert verify_capture_journal(target)["valid"] is True
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows DACL failure handling")
 def test_capture_journal_poisons_writer_when_post_append_dacl_check_fails(
     tmp_path, monkeypatch
