@@ -39,17 +39,28 @@ def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
             from .windows_acl import open_regular_file_fd
             descriptor = open_regular_file_fd(target)
         else:
-            flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            flags = (
+                os.O_RDONLY
+                | getattr(os, "O_BINARY", 0)
+                | getattr(os, "O_NOFOLLOW", 0)
+                | getattr(os, "O_NONBLOCK", 0)
+            )
             descriptor = os.open(target, flags)
     except FileNotFoundError:
         raise
     except (OSError, ValueError):
         raise ValueError("artifact path is unavailable or is a symbolic link") from None
+
     try:
         with os.fdopen(descriptor, "rb", closefd=True) as stream:
             before = os.fstat(stream.fileno())
             if not stat.S_ISREG(before.st_mode):
                 raise ValueError("artifact path must refer to a regular file")
+            change_time_before = None
+            if os.name == "nt":
+                from .windows_acl import get_file_change_time_fd
+                change_time_before = get_file_change_time_fd(stream.fileno())
+
             while True:
                 chunk = stream.read(_CHUNK_SIZE)
                 if not chunk:
@@ -57,24 +68,40 @@ def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
                 digest.update(chunk)
                 byte_count += len(chunk)
             after = os.fstat(stream.fileno())
-        try:
-            path_after = os.stat(target, follow_symlinks=False)
-        except FileNotFoundError:
-            raise
-        except OSError:
-            raise ValueError("artifact path changed or became unavailable during hashing") from None
-        if stat.S_ISLNK(path_after.st_mode):
-            raise ValueError("artifact path was replaced by a symbolic link")
-        if not stat.S_ISREG(path_after.st_mode):
-            raise ValueError("artifact path was replaced by a non-regular file")
 
-        identity_before = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
-        identity_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
-        path_identity = (path_after.st_dev, path_after.st_ino, path_after.st_size, path_after.st_mtime_ns)
+            try:
+                path_after = os.stat(target, follow_symlinks=False)
+            except FileNotFoundError:
+                raise
+            except OSError:
+                raise ValueError("artifact path changed or became unavailable during hashing") from None
+            if stat.S_ISLNK(path_after.st_mode):
+                raise ValueError("artifact path was replaced by a symbolic link")
+            if not stat.S_ISREG(path_after.st_mode):
+                raise ValueError("artifact path was replaced by a non-regular file")
+
+            change_time_after = None
+            if os.name == "nt":
+                from .windows_acl import get_file_change_time_fd
+                change_time_after = get_file_change_time_fd(stream.fileno())
+
+        def identity(metadata: os.stat_result) -> tuple[int, int, int, int, int, int | None]:
+            # Windows st_ctime_ns is creation time. Use the handle-level value instead.
+            change_time = metadata.st_ctime_ns if os.name != "nt" else None
+            return (
+                metadata.st_dev,
+                metadata.st_ino,
+                metadata.st_mode,
+                metadata.st_size,
+                metadata.st_mtime_ns,
+                change_time,
+            )
+
         if (
-            identity_before != identity_after
-            or identity_after != path_identity
+            identity(before) != identity(after)
+            or identity(after) != identity(path_after)
             or byte_count != after.st_size
+            or (os.name == "nt" and change_time_before != change_time_after)
         ):
             raise ValueError("artifact changed or was replaced while its digest was being calculated")
 
@@ -85,13 +112,12 @@ def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
             "sha256": digest.hexdigest(),
             "size_bytes": byte_count,
             "artifact_name": name,
-            "read_consistency": "file-identity-size-mtime-stable-during-read",
+            "read_consistency": "file-identity-size-mtime-change-time-stable-during-read",
         }
     except FileNotFoundError:
         raise
     except OSError:
         raise ValueError("artifact could not be read consistently") from None
-
 
 def make_artifact_observation(path: str | os.PathLike[str], artifact_id: str) -> dict:
     """Create an event describing the bytes observed before handoff."""
