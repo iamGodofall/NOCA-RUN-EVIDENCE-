@@ -1127,3 +1127,14 @@ def test_embedded_capture_rejects_malformed_group_boundaries(
     assert status == "invalid"
     assert any(expected_fragment in error for error in errors)
 
+
+
+def test_capture_journal_reports_unreadable_directory_as_invalid_result(tmp_path):
+    path = tmp_path / "not-a-file"
+    path.mkdir()
+
+    result = verify_capture_journal(path)
+
+    assert result["valid"] is False
+    assert result["record_count"] == 0
+    assert result["errors"]
