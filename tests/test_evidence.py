@@ -490,6 +490,37 @@ def test_key_loader_rejects_fifo_without_blocking(tmp_path):
         load_public(str(fifo))
 
 
+@pytest.mark.skipif(__import__("os").name == "nt", reason="Windows st_ctime is creation time, not change time")
+def test_key_loader_rejects_change_time_drift_during_read(keys, monkeypatch):
+    import os
+    import noca_evidence.signing as signing
+    from noca_evidence.signing import load_public
+
+    _, public = keys
+    original_fstat = os.fstat
+    calls = 0
+
+    class ChangedChangeTime:
+        def __init__(self, metadata):
+            self._metadata = metadata
+            self.st_ctime_ns = metadata.st_ctime_ns + 1
+
+        def __getattr__(self, name):
+            return getattr(self._metadata, name)
+
+    def report_changed_change_time(descriptor):
+        nonlocal calls
+        metadata = original_fstat(descriptor)
+        calls += 1
+        if calls == 2:
+            return ChangedChangeTime(metadata)
+        return metadata
+
+    monkeypatch.setattr(signing.os, "fstat", report_changed_change_time)
+    with pytest.raises(ValueError, match="changed or was replaced"):
+        load_public(str(public))
+
+
 def test_key_loader_rejects_path_identity_change_during_read(keys, tmp_path, monkeypatch):
     import os
     from pathlib import Path
