@@ -1687,6 +1687,14 @@ def test_upstream_content_length_rejects_duplicate_fields():
         _parse_upstream_content_length(["2", "2"])
 
 
+def test_upstream_content_length_rejects_transfer_encoding_conflict():
+    import http.client
+    from noca_evidence.gateway import _parse_upstream_content_length
+
+    with pytest.raises(http.client.HTTPException, match="conflicting upstream response framing"):
+        _parse_upstream_content_length(["2"], has_transfer_encoding=True)
+
+
 def test_upstream_content_length_accepts_valid_optional_whitespace():
     from noca_evidence.gateway import _parse_upstream_content_length
 
