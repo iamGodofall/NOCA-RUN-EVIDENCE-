@@ -601,8 +601,14 @@ def _upstream_target(route: ProxyRoute, request_path: str, query: str) -> tuple[
     return parsed.hostname or "", parsed.port, parsed.scheme == "https", path
 
 
-def _parse_upstream_content_length(values: list[str]) -> int | None:
-    """Parse the upstream framing length using HTTP's strict 1*DIGIT grammar."""
+def _parse_upstream_content_length(
+    values: list[str],
+    *,
+    has_transfer_encoding: bool = False,
+) -> int | None:
+    """Parse upstream response framing without accepting ambiguous lengths."""
+    if values and has_transfer_encoding:
+        raise http.client.HTTPException("conflicting upstream response framing")
     if not values:
         return None
     if len(values) != 1:
@@ -1003,7 +1009,10 @@ def create_capture_proxy_server(
                     for key, value in upstream_headers
                     if key.lower() == "content-length"
                 ]
-                expected_response_bytes = _parse_upstream_content_length(content_lengths)
+                expected_response_bytes = _parse_upstream_content_length(
+                    content_lengths,
+                    has_transfer_encoding=bool(upstream_headers_by_name.get("transfer-encoding")),
+                )
                 response_headers = [
                     (key, value)
                     for key, value in upstream_headers
