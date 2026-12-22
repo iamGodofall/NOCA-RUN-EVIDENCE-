@@ -122,7 +122,9 @@ For production PyPI, configure a separate Trusted Publisher:
 
 Confirm that the `noca-run-evidence` project name is available and controlled by the project on each index before the first upload. The repository and workflow changes do not reserve or claim a package name.
 
-After the GitHub prerelease exists, open Actions and run `Publish Python package to an index` from the `main` branch. Supply the existing tag, such as `v0.6.1`, and select `testpypi`. Verify installation from TestPyPI in a clean environment and exercise the CLI before separately dispatching the same tag to `pypi`.
+After the GitHub prerelease exists, open Actions and run `Publish Python package to an index` from the `main` branch. Supply the existing tag, such as `v0.6.1`, and select `testpypi`.
+
+After the TestPyPI upload succeeds, dispatch the same tag again and select `pypi`. The production job is blocked until a separate clean runner installs that exact package version from TestPyPI, confirms the installed distribution version, runs `noca-evidence --help`, and passes `python -m pip check`. A failed or missing TestPyPI installation prevents the PyPI upload job from starting.
 
 The two destinations are separate indexes, so the same validated version is tested on TestPyPI before publication to PyPI. A single workflow dispatch selects only one destination. The workflow does not publish to either index automatically when a tag is pushed.
 
