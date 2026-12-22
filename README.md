@@ -3,6 +3,8 @@
 [![Main CI](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/main-ci.yml/badge.svg?branch=main)](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/main-ci.yml)
 [![CodeQL](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/workflows/codeql.yml)
 
+## About
+
 **Independent, offline-first evidence and provenance infrastructure for computer-use agents.**
 
 Created by Themba Enock Mpehle.
