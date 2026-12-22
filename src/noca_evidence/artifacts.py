@@ -39,7 +39,7 @@ def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
             from .windows_acl import open_regular_file_fd
             descriptor = open_regular_file_fd(target)
         else:
-            flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
             descriptor = os.open(target, flags)
     except FileNotFoundError:
         raise
