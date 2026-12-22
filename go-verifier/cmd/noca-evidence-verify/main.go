@@ -31,27 +31,52 @@ const maxPublicKeyInput = 64 << 10
 const maxEvidenceEvents = 55_000
 
 func readBoundedFile(path string, maximum int64) ([]byte, error) {
-    file, err := os.Open(path)
+    if maximum < 0 || maximum == math.MaxInt64 {
+        return nil, errors.New("invalid file size limit")
+    }
+
+    file, err := openRegularInput(path)
     if err != nil {
-        return nil, err
+        return nil, fmt.Errorf("cannot open a regular input file: %w", err)
     }
     defer file.Close()
 
-    info, err := file.Stat()
+    before, err := file.Stat()
     if err != nil {
-        return nil, err
+        return nil, fmt.Errorf("cannot inspect input file: %w", err)
     }
-    if info.Size() > maximum {
+    if !before.Mode().IsRegular() {
+        return nil, errors.New("input path must refer to a regular file")
+    }
+    if before.Size() > maximum {
         return nil, fmt.Errorf("file exceeds the %d-byte limit", maximum)
     }
 
     raw, err := io.ReadAll(io.LimitReader(file, maximum+1))
     if err != nil {
-        return nil, err
+        return nil, fmt.Errorf("cannot read input file: %w", err)
     }
     if int64(len(raw)) > maximum {
         return nil, fmt.Errorf("file exceeds the %d-byte limit", maximum)
     }
+
+    after, err := file.Stat()
+    if err != nil {
+        return nil, fmt.Errorf("cannot recheck input file: %w", err)
+    }
+    pathInfo, err := os.Lstat(path)
+    if err != nil {
+        return nil, fmt.Errorf("input path changed or became unavailable: %w", err)
+    }
+    if pathInfo.Mode()&os.ModeSymlink != 0 || !pathInfo.Mode().IsRegular() ||
+        !os.SameFile(before, pathInfo) {
+        return nil, errors.New("input path was replaced or is no longer a regular file")
+    }
+    if !os.SameFile(before, after) || before.Size() != after.Size() ||
+        !before.ModTime().Equal(after.ModTime()) || int64(len(raw)) != after.Size() {
+        return nil, errors.New("input file changed while being read")
+    }
+
     return raw, nil
 }
 
