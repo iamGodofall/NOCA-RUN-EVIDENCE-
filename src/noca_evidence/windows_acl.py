@@ -28,6 +28,7 @@ _FILE_ATTRIBUTE_NORMAL = 0x80
 _FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400
 _FILE_ATTRIBUTE_DIRECTORY = 0x00000010
+_FILE_TYPE_DISK = 0x0001
 _ACL_SIZE_INFORMATION_CLASS = 2
 _INHERITED_ACE = 0x10
 _INHERITANCE_FLAGS = 0x0F
@@ -178,6 +179,8 @@ def _apis():
 
     kernel.GetCurrentProcess.argtypes = []
     kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.GetFileType.argtypes = [wintypes.HANDLE]
+    kernel.GetFileType.restype = wintypes.DWORD
     kernel.GetFileInformationByHandle.argtypes = [
         wintypes.HANDLE,
         ctypes.POINTER(_BY_HANDLE_FILE_INFORMATION),
@@ -235,6 +238,8 @@ def _sid_from_string(advapi, value: str):
 
 
 def _file_identity(kernel, handle) -> tuple[int, int, int]:
+    if kernel.GetFileType(handle) != _FILE_TYPE_DISK:
+        raise ValueError("Windows handle must refer to a regular disk file")
     info = _BY_HANDLE_FILE_INFORMATION()
     if not kernel.GetFileInformationByHandle(handle, ctypes.byref(info)):
         raise ValueError("Windows file identity could not be checked")
