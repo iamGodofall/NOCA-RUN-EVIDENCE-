@@ -15,7 +15,7 @@ The Python distribution identifies Themba Enock Mpehle as the project creator in
 
 ## Release gate
 
-The package version in `pyproject.toml` is authoritative. A release tag must match the package version exactly with a leading `v`. For the current package version, the matching tag is `v0.6.0`.
+The package version in `pyproject.toml` is authoritative. A release tag must match the package version exactly with a leading `v`. For the current package version, the matching tag is `v0.6.1`.
 
 A tag push through `main-ci.yml` runs the complete Main CI validation pipeline. The workflow checks that the tag points to a commit reachable from `main` and matches the Python package version. Release publication waits for the package build and attestation jobs to pass. The pipeline then:
 
@@ -34,22 +34,22 @@ Do not tag a branch, pull request head, or unvalidated commit. Tag only a review
 Download a versioned release:
 
 ```bash
-gh release download v0.6.0 \
+gh release download v0.6.1 \
   --repo iamGodofall/NOCA-RUN-EVIDENCE- \
-  --dir release-v0.6.0
+  --dir release-v0.6.1
 ```
 
 Verify every asset against the published checksum manifest:
 
 ```bash
-cd release-v0.6.0
+cd release-v0.6.1
 sha256sum --check SHA256SUMS
 ```
 
 Verify SLSA provenance for the wheel:
 
 ```bash
-gh attestation verify noca_run_evidence-0.6.0-py3-none-any.whl \
+gh attestation verify noca_run_evidence-0.6.1-py3-none-any.whl \
   --repo iamGodofall/NOCA-RUN-EVIDENCE- \
   --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml
 ```
@@ -57,7 +57,7 @@ gh attestation verify noca_run_evidence-0.6.0-py3-none-any.whl \
 Verify the CycloneDX SBOM attestation for the same wheel:
 
 ```bash
-gh attestation verify noca_run_evidence-0.6.0-py3-none-any.whl \
+gh attestation verify noca_run_evidence-0.6.1-py3-none-any.whl \
   --repo iamGodofall/NOCA-RUN-EVIDENCE- \
   --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml \
   --predicate-type https://cyclonedx.org/bom
@@ -71,7 +71,7 @@ Install the Python wheel from a downloaded release:
 
 ```bash
 python -m venv .venv
-.venv/bin/python -m pip install ./noca_run_evidence-0.6.0-py3-none-any.whl
+.venv/bin/python -m pip install ./noca_run_evidence-0.6.1-py3-none-any.whl
 .venv/bin/noca-evidence --help
 ```
 
@@ -79,7 +79,7 @@ On Windows PowerShell:
 
 ```powershell
 python -m venv .venv
-.\\.venv\\Scripts\\python.exe -m pip install .\\noca_run_evidence-0.6.0-py3-none-any.whl
+.\\.venv\\Scripts\\python.exe -m pip install .\\noca_run_evidence-0.6.1-py3-none-any.whl
 .\\.venv\\Scripts\\noca-evidence.exe --help
 ```
 
@@ -111,7 +111,7 @@ For production PyPI, configure a separate Trusted Publisher:
 
 Confirm that the `noca-run-evidence` project name is available and controlled by the project on each index before the first upload. The repository and workflow changes do not reserve or claim a package name.
 
-After the GitHub prerelease exists, open Actions and run `Publish Python package to an index` from the `main` branch. Supply the existing tag, such as `v0.6.0`, and select `testpypi`. Verify installation from TestPyPI in a clean environment and exercise the CLI before separately dispatching the same tag to `pypi`.
+After the GitHub prerelease exists, open Actions and run `Publish Python package to an index` from the `main` branch. Supply the existing tag, such as `v0.6.1`, and select `testpypi`. Verify installation from TestPyPI in a clean environment and exercise the CLI before separately dispatching the same tag to `pypi`.
 
 The two destinations are separate indexes, so the same validated version is tested on TestPyPI before publication to PyPI. A single workflow dispatch selects only one destination. The workflow does not publish to either index automatically when a tag is pushed.
 
