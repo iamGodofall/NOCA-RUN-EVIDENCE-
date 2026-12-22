@@ -26,6 +26,8 @@ from main/tag release validation.
   [PR CodeQL run 50998175494](https://github.com/iamGodofall/NOCA-RUN-EVIDENCE-/actions/runs/50998175494)
   passed Python and Go analyses.
 
+Pull-request Quality uses the supported macOS 15 Intel runner for native macOS validation. Main CI retains macos-latest on Apple Silicon, preserving ARM64 validation on main and release builds.
+
 Quality runs on pull requests and manual dispatch. Main CI runs on main and
 version-tag pushes, owns distribution release validation and produces signed
 SLSA provenance and SBOM attestations after the release gates pass.
