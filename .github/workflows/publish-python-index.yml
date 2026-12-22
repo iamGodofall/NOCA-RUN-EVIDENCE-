@@ -70,6 +70,20 @@ jobs:
           set -euo pipefail
           test -s dist/SHA256SUMS
           (cd dist && sha256sum --check SHA256SUMS)
+          wheels=(dist/*.whl)
+          sdists=(dist/*.tar.gz)
+          verifiers=(dist/noca-evidence-verify-*)
+          [[ "${#wheels[@]}" -eq 1 ]] || { echo "Expected exactly one Python wheel." >&2; exit 1; }
+          [[ "${#sdists[@]}" -eq 1 ]] || { echo "Expected exactly one Python source distribution." >&2; exit 1; }
+          [[ "${#verifiers[@]}" -eq 5 ]] || { echo "Expected five standalone Go verifier binaries." >&2; exit 1; }
+          for expected in \
+            noca-evidence-verify-windows-amd64.exe \
+            noca-evidence-verify-linux-amd64 \
+            noca-evidence-verify-linux-arm64 \
+            noca-evidence-verify-darwin-amd64 \
+            noca-evidence-verify-darwin-arm64; do
+            test -s "dist/$expected" || { echo "Missing release binary: $expected" >&2; exit 1; }
+          done
       - name: Verify SLSA provenance for all release assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,7 +91,6 @@ jobs:
           set -euo pipefail
           for asset in dist/*; do
             test -f "$asset" || continue
-            [[ "$asset" == "dist/SHA256SUMS" ]] && continue
             gh attestation verify "$asset" \
               --repo iamGodofall/NOCA-RUN-EVIDENCE- \
               --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml
