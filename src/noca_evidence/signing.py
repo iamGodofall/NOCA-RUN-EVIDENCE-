@@ -63,14 +63,16 @@ def _read_key_file(path: str | os.PathLike[str], *, private: bool) -> bytes:
         if stat.S_ISLNK(path_after.st_mode) or not stat.S_ISREG(path_after.st_mode):
             raise ValueError("key file path changed to a symbolic link or non-regular file")
 
-        def identity(metadata: os.stat_result) -> tuple[int, int, int, int, int, int]:
+        def identity(metadata: os.stat_result) -> tuple[int, int, int, int, int, int | None]:
+            # Windows st_ctime_ns is the creation time, not the POSIX change time.
+            change_time = metadata.st_ctime_ns if os.name != "nt" else None
             return (
                 metadata.st_dev,
                 metadata.st_ino,
                 metadata.st_mode,
                 metadata.st_size,
                 metadata.st_mtime_ns,
-                metadata.st_ctime_ns,
+                change_time,
             )
 
         if (
