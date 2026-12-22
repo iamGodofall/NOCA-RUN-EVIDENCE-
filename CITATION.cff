@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use NOCA Run Evidence in research or engineering work, please cite this software."
 title: "NOCA Run Evidence"
-version: 0.6.0
+version: 0.6.1
 type: software
 authors:
   - family-names: Mpehle
