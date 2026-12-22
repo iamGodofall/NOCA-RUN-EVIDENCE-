@@ -112,6 +112,57 @@ def _genesis_hash(collector_id: str) -> str:
     return hashlib.sha256(GENESIS_DOMAIN + collector_id.encode("utf-8")).hexdigest()
 
 
+class _CaptureJournalPathError(ValueError):
+    """Raised when a capture journal path no longer identifies its created file."""
+
+
+def _capture_journal_identity(metadata: os.stat_result) -> tuple[int, int, int]:
+    return (
+        int(metadata.st_dev),
+        int(metadata.st_ino),
+        int(metadata.st_mode),
+    )
+
+
+def _validate_capture_journal_file(
+    path: Path,
+    descriptor: int,
+    expected_identity: tuple[int, int, int],
+    expected_size: int,
+) -> os.stat_result:
+    try:
+        descriptor_metadata = os.fstat(descriptor)
+        path_metadata = os.stat(path, follow_symlinks=False)
+    except OSError:
+        raise _CaptureJournalPathError(
+            "capture journal path became unavailable or changed"
+        ) from None
+
+    if (
+        not stat.S_ISREG(descriptor_metadata.st_mode)
+        or not stat.S_ISREG(path_metadata.st_mode)
+    ):
+        raise _CaptureJournalPathError(
+            "capture journal must remain the original regular file"
+        )
+    if (
+        _capture_journal_identity(descriptor_metadata) != expected_identity
+        or _capture_journal_identity(path_metadata) != expected_identity
+    ):
+        raise _CaptureJournalPathError(
+            "capture journal file identity changed or was replaced"
+        )
+    if descriptor_metadata.st_size != expected_size or path_metadata.st_size != expected_size:
+        raise _CaptureJournalPathError(
+            "capture journal size changed outside this writer"
+        )
+    if os.name != "nt" and descriptor_metadata.st_mode & 0o077:
+        raise _CaptureJournalPathError(
+            "capture journal permissions must not grant group or other access"
+        )
+    return descriptor_metadata
+
+
 class CaptureJournal:
     """Append-only digest journal for observations at a host-controlled boundary.
 
@@ -131,9 +182,50 @@ class CaptureJournal:
         self._failed = False
         if self.path.exists() and self.path.stat().st_size:
             raise FileExistsError("capture journal already exists; refusing to append without verified recovery")
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        flags = (
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_EXCL
+            | getattr(os, "O_BINARY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
         fd = os.open(self.path, flags, 0o600)
-        os.close(fd)
+        try:
+            metadata = os.fstat(fd)
+            path_metadata = os.stat(self.path, follow_symlinks=False)
+            if not stat.S_ISREG(metadata.st_mode) or not stat.S_ISREG(path_metadata.st_mode):
+                raise _CaptureJournalPathError(
+                    "capture journal must be created as a regular non-symlink file"
+                )
+            self._file_identity = _capture_journal_identity(metadata)
+            if _capture_journal_identity(path_metadata) != self._file_identity:
+                raise _CaptureJournalPathError(
+                    "capture journal path changed during creation"
+                )
+            if os.name != "nt" and metadata.st_mode & 0o077:
+                raise _CaptureJournalPathError(
+                    "capture journal permissions must not grant group or other access"
+                )
+            if metadata.st_size != 0 or path_metadata.st_size != 0:
+                raise _CaptureJournalPathError(
+                    "new capture journal was modified during creation"
+                )
+            self._expected_size = 0
+        except BaseException:
+            try:
+                current = os.stat(self.path, follow_symlinks=False)
+                if (
+                    stat.S_ISREG(current.st_mode)
+                    and _capture_journal_identity(current) == getattr(self, "_file_identity", None)
+                    and current.st_size == 0
+                ):
+                    self.path.unlink()
+            except OSError:
+                pass
+            raise
+        finally:
+            os.close(fd)
 
     def append_exchange(
         self,
@@ -216,12 +308,33 @@ class CaptureJournal:
             encoded = canonical_json(record) + b"\n"
             if len(encoded) > MAX_LINE_BYTES:
                 raise ValueError("capture record exceeds the one-megabyte journal line limit")
-            fd = os.open(
-                self.path,
-                os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0),
-            )
             try:
-                current_size = os.fstat(fd).st_size
+                fd = os.open(
+                    self.path,
+                    os.O_WRONLY
+                    | os.O_APPEND
+                    | getattr(os, "O_BINARY", 0)
+                    | getattr(os, "O_NOFOLLOW", 0)
+                    | getattr(os, "O_NONBLOCK", 0),
+                )
+            except OSError:
+                self._failed = True
+                raise _CaptureJournalPathError(
+                    "capture journal path became unavailable or changed"
+                ) from None
+
+            try:
+                try:
+                    metadata_before = _validate_capture_journal_file(
+                        self.path,
+                        fd,
+                        self._file_identity,
+                        self._expected_size,
+                    )
+                except _CaptureJournalPathError:
+                    self._failed = True
+                    raise
+                current_size = metadata_before.st_size
                 if current_size + len(encoded) > MAX_CAPTURE_JOURNAL_BYTES:
                     raise ValueError(
                         f"capture journal exceeds the {MAX_CAPTURE_JOURNAL_BYTES}-byte limit"
@@ -234,8 +347,16 @@ class CaptureJournal:
                             raise OSError("short write while appending capture record")
                         stream.flush()
                         os.fsync(stream.fileno())
+                        metadata_after = _validate_capture_journal_file(
+                            self.path,
+                            stream.fileno(),
+                            self._file_identity,
+                            current_size + len(encoded),
+                        )
+                        self._expected_size = metadata_after.st_size
                     except Exception:
-                        # A partial append may have occurred; never continue this writer instance.
+                        # A partial append or path replacement may have occurred.
+                        # Never continue this writer instance after such a failure.
                         self._failed = True
                         raise
             finally:
