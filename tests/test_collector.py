@@ -1476,6 +1476,19 @@ def test_windows_regular_file_open_rejects_symbolic_links(tmp_path):
         open_regular_file_fd(link)
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX change-time validation")
+@pytest.mark.skipif(os.name == "nt", reason="POSIX owner-only journal permissions")
+def test_capture_journal_verifier_rejects_broad_file_permissions(tmp_path):
+    path = tmp_path / "broad-permissions.jsonl"
+    journal = CaptureJournal(path, collector_id="broad-journal-permissions-test")
+    _append_test_exchange(journal)
+    path.chmod(0o640)
+
+    result = verify_capture_journal(path)
+
+    assert result["valid"] is False
+    assert any("permissions must not grant group or other access" in error for error in result["errors"])
+
+
 def test_capture_journal_reader_rejects_change_time_drift(tmp_path, monkeypatch):
     import noca_evidence.collector as collector
 
