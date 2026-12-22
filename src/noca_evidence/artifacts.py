@@ -34,12 +34,16 @@ def _file_snapshot(path: str | os.PathLike[str]) -> dict[str, Any]:
         raise ValueError("artifact path is a symbolic link")
     digest = hashlib.sha256()
     byte_count = 0
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        descriptor = os.open(target, flags)
+        if os.name == "nt":
+            from .windows_acl import open_regular_file_fd
+            descriptor = open_regular_file_fd(target)
+        else:
+            flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            descriptor = os.open(target, flags)
     except FileNotFoundError:
         raise
-    except OSError:
+    except (OSError, ValueError):
         raise ValueError("artifact path is unavailable or is a symbolic link") from None
     try:
         with os.fdopen(descriptor, "rb", closefd=True) as stream:
