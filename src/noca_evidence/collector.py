@@ -575,14 +575,14 @@ def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
         raise ValueError("capture journal path is a symbolic link")
     try:
         if os.name == "nt":
-            from .windows_acl import open_regular_file_fd
-            descriptor = open_regular_file_fd(target)
+            from .windows_acl import open_private_file_fd
+            descriptor = open_private_file_fd(target)
         else:
             flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
             descriptor = os.open(target, flags)
     except (OSError, ValueError):
         raise ValueError(
-            f"capture journal {target.name!r} is unavailable or is a symbolic link"
+            f"capture journal {target.name!r} is unavailable, non-private or is a symbolic link"
         ) from None
 
     try:
@@ -593,6 +593,9 @@ def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
             descriptor = -1
             raw = stream.read(MAX_CAPTURE_JOURNAL_BYTES + 1)
             after = os.fstat(stream.fileno())
+            if os.name == "nt":
+                from .windows_acl import validate_private_file_fd
+                validate_private_file_fd(stream.fileno())
         try:
             path_after = os.stat(target, follow_symlinks=False)
         except OSError:
