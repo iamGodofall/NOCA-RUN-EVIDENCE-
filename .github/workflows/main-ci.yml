@@ -167,6 +167,15 @@ jobs:
             echo "Release tag $GITHUB_REF_NAME does not match package version $version (expected $expected_tag)." >&2
             exit 1
           fi
+          changelog_header="$(grep -m1 -E '^## [0-9]+\\.[0-9]+\\.[0-9]+' CHANGELOG.md || true)"
+          if [[ "$changelog_header" != "## $version" && "$changelog_header" != "## $version "* ]]; then
+            echo "Top CHANGELOG.md version section does not match package version $version." >&2
+            exit 1
+          fi
+          if [[ "$changelog_header" =~ \\(unreleased\\) ]]; then
+            echo "CHANGELOG.md still marks version $version as unreleased." >&2
+            exit 1
+          fi
       - name: Install packaging and SBOM tools
         run: |
           python -m pip install --upgrade pip
