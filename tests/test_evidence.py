@@ -474,6 +474,28 @@ def test_private_key_loader_rejects_symbolic_links(keys, tmp_path):
         load_private(str(link))
 
 
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows handle-level open integration")
+def test_public_key_loader_uses_handle_level_windows_open(keys, monkeypatch):
+    import os
+    import noca_evidence.signing as signing
+    import noca_evidence.windows_acl as windows_acl
+
+    _, public = keys
+    calls = []
+
+    def open_regular_file(path):
+        calls.append(str(path))
+        return os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+
+    monkeypatch.setattr(signing.os, "name", "nt")
+    monkeypatch.setattr(windows_acl, "open_regular_file_fd", open_regular_file)
+
+    loaded = signing.load_public(str(public))
+
+    assert loaded is not None
+    assert calls == [str(public)]
+
+
 def test_key_loader_rejects_oversized_key_files(tmp_path):
     from noca_evidence.signing import load_public
 
