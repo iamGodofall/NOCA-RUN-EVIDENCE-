@@ -193,6 +193,10 @@ correlation mechanism is present.
   Append handles reject reparse points and non-disk files, then validate the
   DACL before and after each append.
 - POSIX capture journals are created with owner-only permissions.
+- Journal creation flushes the new file and, on POSIX, fsyncs the parent
+  directory before reporting readiness.
+- Failed journal or proxy initialization does not delete a path by name. An
+  empty created journal is left for operator review.
 - Nested journals are validated by two separate implementations.
 - Raw HTTP payloads and authorization headers are not persisted by the
   gateway.
