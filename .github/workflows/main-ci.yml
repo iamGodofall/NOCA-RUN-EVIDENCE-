@@ -145,6 +145,8 @@ jobs:
     needs: [python, go, native-platform, dependency-audit]
     steps:
       - name: Check out source
+        with:
+          fetch-depth: 0
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -154,6 +156,11 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           set -euo pipefail
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "Release tags must point to a commit reachable from main." >&2
+            exit 1
+          fi
           version="$(python -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])')"
           expected_tag="v${version}"
           if [[ "$GITHUB_REF_NAME" != "$expected_tag" ]]; then
