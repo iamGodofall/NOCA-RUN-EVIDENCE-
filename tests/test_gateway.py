@@ -1893,3 +1893,19 @@ def test_secret_file_reader_rejects_windows_change_time_drift(tmp_path, monkeypa
     monkeypatch.setattr(windows_acl, "get_file_change_time_fd", drifting_change_time)
     assert gateway._read_secret_file(secret) == ""
     assert len(calls) == 2
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX FIFO regression")
+def test_secret_file_reader_rejects_fifo_without_blocking(tmp_path):
+    import os
+    from noca_evidence.gateway import _read_secret_file
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO creation is unavailable")
+    fifo = tmp_path / "secret.pipe"
+    try:
+        os.mkfifo(fifo, 0o600)
+    except (OSError, NotImplementedError):
+        pytest.skip("FIFO creation is unavailable")
+
+    assert _read_secret_file(fifo) == ""
