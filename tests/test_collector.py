@@ -355,6 +355,56 @@ def test_capture_journal_poisons_writer_when_post_append_dacl_check_fails(
         _append_test_exchange(journal)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows owner/SYSTEM journal DACL validation")
+def test_capture_journal_verifier_rejects_explicit_everyone_grant(tmp_path):
+    import subprocess
+
+    path = tmp_path / "everyone-readable-capture.jsonl"
+    journal = CaptureJournal(path, collector_id="everyone-readable-journal-test")
+    _append_test_exchange(journal)
+
+    subprocess.run(
+        ["icacls", str(path), "/grant", "*S-1-1-0:(F)"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    result = verify_capture_journal(path)
+
+    assert result["valid"] is False
+    assert any("non-private" in error for error in result["errors"])
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows post-read DACL validation")
+def test_capture_journal_verifier_rechecks_windows_dacl_after_read(
+    tmp_path, monkeypatch
+):
+    import noca_evidence.windows_acl as windows_acl
+
+    path = tmp_path / "post-read-dacl-capture.jsonl"
+    journal = CaptureJournal(path, collector_id="post-read-dacl-journal-test")
+    _append_test_exchange(journal)
+    original_validate = windows_acl.validate_private_file_fd
+    calls = 0
+
+    def reject_after_read(descriptor):
+        nonlocal calls
+        calls += 1
+        original_validate(descriptor)
+        raise ValueError("simulated post-read DACL change")
+
+    monkeypatch.setattr(
+        windows_acl, "validate_private_file_fd", reject_after_read
+    )
+
+    result = verify_capture_journal(path)
+
+    assert calls == 1
+    assert result["valid"] is False
+    assert any("simulated post-read DACL change" in error for error in result["errors"])
+
+
 def test_capture_journal_verifier_rejects_symbolic_link_paths(tmp_path):
     source = tmp_path / "source.jsonl"
     source.write_bytes(b"not a capture journal\n")
