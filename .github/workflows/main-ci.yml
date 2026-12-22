@@ -446,9 +446,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "NOCA Run Evidence $GITHUB_REF_NAME" \
-            --notes "Experimental pre-1.0 distribution. Review the README and threat model before use. Release assets include Python distributions, standalone Go verifier binaries, a CycloneDX SBOM and SHA-256 checksums. Build attestations establish artifact provenance, not the truth of captured agent activity." \
-            --prerelease \
-            --latest=false \
-            --verify-tag
+          set -euo pipefail
+          repository="iamGodofall/NOCA-RUN-EVIDENCE-"
+          if gh release view "$GITHUB_REF_NAME" --repo "$repository" >/dev/null 2>&1; then
+            is_prerelease="$(gh release view "$GITHUB_REF_NAME" --repo "$repository" --json isPrerelease --jq '.isPrerelease')"
+            if [[ "$is_prerelease" != "true" ]]; then
+              echo "Existing release $GITHUB_REF_NAME is not marked as a prerelease." >&2
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber --repo "$repository"
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --repo "$repository" \
+              --title "NOCA Run Evidence $GITHUB_REF_NAME" \
+              --notes "Experimental pre-1.0 distribution. Review the README and threat model before use. Release assets include Python distributions, standalone Go verifier binaries, a CycloneDX SBOM and SHA-256 checksums. Build attestations establish artifact provenance, not the truth of captured agent activity." \
+              --prerelease \
+              --latest=false \
+              --verify-tag
+          fi
