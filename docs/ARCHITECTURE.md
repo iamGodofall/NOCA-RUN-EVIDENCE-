@@ -189,6 +189,10 @@ correlation mechanism is present.
 - Capture journal writers bind appends to the original regular-file identity,
   reject symlink/non-regular replacements, and enforce the expected file size
   before and after each fsynced append.
+- Windows capture journals are created with a protected owner/SYSTEM DACL.
+  Append handles reject reparse points and non-disk files, then validate the
+  DACL before and after each append.
+- POSIX capture journals are created with owner-only permissions.
 - Nested journals are validated by two separate implementations.
 - Raw HTTP payloads and authorization headers are not persisted by the
   gateway.
