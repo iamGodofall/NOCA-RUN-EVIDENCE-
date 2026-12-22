@@ -1732,19 +1732,19 @@ def test_gateway_rejects_transfer_encoding_and_content_length_from_raw_upstream(
         def handle(self):
             self.request.settimeout(2)
             received = bytearray()
-            while b"\\r\\n\\r\\n" not in received:
+            while b"\r\n\r\n" not in received:
                 chunk = self.request.recv(4096)
                 if not chunk:
                     return
                 received.extend(chunk)
             self.request.sendall(
-                b"HTTP/1.1 200 OK\\r\\n"
-                b"Transfer-Encoding: chunked\\r\\n"
-                b"Content-Length: 2\\r\\n"
-                b"Connection: close\\r\\n"
-                b"\\r\\n"
-                b"2\\r\\nok\\r\\n"
-                b"0\\r\\n\\r\\n"
+                b"HTTP/1.1 200 OK\r\n"
+                b"Transfer-Encoding: chunked\r\n"
+                b"Content-Length: 2\r\n"
+                b"Connection: close\r\n"
+                b"\r\n"
+                b"2\r\nok\r\n"
+                b"0\r\n\r\n"
             )
 
     upstream = socketserver.ThreadingTCPServer(("127.0.0.1", 0), RawResponseHandler)
@@ -1825,7 +1825,7 @@ def test_http_upstream_resolution_allows_only_loopback(monkeypatch):
         "localhost", 8080, allow_loopback=True
     ) == "127.0.0.1"
 
-@pytest.mark.parametrize("value", ["safe\\r\\nInjected: yes", "bad\\x00value", "bad\\x7fvalue", "snowman-\\u2603"])
+@pytest.mark.parametrize("value", ["safe\r\nInjected: yes", "bad\x00value", "bad\x7fvalue", "snowman-\u2603"])
 def test_response_header_values_reject_controls_and_non_field_octets(value):
     from noca_evidence.gateway import _HEADER_VALUE
 
@@ -1836,5 +1836,5 @@ def test_response_header_values_accept_http_field_octets():
     from noca_evidence.gateway import _HEADER_VALUE
 
     assert _HEADER_VALUE.fullmatch("text/plain; charset=utf-8")
-    assert _HEADER_VALUE.fullmatch("tab\\tseparated")
-    assert _HEADER_VALUE.fullmatch("latin1-\\xff")
+    assert _HEADER_VALUE.fullmatch("tab\tseparated")
+    assert _HEADER_VALUE.fullmatch("latin1-\xff")
