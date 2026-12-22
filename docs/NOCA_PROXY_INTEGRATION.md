@@ -144,6 +144,23 @@ noca-evidence proxy \
   --collector-id noca-target-vm
 ~~~
 
+## Upstream destination policy
+
+The gateway resolves each configured upstream hostname once per request and
+pins the connection to the selected address. HTTPS upstreams must resolve
+exclusively to globally routable addresses. Private, loopback, link-local,
+reserved and mixed public/private DNS answers are rejected before connection.
+Plain HTTP upstreams are restricted to loopback addresses. This prevents a
+hostname change between validation and connection from redirecting the proxy
+to a different address class.
+
+The explicit connect_host option is a controlled exception for HTTPS services
+bound to loopback. It accepts only a loopback IP and requires an explicit
+tls_server_name, preserving certificate hostname verification. Protect route
+configuration and deployment credentials as privileged operator-controlled
+inputs. These checks do not replace host firewall policy or network egress
+controls.
+
 ## 3. Prevent gateway bypass
 
 A capture gateway is not complete if the agent or sandbox retains a direct
