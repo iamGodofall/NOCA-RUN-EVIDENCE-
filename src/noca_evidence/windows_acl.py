@@ -383,6 +383,43 @@ def _apply_owner_system_dacl(handle) -> None:
             kernel.LocalFree(descriptor)
 
 
+
+def open_regular_file_fd(path: str | os.PathLike[str]) -> int:
+    """Open a regular file by handle without following Windows reparse points."""
+    if os.name != "nt":
+        return os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+
+    import msvcrt
+
+    target = Path(path)
+    _, kernel = _apis()
+    invalid_handle = ctypes.c_void_p(-1).value
+    handle = kernel.CreateFileW(
+        str(target),
+        _GENERIC_READ,
+        _FILE_SHARE_ALL,
+        None,
+        _OPEN_EXISTING,
+        _FILE_FLAG_OPEN_REPARSE_POINT,
+        None,
+    )
+    if handle == invalid_handle:
+        error = ctypes.get_last_error()
+        raise OSError(error, ctypes.FormatError(error), str(target))
+
+    try:
+        _check_regular_handle(kernel, handle)
+        descriptor = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+        handle = invalid_handle
+        return descriptor
+    except (OSError, ValueError, TypeError):
+        raise ValueError("file must be a regular non-reparse file") from None
+    finally:
+        if handle != invalid_handle:
+            kernel.CloseHandle(handle)
+
+
+
 def open_private_file_fd(path: str | os.PathLike[str]) -> int:
     """Open a private file without following reparse points, then verify its DACL."""
     if os.name != "nt":
