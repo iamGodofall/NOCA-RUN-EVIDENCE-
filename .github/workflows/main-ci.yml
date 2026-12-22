@@ -465,7 +465,10 @@ jobs:
               exit 1
             fi
 
-            existing_tag_sha="$(gh api "repos/$repository/git/ref/tags/$release_tag" --jq '.object.sha' 2>/dev/null || true)"
+            existing_tag_sha=""
+            if tag_lookup="$(gh api "repos/$repository/git/ref/tags/$release_tag" --jq '.object.sha' 2>/dev/null)"; then
+              existing_tag_sha="$tag_lookup"
+            fi
             if release_json="$(gh release view "$release_tag" --repo "$repository" --json isPrerelease,assets 2>/dev/null)"; then
               is_prerelease="$(jq -r '.isPrerelease' <<< "$release_json")"
               if [[ "$is_prerelease" != "true" ]]; then
@@ -504,7 +507,10 @@ jobs:
         run: |
           set -euo pipefail
           repository="iamGodofall/NOCA-RUN-EVIDENCE-"
-          existing_tag_sha="$(gh api "repos/$repository/git/ref/tags/$RELEASE_TAG" --jq '.object.sha' 2>/dev/null || true)"
+          existing_tag_sha=""
+          if tag_lookup="$(gh api "repos/$repository/git/ref/tags/$RELEASE_TAG" --jq '.object.sha' 2>/dev/null)"; then
+            existing_tag_sha="$tag_lookup"
+          fi
           if [[ -n "$existing_tag_sha" ]]; then
             if [[ "$existing_tag_sha" != "$GITHUB_SHA" ]]; then
               echo "Release tag $RELEASE_TAG already points to a different commit." >&2
@@ -525,7 +531,10 @@ jobs:
         run: |
           set -euo pipefail
           module_tag="go-verifier/${RELEASE_TAG}"
-          existing_sha="$(gh api "repos/iamGodofall/NOCA-RUN-EVIDENCE-/git/ref/tags/${module_tag}" --jq '.object.sha' 2>/dev/null || true)"
+          existing_sha=""
+          if tag_lookup="$(gh api "repos/iamGodofall/NOCA-RUN-EVIDENCE-/git/ref/tags/${module_tag}" --jq '.object.sha' 2>/dev/null)"; then
+            existing_sha="$tag_lookup"
+          fi
           if [[ -n "$existing_sha" ]]; then
             if [[ "$existing_sha" != "$GITHUB_SHA" ]]; then
               echo "Go module tag $module_tag already points to a different commit." >&2
