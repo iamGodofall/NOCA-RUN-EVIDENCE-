@@ -569,7 +569,7 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
 
 
 def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
-    """Read one regular-file snapshot without following a final symlink."""
+    """Read one bounded regular-file snapshot without following a final symlink."""
     target = Path(path)
     if target.is_symlink():
         raise ValueError("capture journal path is a symbolic link")
@@ -578,7 +578,12 @@ def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
             from .windows_acl import open_regular_file_fd
             descriptor = open_regular_file_fd(target)
         else:
-            flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            flags = (
+                os.O_RDONLY
+                | getattr(os, "O_BINARY", 0)
+                | getattr(os, "O_NOFOLLOW", 0)
+                | getattr(os, "O_NONBLOCK", 0)
+            )
             descriptor = os.open(target, flags)
     except (OSError, ValueError):
         raise ValueError(
@@ -586,35 +591,61 @@ def _read_capture_bytes(path: str | os.PathLike[str]) -> bytes:
         ) from None
 
     try:
-        before = os.fstat(descriptor)
-        if not stat.S_ISREG(before.st_mode):
-            raise ValueError("capture journal must be a regular file")
         with os.fdopen(descriptor, "rb", closefd=True) as stream:
             descriptor = -1
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode):
+                raise ValueError("capture journal must be a regular file")
+
+            change_time_before = None
+            if os.name == "nt":
+                from .windows_acl import get_file_change_time_fd
+                change_time_before = get_file_change_time_fd(stream.fileno())
+
             raw = stream.read(MAX_CAPTURE_JOURNAL_BYTES + 1)
+            if len(raw) > MAX_CAPTURE_JOURNAL_BYTES:
+                raise ValueError(
+                    f"capture journal exceeds the {MAX_CAPTURE_JOURNAL_BYTES}-byte limit"
+                )
             after = os.fstat(stream.fileno())
-        try:
-            path_after = os.stat(target, follow_symlinks=False)
-        except OSError:
-            raise ValueError("capture journal changed or became unavailable during reading") from None
-        if stat.S_ISLNK(path_after.st_mode) or not stat.S_ISREG(path_after.st_mode):
-            raise ValueError("capture journal path changed to a non-regular file")
-        identity_before = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
-        identity_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
-        path_identity = (
-            path_after.st_dev, path_after.st_ino, path_after.st_size, path_after.st_mtime_ns
-        )
-        if identity_before != identity_after or identity_after != path_identity:
+
+            try:
+                path_after = os.stat(target, follow_symlinks=False)
+            except OSError:
+                raise ValueError(
+                    "capture journal changed or became unavailable during reading"
+                ) from None
+            if stat.S_ISLNK(path_after.st_mode) or not stat.S_ISREG(path_after.st_mode):
+                raise ValueError("capture journal path changed to a non-regular file")
+
+            change_time_after = None
+            if os.name == "nt":
+                from .windows_acl import get_file_change_time_fd
+                change_time_after = get_file_change_time_fd(stream.fileno())
+
+        def identity(metadata: os.stat_result) -> tuple[int, int, int, int, int, int | None]:
+            # Windows st_ctime_ns is creation time. Use the handle-level value instead.
+            change_time = metadata.st_ctime_ns if os.name != "nt" else None
+            return (
+                metadata.st_dev,
+                metadata.st_ino,
+                metadata.st_mode,
+                metadata.st_size,
+                metadata.st_mtime_ns,
+                change_time,
+            )
+
+        if (
+            identity(before) != identity(after)
+            or identity(after) != identity(path_after)
+            or len(raw) != after.st_size
+            or (os.name == "nt" and change_time_before != change_time_after)
+        ):
             raise ValueError("capture journal changed or was replaced while being read")
+        return raw
     finally:
         if descriptor >= 0:
             os.close(descriptor)
-
-    if len(raw) > MAX_CAPTURE_JOURNAL_BYTES:
-        raise ValueError(
-            f"capture journal exceeds the {MAX_CAPTURE_JOURNAL_BYTES}-byte limit"
-        )
-    return raw
 
 
 def verify_capture_journal(path: str | os.PathLike[str]) -> dict[str, Any]:
