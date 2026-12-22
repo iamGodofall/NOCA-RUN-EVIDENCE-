@@ -1,6 +1,6 @@
 # NOCA upstream watch
 
-Last checked: 2026-12-21. This is a manually maintained research snapshot,
+Last checked: 2026-12-22. This is a manually maintained research snapshot,
 not an automatic feed. Recheck upstream before making compatibility or
 contribution decisions.
 
@@ -8,7 +8,8 @@ contribution decisions.
 
 - Repository: https://github.com/NVIDIA/NOCA
 - Latest public release observed: v0.0.1, published 2026-12-16.
-- Latest main-branch commit observed: ccf20b80fa8633a611d3690a40a612aca763dc09, dated 2026-12-19.
+- Latest main-branch commit observed: 72b437056c411ef82189919955a30ce6ed541798, dated 2026-12-22 04:56:28 UTC.
+- The latest commit changes Linux sandbox linking and controller-token delivery. The CLI selects the managed Docker container by its OpenShell identity and delivers the controller token through Docker exec stdin into private in-memory storage. Treat this path as a compatibility-sensitive boundary during the next live rehearsal.
 - Current Native task-events command: noca task events <target> --task-id <id> [--limit N].
 - Current main Native output is a flat JSON object with top-level task_id and events. Event rows contain seq, kind, type, data and workflow_context. The command writes the payload directly, without a command/ok/data envelope. The companion adapter accepts this current shape and the earlier wrapped envelope.
 - The task-events reference says omitting --limit returns the whole task event log. --limit N returns only the most recent N events. This is still an operator-requested snapshot without an authenticated checkpoint, continuation cursor or external event sink.
@@ -56,30 +57,16 @@ changes.
 
 https://github.com/NVIDIA/NOCA/issues/73
 
-Opened 2026-12-20. The issue identifies the risk of external tools reading
-internal task SQLite before sandbox teardown. It asks for a stable external
-event/export contract covering task events, exact-call approvals and
-completion evidence. At the time checked: open, no assignee, no milestone,
-no comments.
+Opened 2026-12-20. The issue remains open, is assigned to `abhipi`, and has four comments as of 2026-12-22. A maintainer said work on a stable export is planned after cross-platform keychain fixes. The discussion proposes a neutral JSONL interface with a schema version, monotonic sequence, UTC timestamp, task/step/request identifiers, event type, approval decisions bound to the exact request payload, observation IDs, and artifact or screenshot digests. These are discussion requirements, not a published upstream contract.
 
-Companion position: preserve the current event envelope and support
-read-only SQLite export as a compatibility-sensitive fallback. The adapter
-does not claim source authenticity. The new host capture package adds
-independent HTTP observations but still depends on local gateway deployment
-and does not prove source completeness or no-bypass network coverage.
-
+Companion position: retain the current event envelope and read-only SQLite adapter as compatibility-sensitive paths until a stable export ships in a pinned NOCA release. Re-evaluate the adapter against the published contract before implementing a replacement. NRE does not claim source authenticity. Host capture still depends on local gateway deployment and does not prove source completeness or no-bypass network coverage.
 ### Issue #80: artifact digest at verification and handoff
 
 https://github.com/NVIDIA/NOCA/issues/80
 
-Opened 2026-12-20. The proposal records an artifact SHA-256 at observation
-and rechecks the same file at handoff, reporting unchanged, changed, missing
-or unknown. At the time checked: open, no assignee, no milestone, no comments.
+Opened 2026-12-20. The issue remains open, has two comments, and has no assignee as of 2026-12-22. A maintainer acknowledged the proposal and said the next step will be discussed. No upstream contract or implementation was confirmed during this review.
 
-Companion position: signed artifact observations and handoff rechecks are
-available as a generic workflow. They are not yet bound automatically to a
-native NOCA observation ID or transfer event.
-
+Companion position: signed artifact observations and handoff rechecks are available as a generic workflow. They are not yet bound automatically to a native NOCA observation ID or transfer event.
 ## Contribution policy
 
 Current upstream CONTRIBUTING.md says the project is not accepting external
