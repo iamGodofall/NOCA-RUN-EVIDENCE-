@@ -424,6 +424,24 @@ jobs:
               --signer-workflow iamGodofall/NOCA-RUN-EVIDENCE-/.github/workflows/main-ci.yml \
               --predicate-type https://cyclonedx.org/bom
           done
+      - name: Publish the Go submodule version tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          module_tag="go-verifier/${GITHUB_REF_NAME}"
+          existing_sha="$(gh api "repos/iamGodofall/NOCA-RUN-EVIDENCE-/git/ref/tags/${module_tag}" --jq '.object.sha' 2>/dev/null || true)"
+          if [[ -n "$existing_sha" ]]; then
+            if [[ "$existing_sha" != "$GITHUB_SHA" ]]; then
+              echo "Go module tag $module_tag already points to a different commit." >&2
+              exit 1
+            fi
+            echo "Go module tag $module_tag already points to this release commit."
+          else
+            gh api --method POST repos/iamGodofall/NOCA-RUN-EVIDENCE-/git/refs \
+              --field "ref=refs/tags/${module_tag}" \
+              --field "sha=${GITHUB_SHA}"
+          fi
       - name: Publish GitHub prerelease with verified assets
         env:
           GH_TOKEN: ${{ github.token }}
