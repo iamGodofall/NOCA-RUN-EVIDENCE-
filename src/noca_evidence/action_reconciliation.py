@@ -118,7 +118,10 @@ def reconcile_actions(
     interval_valid = isinstance(interval_start, str) and isinstance(interval_end, str) and bool(interval_start) and bool(interval_end)
     boundary = coverage.get("boundary")
     boundary_valid = isinstance(boundary, str) and bool(boundary.strip())
-    declared_coverage = active and loss_known and loss_count == 0 and interval_valid and boundary_valid
+    partial_observations = any(item.get("capture_status") == "partial" for item in observed.values())
+    declared_coverage = active and loss_known and loss_count == 0 and interval_valid and boundary_valid and not partial_observations
+    if partial_observations:
+        findings.append({"code": "PARTIAL_ACTION_OBSERVATION", "severity": "warning"})
 
     if not active:
         findings.append({"code": "OBSERVER_NOT_ACTIVE", "severity": "warning"})
