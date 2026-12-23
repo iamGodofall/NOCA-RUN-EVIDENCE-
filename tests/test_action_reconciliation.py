@@ -104,4 +104,5 @@ def test_partial_capture_is_not_silently_treated_as_complete():
         coverage=coverage(),
     )
     assert report["status"] == "unreported_actions_detected"
-    assert report["coverage"]["declared_complete_for_boundary"] is True
+    assert report["coverage"]["declared_complete_for_boundary"] is False
+    assert any(item["code"] == "PARTIAL_ACTION_OBSERVATION" for item in report["findings"])
