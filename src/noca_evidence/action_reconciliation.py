@@ -40,15 +40,16 @@ def _index(rows: Iterable[dict[str, Any]], *, observed: bool) -> tuple[dict[str,
             errors.append({"code": "DUPLICATE_ACTION_ID", "action_id_sha256": _opaque(action_id)})
             continue
         kind = row.get("kind")
-        if kind not in _ALLOWED_KINDS:
+        if not isinstance(kind, str) or kind not in _ALLOWED_KINDS:
             errors.append({"code": "INVALID_ACTION_KIND", "action_id_sha256": _opaque(action_id)})
             continue
         if observed:
             source = row.get("observer_source")
-            if source not in _ALLOWED_SOURCES:
+            if not isinstance(source, str) or source not in _ALLOWED_SOURCES:
                 errors.append({"code": "INVALID_OBSERVER_SOURCE", "action_id_sha256": _opaque(action_id)})
                 continue
-            if row.get("capture_status") not in {"complete", "partial"}:
+            capture_status = row.get("capture_status")
+            if not isinstance(capture_status, str) or capture_status not in {"complete", "partial"}:
                 errors.append({"code": "INVALID_CAPTURE_STATUS", "action_id_sha256": _opaque(action_id)})
                 continue
         indexed[action_id] = row
