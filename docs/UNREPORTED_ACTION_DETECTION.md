@@ -17,6 +17,22 @@ NRE must identify an action independently observed at a host-controlled executio
 
 Action identity is an opaque `action_id` minted at a host-controlled mediation boundary and propagated into the agent-facing request. Matching by timestamps, descriptions or approximate ordering is prohibited because those are not reliable causal identifiers.
 
+## Host capture identity foundation
+
+The existing host capture journal now supports a distinct optional `action_id`
+on each new observation. A mediation boundary must mint this identifier before
+forwarding an operation and propagate the same value to the agent-facing
+request. The journal validates and records the value; it does not mint or infer
+it. `correlation_id` remains a separate task/request linkage hint and must not
+be treated as an action identity. Earlier journal records without `action_id`
+remain verifiable.
+
+This is a capture-format/API foundation only. The HTTP gateway has not yet
+been changed to mint and propagate action IDs, and the new field does not by
+itself create independent OS, filesystem, process or network observation.
+The reconciliation core is not yet wired to compare these action IDs with a
+normalized agent-reported-action stream.
+
 ## Coverage semantics
 
 `no_unreported_actions_observed` is returned only when the supplied observer declares itself active, reports zero dropped events, supplies a non-empty start/end interval and names its observation boundary. This is a declared coverage assertion, not authenticated proof. If any condition is absent, the result is `indeterminate`.
