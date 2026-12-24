@@ -29,6 +29,7 @@ journal.append_exchange(
     outcome="response_received",
     status_code=200,
     correlation_id="opaque-task-reference",
+    action_id="host-minted-action-0001",
     target_label="isolated-test-vm",
     elapsed_ns=elapsed_nanoseconds,
 )
@@ -94,6 +95,18 @@ one writer process per journal file. Existing non-empty files are deliberately
 refused. Automatic append/recovery is not implemented, so a possibly
 truncated or attacker-modified journal cannot silently become a trusted
 continuation.
+
+## Action identity for report reconciliation
+
+A mediated controller or router should mint an opaque `action_id` before
+forwarding an operation and pass that same value to both the capture writer and
+the agent-facing request context. The journal stores it separately from
+`correlation_id`: a task/request correlation hint is not an action identity.
+The capture writer validates and preserves a supplied ID but does not mint one,
+because only the mediation boundary knows which exact operation is being
+authorized and forwarded. Existing v0.1 records without `action_id` remain
+verifiable; newly written records include the field (null when not supplied).
+Do not retrofit IDs from timestamps, paths or body digests.
 
 ## Verify and package one journal
 
