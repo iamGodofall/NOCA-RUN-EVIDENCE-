@@ -277,6 +277,7 @@ class CaptureJournal:
         outcome: str,
         status_code: int | None = None,
         correlation_id: str | None = None,
+        action_id: str | None = None,
         target_label: str | None = None,
         elapsed_ns: int | None = None,
     ) -> dict[str, Any]:
@@ -310,6 +311,10 @@ class CaptureJournal:
             raise ValueError("elapsed_ns must be a non-negative integer or null")
         if correlation_id is not None:
             correlation_id = _safe_text(correlation_id, "correlation_id", 256)
+        if action_id is not None:
+            action_id = _safe_text(action_id, "action_id", 256)
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,255}", action_id) is None:
+                raise ValueError("action_id must use the bounded opaque identifier alphabet")
         if target_label is not None:
             target_label = _safe_text(target_label, "target_label", 128)
 
@@ -327,6 +332,7 @@ class CaptureJournal:
             "http_status": status_code,
             "outcome": outcome,
             "correlation_id": correlation_id,
+            "action_id": action_id,
             "target_label": target_label,
             "observed_at": _utc_now(),
             "elapsed_ns": elapsed_ns,
@@ -490,7 +496,11 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
         "http_status", "outcome", "correlation_id", "target_label", "observed_at",
         "elapsed_ns",
     }
-    if set(event) != expected:
+    # Accept v0.1 journals written before action_id was introduced, while
+    # requiring the field on all newly written records.
+    legacy_fields = expected
+    expected = expected | {"action_id"}
+    if set(event) not in (legacy_fields, expected):
         raise ValueError("capture event has an invalid field set")
     if event["schema"] != JOURNAL_FORMAT or event["provenance"] != "observed":
         raise ValueError("capture event schema or provenance is invalid")
@@ -536,6 +546,10 @@ def _validate_capture_event(event: dict[str, Any]) -> None:
         value = event[field]
         if value is not None:
             _safe_text(value, field, maximum)
+    if "action_id" in event and event["action_id"] is not None:
+        action_id = _safe_text(event["action_id"], "action_id", 256)
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,255}", action_id) is None:
+            raise ValueError("action_id must use the bounded opaque identifier alphabet")
     timestamp = _safe_text(event["observed_at"], "observed_at", 64)
     if re.fullmatch(
         r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})",
